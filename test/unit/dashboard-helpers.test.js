@@ -314,9 +314,9 @@ describe('dashboard pure UI helper functions', () => {
       'errorsCell', 'profileCell', 'stActiveProfile',
       'mcpUrl', 'workspaceFoldersList', 'addFolderBtn', 'tunErrorRow', 'wsManageTunnelsBtn',
       'secMasterToken', 'secMasterTokenToggleBtn', 'secRotateTokenBtn', 'secCopyTokenBtn', 'wsSeeAllOAuthBtn', 'revokeOAuthBtn',
-      'sessionsCard', 'sessionEventsCard', 'jobsCard', 'replCard', 'telemetryCard',
-      'tcStageArea', 'tcRail', 'tcRailCalls', 'tcRailStats', 'tcRailSessions', 'tcRailJobs', 'tcRailTransport', 'tcRailJobsDot', 'tcRailTransportDot',
-      'tcStageContent', 'tcPanelCalls', 'tcPanelStats', 'tcPanelSessions', 'tcPanelJobs', 'tcPanelTransport', 'tcJobsEmpty',
+      'jobsCard', 'replCard', 'telemetryCard',
+      'tcStageArea', 'tcRail', 'tcRailCalls', 'tcRailStats', 'tcRailJobs', 'tcRailJobsDot',
+      'tcStageContent', 'tcPanelCalls', 'tcPanelStats', 'tcPanelJobs', 'tcJobsEmpty',
       'shellWarnCollapse', 'shellWarn',
       'callsCard', 'callsFeedView', 'callDetailView', 'callDetailBackBtn', 'callDetailBackLabel', 'callDetailTitle', 'callDetailHeadActions',
       'callDetailNav', 'callDetailPrevBtn', 'callDetailNextBtn', 'callDetailNavPos', 'callDetailHeaderMeta', 'callDetailBody',
@@ -339,6 +339,14 @@ describe('dashboard pure UI helper functions', () => {
     assert.equal(dom.getElementById('callDrawer'), null);
     assert.equal(dom.getElementById('callDrawerOverlay'), null);
     assert.equal(dom.getElementById('callDrawerWideBtn'), null);
+    assert.equal(dom.getElementById('tcRailSessions'), null);
+    assert.equal(dom.getElementById('tcPanelSessions'), null);
+    assert.equal(dom.getElementById('sessionsCard'), null);
+    assert.equal(dom.getElementById('sessionEventsCard'), null);
+    assert.equal(dom.getElementById('sessionsCell'), null);
+    assert.equal(dom.getElementById('tcRailTransport'), null);
+    assert.equal(dom.getElementById('tcPanelTransport'), null);
+    assert.equal(dom.getElementById('transportCard'), null);
 
     // Security page, OAuth modal, and Release Notes wording & ordering checks
     const html = fs.readFileSync(path.join(__dirname, '..', '..', 'dashboard', 'index.html'), 'utf8');

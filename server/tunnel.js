@@ -299,7 +299,7 @@ function createTunnelManager({
   ensureCloudflaredFn = null,
   tailscaleBinFn = null,
   enableFunnelWatcher = null,
-  funnelWatchIntervalMs = 15000,
+  funnelWatchIntervalMs = 5000,
   env = process.env
 }) {
   const runExecFileAsync = (file, fargs, opts = {}) => new Promise((resolve, reject) => {
@@ -327,6 +327,7 @@ function createTunnelManager({
   let funnelAlertSeq = 0;
   let funnelSnatched = null;
   let funnelAllOccupied = null;
+  let funnelPortConflict = null;
   let funnelWatcherTimer = null;
   let funnelOwnershipCheckInFlight = false;
   const shouldWatchFunnel = enableFunnelWatcher !== null ? !!enableFunnelWatcher : (execFileFn === execFile);
@@ -406,6 +407,7 @@ function createTunnelManager({
       funnelSnatched = {
         id: ++funnelAlertSeq,
         port: watchedPort,
+        configuredPort: tailscaleFunnelPort,
         replacedBy,
         reason,
         freePorts,
@@ -828,6 +830,7 @@ function createTunnelManager({
       stopFunnelWatcher();
       funnelSnatched = null;
       funnelAllOccupied = null;
+      funnelPortConflict = null;
       if (overrideFunnelUrl) {
         slot.url = overrideFunnelUrl;
         try {
@@ -867,10 +870,18 @@ function createTunnelManager({
         if (entry && entry.state === 'other' && !allowInterrupt) {
           slot.active = false;
           slot.url = '';
+          activeFunnelPort = null;
+          funnelPortConflict = {
+            id: ++funnelAlertSeq,
+            port: explicitPort,
+            target: entry.target || '',
+            ports: inspection.ports,
+            detectedAt: new Date().toISOString()
+          };
           const msg = `Tailscale Funnel port ${explicitPort} is currently in use by another service${entry.target ? ` (${entry.target})` : ''}. Confirm to interrupt that connection or pick another port.`;
           setProviderStatus('funnel', msg, 'warn', 'FUNNEL_PORT_OCCUPIED');
           pushServerLog('warn', 'tunnel', msg);
-          return { ok: false, code: 'FUNNEL_PORT_OCCUPIED', port: explicitPort, target: entry.target || '', ports: inspection.ports, error: msg };
+          return { ok: false, code: 'FUNNEL_PORT_OCCUPIED', port: explicitPort, target: entry.target || '', ports: inspection.ports, alert: funnelPortConflict, error: msg };
         }
         chosenPort = explicitPort;
       } else if (inspection.known) {
@@ -1185,8 +1196,8 @@ function createTunnelManager({
       throw new Error('tailscaleFunnelPort must be "auto", 443, 8443, or 10000');
     }
     const nextPref = isAuto ? 'auto' : numPort;
-    const shouldConnect = providers.funnel.active || activateIfNeeded;
-    if (shouldConnect && nextPref !== 'auto' && !allowInterrupt) {
+    const shouldConnect = providers.funnel.active || activateIfNeeded || providers.funnel.errorCode === 'FUNNEL_SNATCHED';
+    if (nextPref !== 'auto' && !allowInterrupt) {
       const info = await inspectFunnelPorts();
       if (info.known) {
         const entry = info.ports.find(p => p.port === nextPref);
@@ -1220,6 +1231,7 @@ function createTunnelManager({
   function acknowledgeFunnelAlert(kind = 'all') {
     if (kind === 'snatched' || kind === 'all') funnelSnatched = null;
     if (kind === 'allOccupied' || kind === 'all') funnelAllOccupied = null;
+    if (kind === 'portConflict' || kind === 'all') funnelPortConflict = null;
     try { onStateChanged('tunnel'); } catch {}
   }
 
@@ -1277,7 +1289,8 @@ function createTunnelManager({
         configuredFunnelPort: tailscaleFunnelPort,
         ports: lastFunnelPorts.map(p => ({ ...p })),
         snatched: funnelSnatched ? { ...funnelSnatched } : null,
-        allOccupied: funnelAllOccupied ? { ...funnelAllOccupied } : null
+        allOccupied: funnelAllOccupied ? { ...funnelAllOccupied } : null,
+        portConflict: funnelPortConflict ? { ...funnelPortConflict } : null
       };
     }
     return base;

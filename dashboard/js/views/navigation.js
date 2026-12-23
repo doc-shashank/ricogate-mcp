@@ -523,7 +523,7 @@ function renderLandingWorkspaces(d){
       const tunCls = (tunMode === 'cloudflare' || tunMode === 'funnel')
         ? (ws.tunnelExposed ? 'landing-ws-tag is-icon-only is-exposed' : 'landing-ws-tag is-icon-only is-paused')
         : 'landing-ws-tag is-icon-only';
-      const tunIconHtml = typeof tunnelProviderIconSvg === 'function' ? tunnelProviderIconSvg(tunMode, 13) : esc(tunLabel);
+      const tunIconHtml = typeof tunnelProviderIconSvg === 'function' ? tunnelProviderIconSvg(tunMode, 14) : esc(tunLabel);
       const tunTag = '<span class="' + tunCls + '" title="' + esc(tunLabel + ' · ' + tunStatus) + '" aria-label="' + esc(tunLabel + ' (' + tunStatus + ')') + '">' + tunIconHtml + '</span>';
 
       const mainBtn = '<button type="button" class="landing-ws-btn" data-ws-id="' + esc(ws.id) + '" title="' + esc(displayName + ' · ' + subText) + '">' +

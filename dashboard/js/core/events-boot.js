@@ -275,7 +275,6 @@ async function tick(){
         ? ('Filter Recent Tool Calls to Errors (' + errCnt + ')')
         : 'Filter Recent Tool Calls to Errors';
     }
-    document.getElementById('stSessions').textContent = d.activeSessions;
     const toolsCell = document.getElementById('toolsCell');
     if (toolsCell) toolsCell.title = 'View registered tools (' + (d.toolsCount ?? 0) + ' exposed)';
     const stProfEl = document.getElementById('stActiveProfile');
@@ -293,45 +292,6 @@ async function tick(){
 
     // Recent tool calls (live in-flight rows + filterable icon-prefixed clickable rows)
     renderCallsTable(d);
-
-    // Transport & HTTP errors
-    const tErrors = d.transportErrors || [];
-    const tCard = document.getElementById('transportCard');
-    const tRailBtn = document.getElementById('tcRailTransport');
-    const tRailDot = document.getElementById('tcRailTransportDot');
-    if (tRailBtn) tRailBtn.classList.toggle('is-quiet', tErrors.length === 0);
-    if (tRailDot) tRailDot.classList.toggle('is-visible', tErrors.length > 0);
-    if (tCard) {
-      const tcEl = document.getElementById('transportCount');
-      if (tcEl) tcEl.textContent = '(' + tErrors.length + ')';
-      const tKey = JSON.stringify(tErrors);
-      if (tKey !== prevTransportKey) {
-        prevTransportKey = tKey;
-        const tb = document.getElementById('transportBody');
-        const tTbl = tb.closest('table');
-        if (tTbl) tTbl.classList.toggle('is-empty', tErrors.length === 0);
-        tb.innerHTML = tErrors.length ? tErrors.map(e =>
-          '<tr><td class="mono" title="' + esc(e.ts) + '">' + clock(e.ts) + '</td>' +
-          '<td><span class="pill err">HTTP ' + esc(e.status) + '</span></td>' +
-          '<td class="mono">' + esc(e.method + ' ' + e.path) + '</td>' +
-          '<td class="mono muted">' + fmtBytesShort(e.bytes) + '</td>' +
-          '<td class="detail mono" title="' + esc(e.message + (e.ua ? ' · UA: ' + e.ua : '')) + '">' + esc(e.message) + '</td></tr>'
-        ).join('') : '<tr><td colspan="5" class="empty">No transport or HTTP errors recorded.</td></tr>';
-      }
-    }
-
-    // Active sessions + session events
-    renderSessions(d);
-    const evList = d.sessionEvents || [];
-    const evCntEl = document.getElementById('sessionEventsCount');
-    if (evCntEl) evCntEl.textContent = '(' + evList.length + ')';
-    const eventsKey = JSON.stringify(evList);
-    if (eventsKey !== prevEventsKey) {
-      prevEventsKey = eventsKey;
-      document.getElementById('sessionEvents').innerHTML = evList.map(e =>
-        '<div>' + clock(e.ts) + ' · ' + esc(e.kind) + ' <span class="pill info">' + esc(e.action) + '</span> <span class="muted">' + esc(e.id) + '</span></div>'
-      ).join('') || '<div class="muted">No session events yet.</div>';
-    }
 
     // Live shell console drawer & badge
     renderConsole(d);
@@ -613,11 +573,10 @@ function closeIntro(){
 
 if (typeof document !== 'undefined') {
   document.addEventListener('keydown', e => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target && (e.target.id === 'callsCell' || e.target.id === 'errorsCell' || e.target.id === 'sessionsCell' || e.target.id === 'toolsCell' || e.target.id === 'profileCell')) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && (e.target.id === 'callsCell' || e.target.id === 'errorsCell' || e.target.id === 'toolsCell' || e.target.id === 'profileCell')) {
       e.preventDefault();
       if (e.target.id === 'callsCell') setToolCallsSection('calls');
       else if (e.target.id === 'errorsCell') jumpToErrorCalls();
-      else if (e.target.id === 'sessionsCell') setToolCallsSection('sessions');
       else if (e.target.id === 'toolsCell') openToolList();
       else if (e.target.id === 'profileCell') setWorkspaceTab('profiles');
       return;

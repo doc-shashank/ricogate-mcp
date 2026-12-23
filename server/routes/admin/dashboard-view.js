@@ -215,7 +215,8 @@ function buildDashboardData(wsId = 'default', ctx) {
         configuredFunnelPort: funnelState.configuredFunnelPort || 'auto',
         ports: Array.isArray(funnelState.ports) ? funnelState.ports : [],
         snatched: funnelState.snatched || null,
-        allOccupied: funnelState.allOccupied || null
+        allOccupied: funnelState.allOccupied || null,
+        portConflict: funnelState.portConflict || null
       }
     },
     workspaceTunnelMode: ws.tunnelMode,

@@ -205,6 +205,9 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
 
   if (req.method === 'GET' && url.pathname === '/api/tunnels/funnel-ports') {
     try {
+      if (typeof tunnel.checkFunnelOwnership === 'function') {
+        await tunnel.checkFunnelOwnership();
+      }
       const info = await tunnel.inspectFunnelPorts();
       const st = tunnel.getProviderState('funnel');
       sendJson(res, 200, {
@@ -213,7 +216,8 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
         notInstalled: !!info.notInstalled,
         ports: info.ports || st.ports || [],
         activeFunnelPort: st.funnelPort ?? null,
-        configuredFunnelPort: st.configuredFunnelPort || 'auto'
+        configuredFunnelPort: st.configuredFunnelPort || 'auto',
+        snatched: st.snatched || null
       });
     } catch (err) {
       const code = err instanceof HttpError ? err.statusCode : 400;
@@ -228,7 +232,11 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
     if (typeof tunnel.acknowledgeFunnelAlert === 'function') {
       tunnel.acknowledgeFunnelAlert(kind);
     }
-    scheduleDashboardPush('tunnel');
+    if (body && body.disable && typeof setGlobalTunnelProvider === 'function') {
+      try { await setGlobalTunnelProvider('funnel', false); } catch {}
+    } else {
+      scheduleDashboardPush('tunnel');
+    }
     sendJson(res, 200, { success: true });
     return true;
   }

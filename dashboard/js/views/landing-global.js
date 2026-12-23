@@ -168,7 +168,9 @@ async function refreshTailscaleFunnelPortsUi(){
       lastDashboard.tunnels.funnel.ports = Array.isArray(out.ports) ? out.ports : [];
       if (out.activeFunnelPort !== undefined) lastDashboard.tunnels.funnel.funnelPort = out.activeFunnelPort;
       if (out.configuredFunnelPort !== undefined) lastDashboard.tunnels.funnel.configuredFunnelPort = out.configuredFunnelPort;
+      if (out.snatched !== undefined) lastDashboard.tunnels.funnel.snatched = out.snatched;
       renderGlobalTunnels(lastDashboard);
+      checkAndShowFunnelAlerts(lastDashboard);
     }
   } catch {}
 }
@@ -231,11 +233,11 @@ function renderTailscaleFunnelPortControls(d){
   }
 }
 
-async function ackFunnelAlert(kind){
+async function ackFunnelAlert(kind, opts){
   try {
     await apiFetch('/api/tunnels/funnel-ack', {
       method: 'POST',
-      json: { kind: kind || 'all' }
+      json: { kind: kind || 'all', disable: !!(opts && opts.disable) }
     });
   } catch {}
 }
@@ -276,35 +278,83 @@ function checkAndShowFunnelAlerts(d){
     lastShownFunnelSnatchedId = alert.id;
     funnelAlertModalActive = true;
     const freePorts = Array.isArray(alert.freePorts) ? alert.freePorts : [];
+    const isManualPinned = alert.configuredPort && alert.configuredPort !== 'auto';
     const targetNote = alert.replacedBy ? (' by ' + alert.replacedBy) : '';
+    const portDesc = isManualPinned ? ('your pinned Tailscale Funnel port ' + alert.port) : ('Tailscale Funnel on port ' + alert.port);
     const bodyText = alert.reason === 'replaced'
-      ? ('Another service took over Tailscale Funnel on port ' + alert.port + targetNote + ', so Ricogate MCP\'s Tailscale connection was disconnected.')
+      ? ('Another service took over ' + portDesc + targetNote + ', so Ricogate MCP\'s Tailscale connection was disconnected.')
       : ('Tailscale Funnel on port ' + alert.port + ' was disconnected externally.');
     const warnText = freePorts.length
-      ? ('Click "Reconnect" to automatically claim the next free Funnel port (:' + freePorts[0] + ') without interrupting other connections.')
+      ? (isManualPinned
+        ? ('Click "Switch to :' + freePorts[0] + '" to move Ricogate MCP to the next free Funnel port without interrupting other connections, or Dismiss to keep Tailscale off.')
+        : ('Click "Reconnect" to claim the next free Funnel port (:' + freePorts[0] + ') without interrupting other connections.'))
       : 'All Tailscale Funnel ports (443, 8443, 10000) are currently occupied. Reconnecting will interrupt an existing connection.';
+    const confirmLbl = freePorts.length
+      ? (isManualPinned ? ('Switch to :' + freePorts[0]) : ('Reconnect on :' + freePorts[0]))
+      : (isManualPinned ? ('Reclaim :' + alert.port + ' (Interrupt)') : 'Reconnect (Interrupt)');
     openConfirmModal({
       title: 'Tailscale Connection Interrupted',
       body: bodyText,
       warning: warnText,
-      confirmLabel: freePorts.length ? ('Reconnect on :' + freePorts[0]) : 'Reconnect (Interrupt)',
+      confirmLabel: confirmLbl,
       cancelLabel: 'Dismiss',
       variant: 'warn'
     }).then(async (yes) => {
+      if (!yes) {
+        await ackFunnelAlert('snatched', { disable: true });
+        await tick();
+        return;
+      }
       await ackFunnelAlert('snatched');
-      if (yes) {
-        const res = await apiFetch('/api/tunnels/set', {
+      let res;
+      if (isManualPinned && freePorts.length) {
+        res = await apiFetch('/api/tunnels/settings', {
+          method: 'POST',
+          json: {
+            provider: 'funnel',
+            tailscaleFunnelPort: freePorts[0],
+            activateIfNeeded: true,
+            allowInterrupt: false
+          }
+        });
+      } else {
+        res = await apiFetch('/api/tunnels/set', {
           method: 'POST',
           json: {
             provider: 'funnel',
             enabled: true,
-            forcePort: freePorts.length ? freePorts[0] : 443,
+            forcePort: freePorts.length ? freePorts[0] : (alert.port || 443),
             allowInterrupt: freePorts.length === 0
           }
         });
+      }
+      const out = await res.json().catch(() => ({}));
+      if (res.ok && out && out.success) {
+        showToast('Tailscale Funnel reconnected.', 'ok');
+      } else if (out && out.error) {
+        showToast(out.error, 'err');
+      }
+      await tick();
+    }).catch(() => {}).finally(() => {
+      funnelAlertModalActive = false;
+    });
+    return;
+  }
+
+  if (slot.portConflict && slot.portConflict.id && slot.portConflict.id !== lastShownFunnelPortConflictId) {
+    const alert = slot.portConflict;
+    lastShownFunnelPortConflictId = alert.id;
+    funnelAlertModalActive = true;
+    promptFunnelPortConflictModal({ code: 'FUNNEL_PORT_OCCUPIED', port: alert.port, target: alert.target, ports: alert.ports }).then(async (yes) => {
+      await ackFunnelAlert('portConflict');
+      if (yes) {
+        const res = await apiFetch('/api/tunnels/set', {
+          method: 'POST',
+          json: { provider: 'funnel', enabled: true, forcePort: alert.port, allowInterrupt: true }
+        });
         const out = await res.json().catch(() => ({}));
         if (res.ok && out && out.success) {
-          showToast('Tailscale Funnel reconnected.', 'ok');
+          showToast('Tailscale Funnel connected on :' + alert.port + '.', 'ok');
         } else if (out && out.error) {
           showToast(out.error, 'err');
         }
@@ -486,8 +536,11 @@ async function retryGlobalTunnel(provider, btn){
       if (out.state && out.state.allOccupied && out.state.allOccupied.id) {
         lastShownFunnelAllOccupiedId = out.state.allOccupied.id;
       }
+      if (out.state && out.state.portConflict && out.state.portConflict.id) {
+        lastShownFunnelPortConflictId = out.state.portConflict.id;
+      }
       const proceed = await promptFunnelPortConflictModal(out);
-      await ackFunnelAlert('allOccupied');
+      await ackFunnelAlert(out.code === 'FUNNEL_PORT_OCCUPIED' ? 'portConflict' : 'allOccupied');
       if (proceed) {
         const res2 = await apiFetch('/api/tunnels/refresh', {
           method: 'POST',
@@ -529,8 +582,11 @@ async function toggleGlobalTunnel(provider, enabled){
       if (out.state && out.state.allOccupied && out.state.allOccupied.id) {
         lastShownFunnelAllOccupiedId = out.state.allOccupied.id;
       }
+      if (out.state && out.state.portConflict && out.state.portConflict.id) {
+        lastShownFunnelPortConflictId = out.state.portConflict.id;
+      }
       const proceed = await promptFunnelPortConflictModal(out);
-      await ackFunnelAlert('allOccupied');
+      await ackFunnelAlert(out.code === 'FUNNEL_PORT_OCCUPIED' ? 'portConflict' : 'allOccupied');
       if (proceed) {
         const res2 = await apiFetch('/api/tunnels/set', {
           method: 'POST',
@@ -619,25 +675,30 @@ async function setTailscaleFunnelPortGlobal(portPref){
     }
   }
 
+  const activateIfNeeded = slot.errorCode === 'FUNNEL_SNATCHED';
   try {
     const res = await apiFetch('/api/tunnels/settings', {
       method: 'POST',
-      json: { provider: 'funnel', tailscaleFunnelPort: clean, allowInterrupt }
+      json: { provider: 'funnel', tailscaleFunnelPort: clean, allowInterrupt, activateIfNeeded }
     });
     const out = await res.json().catch(() => ({}));
     if (out && (out.code === 'FUNNEL_PORT_OCCUPIED' || out.code === 'FUNNEL_ALL_PORTS_OCCUPIED')) {
       if (out.state && out.state.allOccupied && out.state.allOccupied.id) {
         lastShownFunnelAllOccupiedId = out.state.allOccupied.id;
       }
+      if (out.state && out.state.portConflict && out.state.portConflict.id) {
+        lastShownFunnelPortConflictId = out.state.portConflict.id;
+      }
       const yes = await promptFunnelPortConflictModal(out);
       if (out.code === 'FUNNEL_ALL_PORTS_OCCUPIED') await ackFunnelAlert('allOccupied');
+      if (out.code === 'FUNNEL_PORT_OCCUPIED') await ackFunnelAlert('portConflict');
       if (!yes) {
         await tick();
         return;
       }
       const res2 = await apiFetch('/api/tunnels/settings', {
         method: 'POST',
-        json: { provider: 'funnel', tailscaleFunnelPort: clean, allowInterrupt: true }
+        json: { provider: 'funnel', tailscaleFunnelPort: clean, allowInterrupt: true, activateIfNeeded }
       });
       const out2 = await res2.json().catch(() => ({}));
       if (!res2.ok || !out2.success) {
