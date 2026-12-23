@@ -17,6 +17,7 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
     setGlobalTunnelProvider,
     refreshGlobalTunnelProvider,
     setCloudflareProtocolGlobal,
+    setTailscaleFunnelPortGlobal,
     softRestart,
     softRestartAll,
     scheduleFullRestart,
@@ -131,8 +132,10 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
     const body = await readJsonBody(req);
     const provider = String(body.provider || '').trim().toLowerCase();
     const enabled = !!body.enabled;
+    const allowInterrupt = !!body.allowInterrupt;
+    const forcePort = body.forcePort != null ? Number(body.forcePort) : null;
     try {
-      const outcome = await setGlobalTunnelProvider(provider, enabled);
+      const outcome = await setGlobalTunnelProvider(provider, enabled, { allowInterrupt, forcePort });
       const enabledSet = getEnabledTunnelProviders();
       sendJson(res, 200, {
         ...outcome,
@@ -155,8 +158,10 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
     const body = await readJsonBody(req);
     const provider = String(body.provider || '').trim().toLowerCase();
     const probeOnly = !!body.probeOnly;
+    const allowInterrupt = !!body.allowInterrupt;
+    const forcePort = body.forcePort != null ? Number(body.forcePort) : null;
     try {
-      const outcome = await refreshGlobalTunnelProvider(provider, { probeOnly });
+      const outcome = await refreshGlobalTunnelProvider(provider, { probeOnly, allowInterrupt, forcePort });
       const enabledSet = getEnabledTunnelProviders();
       sendJson(res, 200, {
         ...outcome,
@@ -177,14 +182,54 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
 
   if (req.method === 'POST' && url.pathname === '/api/tunnels/settings') {
     const body = await readJsonBody(req);
-    const proto = String(body.cloudflareProtocol || '').trim().toLowerCase();
+    const provider = String(body.provider || '').trim().toLowerCase();
     try {
+      if (provider === 'funnel' || body.tailscaleFunnelPort !== undefined || body.funnelPort !== undefined) {
+        const portPref = body.tailscaleFunnelPort !== undefined ? body.tailscaleFunnelPort : body.funnelPort;
+        const outcome = await setTailscaleFunnelPortGlobal(portPref, {
+          allowInterrupt: !!body.allowInterrupt,
+          activateIfNeeded: !!body.activateIfNeeded
+        });
+        sendJson(res, 200, outcome);
+        return true;
+      }
+      const proto = String(body.cloudflareProtocol || '').trim().toLowerCase();
       const outcome = await setCloudflareProtocolGlobal(proto);
       sendJson(res, 200, outcome);
     } catch (err) {
       const code = err instanceof HttpError ? err.statusCode : 400;
       sendJson(res, code, { success: false, error: err.message });
     }
+    return true;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/tunnels/funnel-ports') {
+    try {
+      const info = await tunnel.inspectFunnelPorts();
+      const st = tunnel.getProviderState('funnel');
+      sendJson(res, 200, {
+        success: true,
+        known: !!info.known,
+        notInstalled: !!info.notInstalled,
+        ports: info.ports || st.ports || [],
+        activeFunnelPort: st.funnelPort ?? null,
+        configuredFunnelPort: st.configuredFunnelPort || 'auto'
+      });
+    } catch (err) {
+      const code = err instanceof HttpError ? err.statusCode : 400;
+      sendJson(res, code, { success: false, error: err.message });
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/tunnels/funnel-ack') {
+    const body = await readJsonBody(req);
+    const kind = String(body.kind || 'all').trim();
+    if (typeof tunnel.acknowledgeFunnelAlert === 'function') {
+      tunnel.acknowledgeFunnelAlert(kind);
+    }
+    scheduleDashboardPush('tunnel');
+    sendJson(res, 200, { success: true });
     return true;
   }
 

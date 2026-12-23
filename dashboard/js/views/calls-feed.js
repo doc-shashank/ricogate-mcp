@@ -1234,7 +1234,7 @@ function renderCallsTable(d){
   );
   const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!reducedMotion && newlyFinishedShimmers.length) {
+  if (!reducedMotion && newlyFinishedShimmers.length && newlyFinishedShimmers.length <= 4) {
     for (const item of newlyFinishedShimmers) {
       const rowEl = cb.querySelector('.call-row[data-call-id="' + item.id + '"]');
       if (rowEl) triggerCallFinishShimmer(rowEl, item.cls);

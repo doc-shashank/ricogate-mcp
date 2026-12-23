@@ -210,7 +210,12 @@ function buildDashboardData(wsId = 'default', ctx) {
         url: funnelState.url || null,
         error: funnelState.error || null,
         severity: funnelState.severity || null,
-        errorCode: funnelState.errorCode || null
+        errorCode: funnelState.errorCode || null,
+        funnelPort: funnelState.funnelPort ?? null,
+        configuredFunnelPort: funnelState.configuredFunnelPort || 'auto',
+        ports: Array.isArray(funnelState.ports) ? funnelState.ports : [],
+        snatched: funnelState.snatched || null,
+        allOccupied: funnelState.allOccupied || null
       }
     },
     workspaceTunnelMode: ws.tunnelMode,

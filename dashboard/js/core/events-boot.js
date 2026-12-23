@@ -490,6 +490,10 @@ async function tick(){
 
 function stopDashboardEvents(){
   dashboardSseActive = false;
+  if (dirtyTickTimer) {
+    clearTimeout(dirtyTickTimer);
+    dirtyTickTimer = null;
+  }
   if (dashboardSseRetryTimer) {
     clearTimeout(dashboardSseRetryTimer);
     dashboardSseRetryTimer = null;
@@ -513,6 +517,30 @@ function scheduleDashboardEventsReconnect(){
     dashboardSseRetryTimer = null;
     if (dashboardSseActive && (!document.hidden || shouldKeepSseInBackground())) connectDashboardEvents();
   }, wait);
+}
+
+function scheduleDirtyTick(){
+  if (typeof document !== 'undefined' && document.hidden) return;
+  const now = Date.now();
+  const minGapMs = 220;
+  const elapsed = now - lastDirtyTickAt;
+  if (!tickInFlight && elapsed >= minGapMs) {
+    if (dirtyTickTimer) {
+      clearTimeout(dirtyTickTimer);
+      dirtyTickTimer = null;
+    }
+    lastDirtyTickAt = now;
+    tick();
+    return;
+  }
+  if (dirtyTickTimer) return;
+  const delay = Math.max(40, minGapMs - elapsed);
+  dirtyTickTimer = setTimeout(() => {
+    dirtyTickTimer = null;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    lastDirtyTickAt = Date.now();
+    tick();
+  }, delay);
 }
 
 async function connectDashboardEvents(){
@@ -553,9 +581,10 @@ async function connectDashboardEvents(){
           if (line.startsWith('event:')) evName = line.slice(6).trim();
         }
         if (evName === 'dirty') {
-          tick();
+          scheduleDirtyTick();
           if (activeDrawerPoll && typeof activeDrawerPoll.poll === 'function') activeDrawerPoll.poll();
         } else if (evName === 'ready') {
+          lastDirtyTickAt = Date.now();
           tick();
         }
       }

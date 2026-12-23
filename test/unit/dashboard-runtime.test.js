@@ -1651,4 +1651,119 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     app.eval('closeCallDetail()');
     assert.equal(app.document.getElementById('tcPanelJobs').hidden, false);
   });
+
+  it('renders icon-only landing workspace tunnel tags, formatted empty custom profiles, and Tailscale port conflict/snatch modals', async (t) => {
+    const apiPosts = [];
+    let currentDash = sampleDashboardPayload({
+      workspaces: [
+        { id: 'default', name: 'Default Workspace', isDefault: true, foldersCount: 1, tunnelMode: 'cloudflare', tunnelExposed: true },
+        { id: 'ws_ts', name: 'Tailscale App', isDefault: false, foldersCount: 2, tunnelMode: 'funnel', tunnelExposed: true },
+        { id: 'ws_loc', name: 'Local Only', isDefault: false, foldersCount: 0, tunnelMode: 'none', tunnelExposed: false }
+      ],
+      tailscaleInstalled: true,
+      enabledTunnels: { cloudflare: true, funnel: false },
+      tunnels: {
+        cloudflare: { active: true, enabled: true, url: 'https://demo.trycloudflare.com' },
+        funnel: {
+          active: false,
+          enabled: false,
+          installed: true,
+          url: null,
+          funnelPort: null,
+          configuredFunnelPort: 'auto',
+          ports: [
+            { port: 443, state: 'other', target: 'http://127.0.0.1:2077', funnel: true },
+            { port: 8443, state: 'free', target: '', funnel: false },
+            { port: 10000, state: 'free', target: '', funnel: false }
+          ],
+          snatched: null,
+          allOccupied: null
+        }
+      },
+      profilesState: {
+        activeProfileId: 'default',
+        profilesList: [{ id: 'default', name: 'Default', kind: 'standard', builtIn: true, modified: false, activatable: true, description: 'Default' }],
+        profiles: { default: { id: 'default', name: 'Default', kind: 'standard', builtIn: true, modified: false, activatable: true, description: 'Default', shellPolicy: 'inherit', readOnlyOverride: 'inherit', toolPolicy: { mode: 'all_except_disabled', tools: [] } } }
+      }
+    });
+
+    const app = loadDashboardApp({
+      fetchHandler: (url, opts) => {
+        if (url.startsWith('/api/dashboard')) return { status: 200, json: currentDash };
+        if (opts && opts.method === 'POST') {
+          const body = opts.body ? JSON.parse(opts.body) : {};
+          apiPosts.push({ url, body });
+          if (url === '/api/tunnels/set' && body.provider === 'funnel' && body.enabled && !body.allowInterrupt) {
+            return {
+              status: 200,
+              json: {
+                success: false,
+                code: 'FUNNEL_ALL_PORTS_OCCUPIED',
+                ports: [
+                  { port: 443, state: 'other', target: 'http://127.0.0.1:2077' },
+                  { port: 8443, state: 'other', target: 'http://127.0.0.1:3000' },
+                  { port: 10000, state: 'other', target: 'http://127.0.0.1:4000' }
+                ],
+                state: { allOccupied: { id: 9 } }
+              }
+            };
+          }
+          return { status: 200, json: { success: true } };
+        }
+        return { status: 200, json: { success: true } };
+      }
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    // 1. Landing workspace rows use icon-only tunnel tags (Cloudflare, Tailscale, Local)
+    const wsHtml = app.document.getElementById('landingWorkspaceList').innerHTML;
+    assert.match(wsHtml, /landing-ws-tag is-icon-only is-exposed[\s\S]*tun-ico-cf/);
+    assert.match(wsHtml, /landing-ws-tag is-icon-only is-exposed[\s\S]*tun-ico-ts/);
+    assert.match(wsHtml, /landing-ws-tag is-icon-only"[\s\S]*tun-ico-local/);
+
+    // 2. Empty Custom profiles selector renders formatted icon + title + description
+    app.eval("enterWorkspaceView('default', 'profiles', { force: true }); setProfilesSelectorScope('custom');");
+    await app.flush();
+    const profHtml = app.document.getElementById('profilesList').innerHTML;
+    assert.match(profHtml, /profile-empty-title[^>]*>No custom profiles yet</);
+    assert.match(profHtml, /profile-empty-desc/);
+
+    // 3. Selecting occupied Tailscale port 443 prompts interrupt warning modal; confirming sends allowInterrupt: true
+    app.eval('showLandingView()');
+    assert.equal(app.document.getElementById('tsPort443').classList.contains('is-occupied'), true);
+    const portPromise = app.eval('setTailscaleFunnelPortGlobal(443)');
+    assert.equal(app.document.getElementById('confirmModalOverlay').style.display, 'flex');
+    assert.match(app.document.getElementById('confirmModalTitle').textContent, /Interrupt Tailscale Port 443/);
+    app.eval('resolveConfirmModal(true)');
+    await portPromise;
+    await app.flush();
+    assert.ok(apiPosts.some(p => p.url === '/api/tunnels/settings' && p.body.tailscaleFunnelPort === 443 && p.body.allowInterrupt === true));
+
+    // 4. Enabling Tailscale when all ports are occupied opens warning modal directly
+    const togPromise = app.eval("toggleGlobalTunnel('funnel', true)");
+    await app.flush();
+    assert.equal(app.document.getElementById('confirmModalOverlay').style.display, 'flex');
+    assert.match(app.document.getElementById('confirmModalTitle').textContent, /All Tailscale Funnel Ports Are Occupied/);
+    app.eval('resolveConfirmModal(false)');
+    await togPromise;
+    await app.flush();
+    assert.ok(apiPosts.some(p => p.url === '/api/tunnels/funnel-ack' && p.body.kind === 'allOccupied'));
+
+    // 5. External snatch alert pops warning modal and acknowledges on dismiss
+    currentDash.tunnels.funnel.snatched = {
+      id: 42,
+      port: 8443,
+      reason: 'replaced',
+      replacedBy: 'http://127.0.0.1:9000',
+      freePorts: [10000]
+    };
+    await app.eval('tick()');
+    await app.flush();
+    assert.equal(app.document.getElementById('confirmModalOverlay').style.display, 'flex');
+    assert.match(app.document.getElementById('confirmModalTitle').textContent, /Tailscale Connection Interrupted/);
+    app.eval('resolveConfirmModal(false)');
+    await app.flush();
+    assert.ok(apiPosts.some(p => p.url === '/api/tunnels/funnel-ack' && p.body.kind === 'snatched'));
+  });
 });

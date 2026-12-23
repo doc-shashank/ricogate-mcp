@@ -117,10 +117,15 @@ let serverDisconnected = false;
 let confirmModalResolver = null;
 let wsSwitcherOpen = false;
 let editingFolderAlias = '';
+let lastShownFunnelSnatchedId = 0;
+let lastShownFunnelAllOccupiedId = 0;
+let funnelAlertModalActive = false;
 
 // Poll & SSE loop state
 let tickInFlight = false;
 let tickQueued = false;
+let dirtyTickTimer = null;
+let lastDirtyTickAt = 0;
 let dashboardSseAbort = null;
 let dashboardSseRetryTimer = null;
 let dashboardSseBackoffMs = 500;

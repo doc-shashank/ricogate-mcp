@@ -15,6 +15,7 @@ if (typeof module !== 'undefined' && module.exports && typeof require === 'funct
     'TOOL_ICON_CAT',
     'TOOL_ICONS',
     'toolIconSvg',
+    'tunnelProviderIconSvg',
     'spinnerIconSvg',
     'formatCallTime',
     'formatCallTimeHtml',

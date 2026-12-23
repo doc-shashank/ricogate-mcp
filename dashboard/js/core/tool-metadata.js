@@ -80,3 +80,25 @@ function formatDetachedJobLabel(jobId){
   if (/^\d+$/.test(raw)) return 'Job#' + raw;
   return raw;
 }
+
+function tunnelProviderIconSvg(provider, size){
+  const px = Number(size) || 14;
+  if (provider === 'cloudflare') {
+    return '<span class="tun-ico tun-ico-cf" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="currentColor">' +
+      '<path d="M16.5 18.2H6.4a3.9 3.9 0 0 1-.4-7.78A5.4 5.4 0 0 1 16.4 8.6a3.7 3.7 0 0 1 4.6 3.58c0 .18-.01.36-.04.53a2.9 2.9 0 0 1-.76 5.49H16.5Z"/>' +
+      '</svg></span>';
+  }
+  if (provider === 'funnel' || provider === 'tailscale') {
+    return '<span class="tun-ico tun-ico-ts" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="currentColor">' +
+      '<circle cx="5" cy="5" r="2.1" opacity="0.35"/><circle cx="12" cy="5" r="2.1" opacity="0.35"/><circle cx="19" cy="5" r="2.1" opacity="0.35"/>' +
+      '<circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/>' +
+      '<circle cx="5" cy="19" r="2.1" opacity="0.35"/><circle cx="12" cy="19" r="2.1"/><circle cx="19" cy="19" r="2.1" opacity="0.35"/>' +
+      '</svg></span>';
+  }
+  return '<span class="tun-ico tun-ico-local" aria-hidden="true">' +
+    '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<rect x="3" y="4" width="18" height="12" rx="2"/><line x1="2" y1="20" x2="22" y2="20"/>' +
+    '</svg></span>';
+}

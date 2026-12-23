@@ -408,15 +408,32 @@ function reconcileTableRows(tbody, items, getKey, emptyRowHtml, opts){
   const animateShift = !!(opts && opts.animateShift);
   const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const nowMs = Date.now();
+  const prevReconcileAt = Number(tbody._lastReconcileAt) || 0;
+  const isRapidBurst = prevReconcileAt > 0 && (nowMs - prevReconcileAt) < 280;
+  tbody._lastReconcileAt = nowMs;
   const doAnim = animateShift && !reducedMotion;
+
+  const scrollBox = typeof tbody.closest === 'function' ? tbody.closest('.scroll-box') : null;
+  const preserveScroll = !!(scrollBox && (scrollBox.scrollTop || 0) > 8);
+  const prevScrollHeight = preserveScroll ? (scrollBox.scrollHeight || 0) : 0;
+  const prevScrollTop = preserveScroll ? (scrollBox.scrollTop || 0) : 0;
 
   const prevTops = new Map();
   let hadDataRows = false;
-  if (doAnim) {
-    for (const child of [...tbody.children]) {
-      const k = getKey(child);
-      if (k) {
-        hadDataRows = true;
+  for (const child of [...tbody.children]) {
+    if (child._shiftTimer) {
+      clearTimeout(child._shiftTimer);
+      child._shiftTimer = null;
+    }
+    if (child.style && (child.style.transform || child.style.transition)) {
+      child.style.transition = '';
+      child.style.transform = '';
+    }
+    const k = getKey(child);
+    if (k) {
+      hadDataRows = true;
+      if (doAnim && !isRapidBurst && !preserveScroll) {
         prevTops.set(k, child.getBoundingClientRect().top);
       }
     }
@@ -512,41 +529,54 @@ function reconcileTableRows(tbody, items, getKey, emptyRowHtml, opts){
     }
   }
 
-  if (doAnim && hadDataRows) {
-    for (const tr of insertedRows) {
-      tr.classList.add('call-row-enter');
-      if (tr._enterTimer) clearTimeout(tr._enterTimer);
-      tr._enterTimer = setTimeout(() => {
-        tr.classList.remove('call-row-enter');
-        tr._enterTimer = null;
-      }, 300);
+  if (preserveScroll && scrollBox) {
+    const nextScrollHeight = scrollBox.scrollHeight || 0;
+    const heightDelta = nextScrollHeight - prevScrollHeight;
+    if (heightDelta > 0) {
+      scrollBox.scrollTop = prevScrollTop + heightDelta;
     }
-    const shifted = [];
-    for (const child of [...tbody.children]) {
-      const k = getKey(child);
-      if (!k || !prevTops.has(k)) continue;
-      const oldTop = prevTops.get(k);
-      const newTop = child.getBoundingClientRect().top;
-      const deltaY = oldTop - newTop;
-      if (Math.abs(deltaY) >= 1) {
-        shifted.push({ el: child, deltaY });
+  }
+
+  if (doAnim && hadDataRows && !preserveScroll) {
+    const animateInserts = insertedRows.length <= 4;
+    if (animateInserts) {
+      for (const tr of insertedRows) {
+        tr.classList.add('call-row-enter');
+        if (tr._enterTimer) clearTimeout(tr._enterTimer);
+        tr._enterTimer = setTimeout(() => {
+          tr.classList.remove('call-row-enter');
+          tr._enterTimer = null;
+        }, 280);
       }
     }
-    if (shifted.length) {
-      for (const s of shifted) {
-        if (s.el._shiftTimer) { clearTimeout(s.el._shiftTimer); s.el._shiftTimer = null; }
-        s.el.style.transition = 'none';
-        s.el.style.transform = 'translateY(' + s.deltaY + 'px)';
+    if (!isRapidBurst && insertedRows.length <= 3 && prevTops.size > 0) {
+      const shifted = [];
+      for (const child of [...tbody.children]) {
+        const k = getKey(child);
+        if (!k || !prevTops.has(k)) continue;
+        const oldTop = prevTops.get(k);
+        const newTop = child.getBoundingClientRect().top;
+        const deltaY = oldTop - newTop;
+        if (Math.abs(deltaY) >= 1) {
+          shifted.push({ el: child, deltaY });
+        }
       }
-      void tbody.offsetHeight;
-      for (const s of shifted) {
-        s.el.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
-        s.el.style.transform = '';
-        s.el._shiftTimer = setTimeout(() => {
-          s.el.style.transition = '';
+      if (shifted.length) {
+        for (const s of shifted) {
+          if (s.el._shiftTimer) { clearTimeout(s.el._shiftTimer); s.el._shiftTimer = null; }
+          s.el.style.transition = 'none';
+          s.el.style.transform = 'translateY(' + s.deltaY + 'px)';
+        }
+        void tbody.offsetHeight;
+        for (const s of shifted) {
+          s.el.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
           s.el.style.transform = '';
-          s.el._shiftTimer = null;
-        }, 290);
+          s.el._shiftTimer = setTimeout(() => {
+            s.el.style.transition = '';
+            s.el.style.transform = '';
+            s.el._shiftTimer = null;
+          }, 250);
+        }
       }
     }
   }

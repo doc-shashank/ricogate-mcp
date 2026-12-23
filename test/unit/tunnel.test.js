@@ -7,6 +7,8 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
 const {
+  TAILSCALE_FUNNEL_PORTS,
+  parseTailscaleFunnelStatus,
   isCloudflareQuicUdpError,
   isBenignCloudflareStreamCancel,
   extractCloudflareRetryAfter,
@@ -424,5 +426,100 @@ describe('createTunnelManager lifecycle', () => {
 
     proc2.emit('exit', 1, null);
     assert.match(mgr2.getProviderState('cloudflare').error, /tunnel dropped/i);
+  });
+
+  it('auto-selects next free Tailscale Funnel port, guards occupied/all-occupied conflicts, and detects external snatching', async (t) => {
+    assert.deepEqual(TAILSCALE_FUNNEL_PORTS, [443, 8443, 10000]);
+
+    // 1. parseTailscaleFunnelStatus distinguishes self vs other vs free ports
+    const parsed = parseTailscaleFunnelStatus({
+      Web: {
+        'loq.tailnet.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:2077' } } },
+        'loq.tailnet.ts.net:8443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:2107' } } }
+      },
+      AllowFunnel: { 'loq.tailnet.ts.net:443': true, 'loq.tailnet.ts.net:8443': true }
+    }, 2107);
+    assert.equal(parsed.known, true);
+    assert.equal(parsed.dnsName, 'loq.tailnet.ts.net');
+    assert.equal(parsed.ports.find(p => p.port === 443).state, 'other');
+    assert.equal(parsed.ports.find(p => p.port === 8443).state, 'self');
+    assert.equal(parsed.ports.find(p => p.port === 10000).state, 'free');
+
+    // 2. Auto port selection skips occupied 443 and claims 8443
+    let funnelStatusJson = {
+      Web: { 'mybox.tailnet.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:2077' } } } },
+      AllowFunnel: { 'mybox.tailnet.ts.net:443': true }
+    };
+    const tsCalls = [];
+    const execFileFn = (_file, args, _opts, cb) => {
+      tsCalls.push(args);
+      if (args[0] === 'funnel' && args[1] === 'status') {
+        return cb(null, JSON.stringify(funnelStatusJson), '');
+      }
+      if (args[0] === 'funnel' && args[1] === '--bg') {
+        const httpsArg = args.find(a => a.startsWith('--https='));
+        const boundP = httpsArg ? Number(httpsArg.split('=')[1]) : 443;
+        const targetPort = Number(args[args.length - 1]);
+        funnelStatusJson.Web[`mybox.tailnet.ts.net:${boundP}`] = { Handlers: { '/': { Proxy: `http://127.0.0.1:${targetPort}` } } };
+        funnelStatusJson.AllowFunnel[`mybox.tailnet.ts.net:${boundP}`] = true;
+        return cb(null, '', '');
+      }
+      if (args[0] === 'status' && args[1] === '--json') {
+        return cb(null, JSON.stringify({ Self: { DNSName: 'mybox.tailnet.ts.net.' } }), '');
+      }
+      if (args[0] === 'funnel' && args.includes('off')) {
+        return cb(null, '', '');
+      }
+      return cb(new Error('unexpected args: ' + args.join(' ')));
+    };
+
+    const { mgr } = makeTunnelHarness(t, { execFileFn, env: { RICOGATE_MCP_TUNNEL: 'none' } });
+    const startRes = await mgr.startProvider('funnel');
+    assert.equal(startRes.ok, true);
+    assert.equal(startRes.port, 8443);
+    assert.equal(mgr.getPublicUrl('funnel'), 'https://mybox.tailnet.ts.net:8443');
+    assert.equal(mgr.getProviderState('funnel').funnelPort, 8443);
+
+    // 3. Selecting occupied port 443 without allowInterrupt returns FUNNEL_PORT_OCCUPIED without overwriting
+    const conflictRes = await mgr.setTailscaleFunnelPort(443, { allowInterrupt: false });
+    assert.equal(conflictRes.ok, false);
+    assert.equal(conflictRes.code, 'FUNNEL_PORT_OCCUPIED');
+    assert.equal(conflictRes.port, 443);
+    assert.equal(mgr.getProviderState('funnel').funnelPort, 8443);
+
+    // 4. External takeover of 8443 is detected by checkFunnelOwnership() -> sets FUNNEL_SNATCHED + alert
+    funnelStatusJson.Web['mybox.tailnet.ts.net:8443'] = { Handlers: { '/': { Proxy: 'http://127.0.0.1:9999' } } };
+    const watchRes = await mgr.checkFunnelOwnership();
+    assert.equal(watchRes.snatched, true);
+    assert.equal(watchRes.alert.port, 8443);
+    assert.equal(watchRes.alert.reason, 'replaced');
+    assert.equal(mgr.getProviderState('funnel').active, false);
+    assert.equal(mgr.getProviderState('funnel').errorCode, 'FUNNEL_SNATCHED');
+    assert.ok(mgr.getProviderState('funnel').snatched);
+    mgr.acknowledgeFunnelAlert('snatched');
+    assert.equal(mgr.getProviderState('funnel').snatched, null);
+
+    // 5. When all 3 ports (443, 8443, 10000) are occupied by others, auto-start returns FUNNEL_ALL_PORTS_OCCUPIED until allowInterrupt: true
+    funnelStatusJson = {
+      Web: {
+        'mybox.tailnet.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:2077' } } },
+        'mybox.tailnet.ts.net:8443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:3000' } } },
+        'mybox.tailnet.ts.net:10000': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } }
+      },
+      AllowFunnel: {
+        'mybox.tailnet.ts.net:443': true,
+        'mybox.tailnet.ts.net:8443': true,
+        'mybox.tailnet.ts.net:10000': true
+      }
+    };
+    const allOcc = await mgr.startProvider('funnel');
+    assert.equal(allOcc.ok, false);
+    assert.equal(allOcc.code, 'FUNNEL_ALL_PORTS_OCCUPIED');
+    assert.ok(mgr.getProviderState('funnel').allOccupied);
+
+    const forced = await mgr.startProvider('funnel', { allowInterrupt: true });
+    assert.equal(forced.ok, true);
+    assert.equal(forced.port, 443);
+    assert.equal(mgr.getPublicUrl('funnel'), 'https://mybox.tailnet.ts.net');
   });
 });

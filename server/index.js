@@ -430,7 +430,7 @@ function createServer(options = {}) {
     await tunnel.syncProviders(getDesiredTunnelProviders());
   }
 
-  async function setGlobalTunnelProvider(provider, enabled) {
+  async function setGlobalTunnelProvider(provider, enabled, opts = {}) {
     if (provider !== 'cloudflare' && provider !== 'funnel') {
       throw new HttpError(400, 'Unknown tunnel provider: ' + provider);
     }
@@ -442,22 +442,69 @@ function createServer(options = {}) {
         error: 'Tailscale is not installed on this machine. Install it from https://tailscale.com/download.'
       };
     }
-    if (enabled) enabledTunnelProviders.add(provider);
-    else enabledTunnelProviders.delete(provider);
+    if (!enabled) {
+      enabledTunnelProviders.delete(provider);
+      persistEnabledTunnels();
+      await syncActiveTunnels();
+      scheduleDashboardPush('tunnel');
+      const st = tunnel.getProviderState(provider);
+      return {
+        success: true,
+        provider,
+        enabled: false,
+        state: st,
+        error: null
+      };
+    }
+    if (provider === 'funnel') {
+      const startRes = await tunnel.startProvider('funnel', {
+        forcePort: opts.forcePort || null,
+        allowInterrupt: !!opts.allowInterrupt
+      });
+      const st = tunnel.getProviderState('funnel');
+      if (startRes && startRes.ok === false && (startRes.code === 'FUNNEL_ALL_PORTS_OCCUPIED' || startRes.code === 'FUNNEL_PORT_OCCUPIED')) {
+        enabledTunnelProviders.delete('funnel');
+        persistEnabledTunnels();
+        scheduleDashboardPush('tunnel');
+        return {
+          success: false,
+          code: startRes.code,
+          provider: 'funnel',
+          enabled: false,
+          port: startRes.port || null,
+          target: startRes.target || '',
+          ports: startRes.ports || st.ports || [],
+          state: st,
+          error: startRes.error || st.error || null
+        };
+      }
+      enabledTunnelProviders.add('funnel');
+      persistEnabledTunnels();
+      scheduleDashboardPush('tunnel');
+      return {
+        success: !st.error,
+        code: st.errorCode || undefined,
+        provider: 'funnel',
+        enabled: true,
+        state: st,
+        error: st.error || null
+      };
+    }
+    enabledTunnelProviders.add(provider);
     persistEnabledTunnels();
     await syncActiveTunnels();
     scheduleDashboardPush('tunnel');
     const st = tunnel.getProviderState(provider);
     return {
-      success: enabled ? !st.error : true,
+      success: !st.error,
       provider,
       enabled: enabledTunnelProviders.has(provider),
       state: st,
-      error: enabled ? (st.error || null) : null
+      error: st.error || null
     };
   }
 
-  async function refreshGlobalTunnelProvider(provider, { probeOnly = false } = {}) {
+  async function refreshGlobalTunnelProvider(provider, { probeOnly = false, forcePort = null, allowInterrupt = false } = {}) {
     if (provider !== 'cloudflare' && provider !== 'funnel') {
       throw new HttpError(400, 'Unknown tunnel provider: ' + provider);
     }
@@ -477,13 +524,31 @@ function createServer(options = {}) {
           error: 'Tailscale not installed.'
         };
       }
+      const res = await tunnel.reconnectProvider('funnel', { forcePort, allowInterrupt });
+      const st = tunnel.getProviderState('funnel');
+      if (res && res.ok === false && (res.code === 'FUNNEL_ALL_PORTS_OCCUPIED' || res.code === 'FUNNEL_PORT_OCCUPIED')) {
+        enabledTunnelProviders.delete('funnel');
+        persistEnabledTunnels();
+        scheduleDashboardPush('tunnel');
+        return {
+          success: false,
+          code: res.code,
+          provider: 'funnel',
+          tailscaleInstalled: true,
+          enabled: false,
+          port: res.port || null,
+          target: res.target || '',
+          ports: res.ports || st.ports || [],
+          state: st,
+          error: res.error || st.error || null
+        };
+      }
       enabledTunnelProviders.add('funnel');
       persistEnabledTunnels();
-      await tunnel.reconnectProvider('funnel');
       scheduleDashboardPush('tunnel');
-      const st = tunnel.getProviderState('funnel');
       return {
         success: !st.error,
+        code: st.errorCode || undefined,
         provider: 'funnel',
         tailscaleInstalled: true,
         enabled: true,
@@ -513,6 +578,35 @@ function createServer(options = {}) {
       success: true,
       cloudflareProtocol: tunnel.getCloudflareProtocol(),
       state: tunnel.getProviderState('cloudflare')
+    };
+  }
+
+  async function setTailscaleFunnelPortGlobal(portPref, { allowInterrupt = false, activateIfNeeded = false } = {}) {
+    const res = await tunnel.setTailscaleFunnelPort(portPref, { allowInterrupt, activateIfNeeded });
+    const st = tunnel.getProviderState('funnel');
+    if (res && res.ok === false) {
+      scheduleDashboardPush('tunnel');
+      return {
+        success: false,
+        code: res.code || 'FUNNEL_PORT_OCCUPIED',
+        port: res.port || null,
+        target: res.target || '',
+        ports: res.ports || st.ports || [],
+        tailscaleFunnelPort: tunnel.getTailscaleFunnelPort(),
+        state: st,
+        error: res.error || st.error || 'Failed to switch Tailscale Funnel port.'
+      };
+    }
+    if (activateIfNeeded && st.active) {
+      enabledTunnelProviders.add('funnel');
+      persistEnabledTunnels();
+    }
+    scheduleDashboardPush('tunnel');
+    return {
+      success: true,
+      tailscaleFunnelPort: tunnel.getTailscaleFunnelPort(),
+      activeFunnelPort: tunnel.getActiveFunnelPort(),
+      state: st
     };
   }
 
@@ -620,6 +714,7 @@ function createServer(options = {}) {
     setGlobalTunnelProvider,
     refreshGlobalTunnelProvider,
     setCloudflareProtocolGlobal,
+    setTailscaleFunnelPortGlobal,
     notifyWorkspacesOfProfileChange,
     rotateMasterToken,
     softRestart: lifecycle.softRestart,
