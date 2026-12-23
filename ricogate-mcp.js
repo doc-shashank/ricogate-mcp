@@ -2,8 +2,8 @@
 /*
  * Ricogate MCP — launcher
  * Copyright (C) 2026 Shashank Agrahari (doc-shashank)
- * Licensed under GNU AGPL-3.0-only (see LICENSE). Upstream Easy MCP portions
- * remain Copyright (c) 2026 Anh Phong under the MIT License (see NOTICE).
+ * Licensed under GNU AGPL-3.0-only (see LICENSE). Original upstream Easy MCP
+ * portions remain Copyright (c) 2026 Anh Phong under the MIT License (see NOTICE).
  *
  * Starts the MCP server, opens a Cloudflare quick tunnel (or Tailscale Funnel),
  * and opens the local web dashboard in your browser.
