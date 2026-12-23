@@ -785,9 +785,9 @@ if (typeof document !== 'undefined') {
     });
   }
   document.getElementById('callsBody').addEventListener('click', (e) => {
-    const liveRow = e.target.closest('tr.call-row[data-live-call-id]');
+    const liveRow = e.target.closest('.call-row[data-live-call-id]');
     if (liveRow) return openLiveCall(Number(liveRow.dataset.liveCallId));
-    const row = e.target.closest('tr.call-row[data-call-id]');
+    const row = e.target.closest('.call-row[data-call-id]');
     if (row) {
       const subStep = e.target.closest('.call-batch-subline[data-step-index]');
       const focusIdx = subStep && subStep.dataset.stepIndex ? Number(subStep.dataset.stepIndex) : null;

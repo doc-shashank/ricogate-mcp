@@ -330,10 +330,15 @@ function enterCallDetailStage(kind, targetId, opts){
     }
     const panel = document.getElementById(panelId);
     if (panel) {
-      panel.classList.remove('is-active');
-      panel.hidden = true;
+      const showPanel = key === 'calls';
+      panel.classList.toggle('is-active', showPanel);
+      panel.hidden = !showPanel;
     }
   }
+  const callsCard = document.getElementById('callsCard');
+  if (callsCard) callsCard.classList.add('is-detail');
+  const feedView = document.getElementById('callsFeedView');
+  if (feedView) feedView.hidden = true;
   const view = document.getElementById('callDetailView');
   if (view) {
     view.hidden = false;
@@ -670,6 +675,10 @@ function closeCallDetail(opts){
   callDetailTargetId = null;
   currentCallDetailData = null;
   if (typeof document === 'undefined') return;
+  const callsCard = document.getElementById('callsCard');
+  if (callsCard) callsCard.classList.remove('is-detail');
+  const feedView = document.getElementById('callsFeedView');
+  if (feedView) feedView.hidden = false;
   const view = document.getElementById('callDetailView');
   if (view) {
     view.classList.remove('is-active');
@@ -1171,21 +1180,19 @@ function renderCallsTable(d){
         batchHeadHtml,
         liveSteps,
         stateKey: 'live-batch|' + String(c.totalSteps ?? '') + '|' + liveSteps.map(s => (s.index ?? '') + ':' + batchStepStateCode(s)).join(','),
-        html: '<tr class="call-row call-live call-batch-row call-batch-live" data-live-call-id="' + c.id + '">' +
-          '<td class="mono muted">#' + c.id + '</td>' +
-          '<td>' + renderBatchCallCellHtml(c, true) + '</td></tr>'
+        html: '<div class="call-row call-live call-batch-row call-batch-live" role="listitem" data-live-call-id="' + c.id + '">' +
+          renderBatchCallCellHtml(c, true) + '</div>'
       };
     }
     return {
       key: 'call:' + c.id,
       stateKey: 'live|' + String(c.summary || c.tool),
-      html: '<tr class="call-row call-live row-live" data-live-call-id="' + c.id + '">' +
-        '<td class="mono muted">#' + c.id + '</td>' +
-        '<td><button type="button" class="call-detail-trigger">' +
+      html: '<div class="call-row call-live row-live" role="listitem" data-live-call-id="' + c.id + '">' +
+        '<button type="button" class="call-detail-trigger">' +
         spinnerIconSvg() +
         '<span class="call-detail-text mono">' + formatCallTableSummaryHtml({ ...c, ok: true }) + '</span>' +
         formatCallMetaChipHtml(c, true) +
-        '</button></td></tr>'
+        '</button></div>'
     };
   });
   const doneItems = filteredCalls.map(c => {
@@ -1195,9 +1202,8 @@ function renderCallsTable(d){
       return {
         key: 'call:' + c.id,
         stateKey: 'done-batch|' + revState + '|' + (c.ok ? '1' : '0') + '|' + stepCnt,
-        html: '<tr class="call-row call-batch-row" data-call-id="' + c.id + '">' +
-          '<td class="mono muted">#' + c.id + '</td>' +
-          '<td>' + renderBatchCallCellHtml(c, false) + '</td></tr>'
+        html: '<div class="call-row call-batch-row" role="listitem" data-call-id="' + c.id + '">' +
+          renderBatchCallCellHtml(c, false) + '</div>'
       };
     }
     const textCls = 'call-detail-text mono' + (c.ok ? '' : ' call-detail-err');
@@ -1208,32 +1214,30 @@ function renderCallsTable(d){
     return {
       key: 'call:' + c.id,
       stateKey: 'done|' + revState + '|' + (c.ok ? '1' : '0'),
-      html: '<tr class="call-row" data-call-id="' + c.id + '">' +
-        '<td class="mono muted">#' + c.id + '</td>' +
-        '<td><button type="button" class="call-detail-trigger">' +
+      html: '<div class="call-row" role="listitem" data-call-id="' + c.id + '">' +
+        '<button type="button" class="call-detail-trigger">' +
         toolIconSvg(c.tool, c.ok ? '' : 'ico-err') +
         '<span class="' + textCls + '">' + formatCallTableSummaryHtml(c) + '</span>' +
         revPill +
         formatCallMetaChipHtml(c, false) +
-        '</button></td></tr>'
+        '</button></div>'
     };
   });
   const allItems = [...liveItems, ...doneItems];
-  const callsTbl = cb.closest('table');
-  if (callsTbl) callsTbl.classList.toggle('is-empty', allItems.length === 0);
+  if (cb) cb.classList.toggle('is-empty', allItems.length === 0);
   reconcileTableRows(
     cb,
     allItems,
-    tr => tr.dataset.liveCallId ? 'call:' + tr.dataset.liveCallId : (tr.dataset.callId ? 'call:' + tr.dataset.callId : ''),
-    '<tr><td colspan="2" class="empty">' + (totalCount ? 'No tool calls match the current filter.' : 'No tool calls yet.') + '</td></tr>',
+    el => el.dataset.liveCallId ? 'call:' + el.dataset.liveCallId : (el.dataset.callId ? 'call:' + el.dataset.callId : ''),
+    '<div class="calls-feed-empty empty">' + (totalCount ? 'No tool calls match the current filter.' : 'No tool calls yet.') + '</div>',
     { animateShift: !filterChanged }
   );
   const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!reducedMotion && newlyFinishedShimmers.length) {
     for (const item of newlyFinishedShimmers) {
-      const tr = cb.querySelector('tr[data-call-id="' + item.id + '"]');
-      if (tr) triggerCallFinishShimmer(tr, item.cls);
+      const rowEl = cb.querySelector('.call-row[data-call-id="' + item.id + '"]');
+      if (rowEl) triggerCallFinishShimmer(rowEl, item.cls);
     }
   }
   if (callDetailOpen && typeof syncCallDetailNav === 'function') syncCallDetailNav();

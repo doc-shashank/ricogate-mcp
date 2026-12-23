@@ -434,6 +434,7 @@ function reconcileTableRows(tbody, items, getKey, emptyRowHtml, opts){
   }
 
   let tmp = null;
+  const parseTag = String(tbody.tagName || '').toLowerCase() === 'tbody' ? 'tbody' : 'div';
   const insertedRows = [];
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
@@ -481,7 +482,7 @@ function reconcileTableRows(tbody, items, getKey, emptyRowHtml, opts){
           }
           tr.dataset.rowState = it.stateKey;
         } else {
-          if (!tmp) tmp = document.createElement('tbody');
+          if (!tmp) tmp = document.createElement(parseTag);
           tmp.innerHTML = it.html;
           const parsed = tmp.firstElementChild;
           if (parsed) {
@@ -498,7 +499,7 @@ function reconcileTableRows(tbody, items, getKey, emptyRowHtml, opts){
         }
       }
     } else {
-      if (!tmp) tmp = document.createElement('tbody');
+      if (!tmp) tmp = document.createElement(parseTag);
       tmp.innerHTML = it.html;
       tr = tmp.firstElementChild;
       if (tr) {

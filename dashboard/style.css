@@ -2122,6 +2122,9 @@
   #replCard .scroll-box {
     max-height: clamp(220px, calc(48vh - 110px), 460px);
   }
+  .tc-calls-feed-view[hidden] {
+    display: none;
+  }
   .tc-detail-view {
     display: none;
     padding: 0;
@@ -2138,7 +2141,8 @@
     background: var(--card);
     border-top-left-radius: var(--radius);
     border-top-right-radius: var(--radius);
-    padding: 14px 20px 12px;
+    margin: -22px -22px 10px;
+    padding: 14px 22px 12px;
     display: flex;
     flex-direction: column;
     gap: 7px;
@@ -2183,7 +2187,7 @@
     white-space: nowrap;
   }
   .tc-detail-body {
-    padding: 8px 20px 20px;
+    padding: 0;
     min-width: 0;
   }
   .tc-detail-body .detail-textarea {
@@ -2694,10 +2698,11 @@
     }
     .tc-detail-head {
       top: 52px;
-      padding: 12px 14px 10px;
+      margin: -22px -22px 8px;
+      padding: 12px 16px 10px;
     }
     .tc-detail-body {
-      padding: 8px 14px 16px;
+      padding: 0;
     }
     .global-server-opt {
       flex-direction: column;
@@ -3440,10 +3445,31 @@
   .diff-split-col + .diff-split-col { border-left: 1px solid var(--border); }
   .diff-split-row { min-height: 18px; }
   .diff-empty-slot { background: var(--subtle-surface); color: transparent; user-select: none; }
-  .calls-table, .jobs-table { table-layout: fixed; width: 100%; }
-  .calls-table th, .calls-table td, .jobs-table th, .jobs-table td { white-space: nowrap; }
-  .calls-table td { vertical-align: top; }
-  .calls-table td:last-child, .jobs-table td:nth-child(2) { overflow: hidden; }
+  .jobs-table { table-layout: fixed; width: 100%; }
+  .jobs-table th, .jobs-table td { white-space: nowrap; }
+  .jobs-table td:nth-child(2) { overflow: hidden; }
+  .calls-feed {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .calls-feed .call-row {
+    display: block;
+    padding: 7px 10px;
+    border-radius: 7px;
+    min-width: 0;
+    transition: background-color 0.14s ease;
+  }
+  .calls-feed .call-row:hover {
+    background-color: var(--surface-hover);
+  }
+  .calls-feed-empty {
+    padding: 28px 12px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
   .call-row[data-call-id], .call-row[data-live-call-id] { cursor: pointer; }
   .call-detail-trigger {
     display: flex;
@@ -3628,6 +3654,7 @@
     0%   { opacity: 0; transform: translateY(-4px); }
     100% { opacity: 1; transform: translateY(0); }
   }
+  .call-row.call-row-enter,
   tr.call-row-enter {
     animation: callRowFadeIn 260ms cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -3642,6 +3669,7 @@
     color: #60a5fa;
   }
   .call-spinner svg { animation: rgmcpSpin 0.85s linear infinite; }
+  .call-row.row-live,
   tr.row-live {
     background-color: rgba(59, 130, 246, 0.04);
     background-image: linear-gradient(
@@ -3666,6 +3694,7 @@
     background-repeat: no-repeat;
     animation: liveSweep 1.8s linear infinite;
   }
+  .call-row.row-finish-ok,
   tr.row-finish-ok {
     background-image: linear-gradient(
       90deg,
@@ -3679,6 +3708,7 @@
     background-repeat: no-repeat;
     animation: finishSweepOk 1300ms cubic-bezier(0.25, 0.46, 0.45, 0.94) 1 forwards;
   }
+  .call-row.row-finish-err,
   tr.row-finish-err {
     background-image: linear-gradient(
       90deg,
@@ -3692,6 +3722,7 @@
     background-repeat: no-repeat;
     animation: finishSweepErr 1300ms cubic-bezier(0.25, 0.46, 0.45, 0.94) 1 forwards;
   }
+  .call-row.row-finish-detach,
   tr.row-finish-detach {
     background-image: linear-gradient(
       90deg,
@@ -3705,6 +3736,7 @@
     background-repeat: no-repeat;
     animation: finishSweepDetach 1300ms cubic-bezier(0.25, 0.46, 0.45, 0.94) 1 forwards;
   }
+  .call-row.row-finish-stop,
   tr.row-finish-stop {
     background-image: linear-gradient(
       90deg,
@@ -3719,12 +3751,17 @@
     animation: finishSweepStop 1300ms cubic-bezier(0.25, 0.46, 0.45, 0.94) 1 forwards;
   }
   @media (prefers-reduced-motion: reduce) {
+    .call-row.row-live,
     tr.row-live,
     .call-batch-head.is-live-shimmer {
       animation: none;
       background-image: none;
       background-color: rgba(59, 130, 246, 0.08);
     }
+    .call-row.row-finish-ok,
+    .call-row.row-finish-err,
+    .call-row.row-finish-detach,
+    .call-row.row-finish-stop,
     tr.row-finish-ok,
     tr.row-finish-err,
     tr.row-finish-detach,
@@ -3732,6 +3769,7 @@
       animation: none;
       background-image: none;
     }
+    .call-row.call-row-enter,
     tr.call-row-enter,
     .call-batch-subline-enter {
       animation: none;

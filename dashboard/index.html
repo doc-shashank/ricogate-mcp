@@ -584,35 +584,59 @@
           </nav>
 
           <div class="tc-stage-content" id="tcStageContent">
-            <!-- Panel 1: Recent Tool Calls -->
+            <!-- Panel 1: Recent Tool Calls (Morphs in-place between Feed View and Detail View) -->
             <section id="tcPanelCalls" class="tc-panel is-active" role="tabpanel" aria-labelledby="tcRailCalls">
               <div class="card" id="callsCard">
-                <div class="card-header calls-card-header">
-                  <div class="card-title">Recent Tool Calls <span class="muted mono" id="callsCount">(0)</span></div>
-                  <div class="calls-toolbar">
-                    <div class="search-input-wrap">
-                      <input type="search" id="callsSearch" class="calls-search" placeholder="Filter by file, tool, or error…" oninput="setCallsSearch(this.value)">
-                      <button type="button" id="callsSearchClearBtn" class="search-clear-btn" aria-label="Clear filter" title="Clear filter" style="display:none;" onclick="clearCallsSearch()">
-                        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                      </button>
+                <div id="callsFeedView" class="tc-calls-feed-view">
+                  <div class="card-header calls-card-header">
+                    <div class="card-title">Recent Tool Calls <span class="muted mono" id="callsCount">(0)</span></div>
+                    <div class="calls-toolbar">
+                      <div class="search-input-wrap">
+                        <input type="search" id="callsSearch" class="calls-search" placeholder="Filter by file, tool, or error…" oninput="setCallsSearch(this.value)">
+                        <button type="button" id="callsSearchClearBtn" class="search-clear-btn" aria-label="Clear filter" title="Clear filter" style="display:none;" onclick="clearCallsSearch()">
+                          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                      </div>
+                      <div class="calls-filters" id="callsFilters">
+                        <button type="button" class="term-filter active" data-call-filter="all" onclick="setCallsFilter('all')">All</button>
+                        <button type="button" class="term-filter" data-call-filter="writes" onclick="setCallsFilter('writes')">Writes</button>
+                        <button type="button" class="term-filter" data-call-filter="errors" onclick="setCallsFilter('errors')">Errors</button>
+                      </div>
+                      <button type="button" class="btn" style="padding:4px 10px;font-size:11px;" onclick="exportCallHistory(this)" title="Export visible call history as Markdown">Export</button>
                     </div>
-                    <div class="calls-filters" id="callsFilters">
-                      <button type="button" class="term-filter active" data-call-filter="all" onclick="setCallsFilter('all')">All</button>
-                      <button type="button" class="term-filter" data-call-filter="writes" onclick="setCallsFilter('writes')">Writes</button>
-                      <button type="button" class="term-filter" data-call-filter="errors" onclick="setCallsFilter('errors')">Errors</button>
-                    </div>
-                    <button type="button" class="btn" style="padding:4px 10px;font-size:11px;" onclick="exportCallHistory(this)" title="Export visible call history as Markdown">Export</button>
+                  </div>
+                  <div class="scroll-box scroll-no-x edge-scroll">
+                    <div id="callsBody" class="calls-feed" role="list"></div>
                   </div>
                 </div>
-                <div class="scroll-box scroll-no-x edge-scroll">
-                  <table class="calls-table">
-                    <colgroup>
-                      <col style="width:52px">
-                      <col>
-                    </colgroup>
-                    <thead><tr><th>#</th><th>Tools Called</th></tr></thead>
-                    <tbody id="callsBody"></tbody>
-                  </table>
+
+                <!-- In-Card Detail View (Tool Call Detail, Live Call, Job Logs, REPL Transcript) -->
+                <div id="callDetailView" class="tc-detail-view" role="region" aria-label="Tool Call Detail" aria-hidden="true" hidden>
+                  <div class="tc-detail-head">
+                    <div class="call-drawer-top">
+                      <div class="tc-detail-title-wrap">
+                        <button type="button" class="btn tc-detail-back-btn" id="callDetailBackBtn" onclick="closeCallDetail()" title="Back (Esc)">
+                          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                          <span id="callDetailBackLabel">Calls</span>
+                        </button>
+                        <div id="callDetailTitle" class="call-drawer-title"></div>
+                      </div>
+                      <div class="call-drawer-top-actions">
+                        <span id="callDetailHeadActions" class="call-drawer-head-actions"></span>
+                        <div id="callDetailNav" class="tc-detail-nav" style="display:none;">
+                          <button type="button" class="btn tc-detail-nav-btn" id="callDetailPrevBtn" onclick="stepCallDetail(-1)" title="Newer call (←)" aria-label="Previous call">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                          </button>
+                          <span id="callDetailNavPos" class="tc-detail-nav-pos mono"></span>
+                          <button type="button" class="btn tc-detail-nav-btn" id="callDetailNextBtn" onclick="stepCallDetail(1)" title="Older call (→)" aria-label="Next call">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div id="callDetailHeaderMeta"></div>
+                  </div>
+                  <div id="callDetailBody" class="tc-detail-body"></div>
                 </div>
               </div>
             </section>
@@ -742,35 +766,6 @@
                   </table>
                 </div>
               </div>
-            </section>
-
-            <!-- In-Stage Drill-Down Viewer (Tool Call Detail, Live Call, Job Logs, REPL Transcript) -->
-            <section id="callDetailView" class="card tc-detail-view" aria-label="Tool Call Detail" aria-hidden="true" hidden>
-              <div class="tc-detail-head">
-                <div class="call-drawer-top">
-                  <div class="tc-detail-title-wrap">
-                    <button type="button" class="btn tc-detail-back-btn" id="callDetailBackBtn" onclick="closeCallDetail()" title="Back (Esc)">
-                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-                      <span id="callDetailBackLabel">Calls</span>
-                    </button>
-                    <div id="callDetailTitle" class="call-drawer-title"></div>
-                  </div>
-                  <div class="call-drawer-top-actions">
-                    <span id="callDetailHeadActions" class="call-drawer-head-actions"></span>
-                    <div id="callDetailNav" class="tc-detail-nav" style="display:none;">
-                      <button type="button" class="btn tc-detail-nav-btn" id="callDetailPrevBtn" onclick="stepCallDetail(-1)" title="Newer call (←)" aria-label="Previous call">
-                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-                      </button>
-                      <span id="callDetailNavPos" class="tc-detail-nav-pos mono"></span>
-                      <button type="button" class="btn tc-detail-nav-btn" id="callDetailNextBtn" onclick="stepCallDetail(1)" title="Older call (→)" aria-label="Next call">
-                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-                <div id="callDetailHeaderMeta"></div>
-              </div>
-              <div id="callDetailBody" class="tc-detail-body"></div>
             </section>
           </div>
         </div>
