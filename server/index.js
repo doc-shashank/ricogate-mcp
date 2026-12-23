@@ -2,8 +2,8 @@
 /*
  * Ricogate MCP — server composition root
  * Copyright (C) 2026 Shashank Agrahari (doc-shashank)
- * Licensed under GNU AGPL-3.0-only (see LICENSE). Upstream Easy MCP portions
- * remain Copyright (c) 2026 Anh Phong under the MIT License (see NOTICE).
+ * Licensed under GNU AGPL-3.0-only (see LICENSE). Original upstream Easy MCP
+ * portions remain Copyright (c) 2026 Anh Phong under the MIT License (see NOTICE).
  *
  * Wires config/keystore, observability, presets, workspaces, profiles, tunnels,
  * OAuth 2.1, local dashboard/admin routes, and MCP Streamable HTTP / SSE transports.

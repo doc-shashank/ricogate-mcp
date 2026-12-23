@@ -80,4 +80,4 @@
 ## License & Copyright
 
 - **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** — Copyright (C) 2026 [Shashank Agrahari (doc-shashank)](https://github.com/doc-shashank). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
-- Derived from [Easy MCP](https://github.com/doc-shashank/easy-mcp) v3.0.0. Original portions derived from Easy MCP remain Copyright (c) 2026 Anh Phong under the MIT License; the verbatim upstream notice is preserved in [NOTICE](NOTICE).
+- Derived from [Easy MCP](https://github.com/doc-shashank/easy-mcp) v3.0.0 (a heavily modified fork of the original Easy MCP by Anh Phong, with extensive modifications and additions by Shashank Agrahari / doc-shashank). Unmodified original upstream portions remain Copyright (c) 2026 Anh Phong under the MIT License; the preserved notice is in [NOTICE](NOTICE).

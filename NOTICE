@@ -18,9 +18,15 @@ along with this program in the LICENSE file.  If not, see
 Upstream Attribution & Preserved MIT License Notice
 ===========================================================================
 
-Ricogate MCP is derived from Easy MCP v3.0.0.
-Original portions derived from Easy MCP remain copyright their original
-author under the MIT License, preserved verbatim below:
+Ricogate MCP is derived from Easy MCP v3.0.0 (a heavily modified fork of
+the original Easy MCP by Anh Phong, with extensive modifications and
+additions by Shashank Agrahari / doc-shashank).
+
+Unmodified portions derived from the original upstream Easy MCP remain
+Copyright (c) 2026 Anh Phong under the MIT License; the extensive fork
+modifications in Easy MCP v3.0.0 and all new Ricogate MCP work are
+Copyright (C) 2026 Shashank Agrahari (doc-shashank). The verbatim original
+upstream MIT License notice is preserved below:
 
 MIT License
 
