@@ -1,4 +1,4 @@
-const ADMIN = (typeof document !== 'undefined' && document.querySelector('meta[name="easy-mcp-admin"]')?.content) || '';
+const ADMIN = (typeof document !== 'undefined' && document.querySelector('meta[name="ricogate-mcp-admin"]')?.content) || '';
 
 const VALID_WORKSPACE_TABS = new Set(['mcp', 'tool-calls', 'security', 'profiles']);
 
@@ -43,7 +43,7 @@ let callDrawerWideManual = false;
 let callDrawerWideAuto = false;
 try {
   if (typeof localStorage !== 'undefined') {
-    callDrawerWideManual = localStorage.getItem('emcp-call-drawer-wide') === '1';
+    callDrawerWideManual = localStorage.getItem('rgmcp-call-drawer-wide') === '1';
   }
 } catch {}
 let callsFilterMode = 'all';
@@ -145,7 +145,7 @@ function withWsQuery(url){
 
 async function apiFetch(url, opts){
   const options = opts ? { ...opts } : {};
-  const headers = { 'X-Easy-Mcp-Admin': ADMIN, ...(options.headers || {}) };
+  const headers = { 'X-Ricogate-Mcp-Admin': ADMIN, ...(options.headers || {}) };
   if (options.json !== undefined) {
     if (!headers['Content-Type']) headers['Content-Type'] = 'application/json';
     options.body = JSON.stringify(options.json);
@@ -157,11 +157,11 @@ async function apiFetch(url, opts){
 
 async function handleAuthSecretRotated(){
   try {
-    const lastReload = Number(sessionStorage.getItem('emcp-auth-reload-ts') || '0');
+    const lastReload = Number(sessionStorage.getItem('rgmcp-auth-reload-ts') || '0');
     if (Date.now() - lastReload < 8000) return false;
     const probe = await fetch('/', { cache: 'no-store' });
     if (probe.ok) {
-      sessionStorage.setItem('emcp-auth-reload-ts', String(Date.now()));
+      sessionStorage.setItem('rgmcp-auth-reload-ts', String(Date.now()));
       location.reload();
       return true;
     }
@@ -290,8 +290,8 @@ function resetTransientWorkspaceState(){
 }
 
 if (typeof window !== 'undefined') {
-  const emcp = window.EMCP || {};
-  emcp.state = {
+  const rgmcp = window.RICOGATE_MCP || {};
+  rgmcp.state = {
     get selectedWorkspaceId() { return selectedWorkspaceId; },
     set selectedWorkspaceId(v) { selectedWorkspaceId = v; },
     get currentView() { return currentView; },
@@ -308,10 +308,10 @@ if (typeof window !== 'undefined') {
     prevJobStatuses,
     liveCallStartMs
   };
-  emcp.withWsQuery = withWsQuery;
-  emcp.apiFetch = apiFetch;
-  emcp.handleAuthSecretRotated = handleAuthSecretRotated;
-  emcp.closeAllWorkspaceOverlays = closeAllWorkspaceOverlays;
-  emcp.resetTransientWorkspaceState = resetTransientWorkspaceState;
-  window.EMCP = emcp;
+  rgmcp.withWsQuery = withWsQuery;
+  rgmcp.apiFetch = apiFetch;
+  rgmcp.handleAuthSecretRotated = handleAuthSecretRotated;
+  rgmcp.closeAllWorkspaceOverlays = closeAllWorkspaceOverlays;
+  rgmcp.resetTransientWorkspaceState = resetTransientWorkspaceState;
+  window.RICOGATE_MCP = rgmcp;
 }

@@ -267,7 +267,7 @@ function toggleCallDrawerWide(){
     if (!callDrawerWideManual) callDrawerWideAuto = false;
     try {
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('emcp-call-drawer-wide', callDrawerWideManual ? '1' : '0');
+        localStorage.setItem('rgmcp-call-drawer-wide', callDrawerWideManual ? '1' : '0');
       }
     } catch {}
   }
@@ -689,7 +689,7 @@ function clearCallsSearch(){
 function formatAuditLogMarkdown(calls, { project = '', filterMode = 'all', exportedAt = new Date().toISOString() } = {}) {
   const ordered = (Array.isArray(calls) ? calls.slice() : []).sort((a, b) => Number(b?.id || 0) - Number(a?.id || 0));
   const lines = [
-    '# Easy MCP Tool Call Audit Log',
+    '# Ricogate MCP Tool Call Audit Log',
     '',
     '- **Project:** `' + project + '`',
     '- **Exported:** ' + exportedAt,
@@ -716,7 +716,7 @@ function exportCallHistory(btn){
   const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = 'easy-mcp-audit-' + new Date().toISOString().replace(/[:.]/g, '-') + '.md';
+  a.download = 'ricogate-mcp-audit-' + new Date().toISOString().replace(/[:.]/g, '-') + '.md';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   if (btn) {

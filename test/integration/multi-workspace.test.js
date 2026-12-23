@@ -11,11 +11,11 @@ const { assertMcpToolOk, assertMcpToolError } = require('../helpers/assertions')
 
 describe('multi-workspace routing, isolation, OAuth, dual tunnels, and folder-less workspaces (in-process)', () => {
   it('routes workspaces independently, enforces strict cross-workspace token & OAuth isolation, supports legacy SSE, rotation, folder-switch OAuth survival, and per-workspace revocation', async (t) => {
-    const dirDefault = createTempDir(t, 'emcp-mw-def-');
-    const dirB = createTempDir(t, 'emcp-mw-b-');
-    const dirB2 = createTempDir(t, 'emcp-mw-b2-');
-    const dirC = createTempDir(t, 'emcp-mw-c-');
-    const dirExtra = createTempDir(t, 'emcp-mw-extra-');
+    const dirDefault = createTempDir(t, 'rgmcp-mw-def-');
+    const dirB = createTempDir(t, 'rgmcp-mw-b-');
+    const dirB2 = createTempDir(t, 'rgmcp-mw-b2-');
+    const dirC = createTempDir(t, 'rgmcp-mw-c-');
+    const dirExtra = createTempDir(t, 'rgmcp-mw-extra-');
 
     writeFiles(dirDefault, { 'default-only.txt': 'from-default\n' });
     writeFiles(dirB, { 'beta-only.txt': 'from-beta\n' });
@@ -145,9 +145,9 @@ describe('multi-workspace routing, isolation, OAuth, dual tunnels, and folder-le
   });
 
   it('blocks tunneled requests to local-only workspaces and routes dual Cloudflare + Tailscale Funnel workspaces by Host', async (t) => {
-    const dirCf = createTempDir(t, 'emcp-dual-cf-');
-    const dirTs = createTempDir(t, 'emcp-dual-ts-');
-    const dirLocal = createTempDir(t, 'emcp-dual-local-');
+    const dirCf = createTempDir(t, 'rgmcp-dual-cf-');
+    const dirTs = createTempDir(t, 'rgmcp-dual-ts-');
+    const dirLocal = createTempDir(t, 'rgmcp-dual-local-');
 
     const cfOrigin = 'https://cf-demo.trycloudflare.com';
     const tsOrigin = 'https://box.tailnet.ts.net';
@@ -225,8 +225,8 @@ describe('multi-workspace routing, isolation, OAuth, dual tunnels, and folder-le
   });
 
   it('blocks all tools on folder-less workspaces and promotes/demotes folders via /api/workspaces/folders/add|remove', async (t) => {
-    const dirOne = createTempDir(t, 'emcp-fl-one-');
-    const dirTwo = createTempDir(t, 'emcp-fl-two-');
+    const dirOne = createTempDir(t, 'rgmcp-fl-one-');
+    const dirTwo = createTempDir(t, 'rgmcp-fl-two-');
     writeFiles(dirOne, { 'one.txt': 'folder-one\n' });
     writeFiles(dirTwo, { 'two.txt': 'folder-two\n' });
 
@@ -267,8 +267,8 @@ describe('multi-workspace routing, isolation, OAuth, dual tunnels, and folder-le
   });
 
   it('refreshes rootMissing across all workspace summaries and requires a live URL for tunnelExposed', async (t) => {
-    const dirDefault = createTempDir(t, 'emcp-rm-def-');
-    const dirEphemeral = createTempDir(t, 'emcp-rm-eph-');
+    const dirDefault = createTempDir(t, 'rgmcp-rm-def-');
+    const dirEphemeral = createTempDir(t, 'rgmcp-rm-eph-');
     const app = await startTestServer(t, { projectRoot: dirDefault });
 
     const created = (await app.admin('/api/workspaces/create', {
@@ -295,15 +295,15 @@ describe('multi-workspace routing, isolation, OAuth, dual tunnels, and folder-le
   });
 
   it('rejects empty set-project paths, notes primaryReadOnly in initialize, and respects CLI --no-tunnel overrides', async (t) => {
-    const homeDir = createTempDir(t, 'emcp-tun-cli-home-');
-    const defDir = createTempDir(t, 'emcp-tun-cli-def-');
-    const roDir = createTempDir(t, 'emcp-tun-cli-ro-');
-    const rwDir = createTempDir(t, 'emcp-tun-cli-rw-');
+    const homeDir = createTempDir(t, 'rgmcp-tun-cli-home-');
+    const defDir = createTempDir(t, 'rgmcp-tun-cli-def-');
+    const roDir = createTempDir(t, 'rgmcp-tun-cli-ro-');
+    const rwDir = createTempDir(t, 'rgmcp-tun-cli-rw-');
     writeFiles(roDir, { 'r.txt': 'read-only\n' });
     writeFiles(rwDir, { 'w.txt': 'writable\n' });
 
     // First boot persists cloudflare on default and on a secondary workspace
-    const app1 = await startTestServer(t, { easyMcpHome: homeDir, projectRoot: defDir, noTunnel: false, tunnelMode: 'cloudflare', cloudflareUrl: 'https://boot1.trycloudflare.com' });
+    const app1 = await startTestServer(t, { ricogateMcpHome: homeDir, projectRoot: defDir, noTunnel: false, tunnelMode: 'cloudflare', cloudflareUrl: 'https://boot1.trycloudflare.com' });
     const dashDef1 = (await app1.admin('/api/dashboard?ws=default')).data;
     assert.equal(dashDef1.workspaceTunnelMode, 'cloudflare');
     const wsCf = (await app1.admin('/api/workspaces/create', {
@@ -333,7 +333,7 @@ describe('multi-workspace routing, isolation, OAuth, dual tunnels, and folder-le
     await app1.srv.close();
 
     // Second boot with CLI --no-tunnel overrides saved default tunnelMode and flags noTunnelBoot for non-default CF workspace
-    const app2 = await startTestServer(t, { easyMcpHome: homeDir, projectRoot: defDir, argv: ['--no-tunnel'], noTunnel: false, tunnelMode: undefined });
+    const app2 = await startTestServer(t, { ricogateMcpHome: homeDir, projectRoot: defDir, argv: ['--no-tunnel'], noTunnel: false, tunnelMode: undefined });
     const dashDef2 = (await app2.admin('/api/dashboard?ws=default')).data;
     assert.equal(dashDef2.workspaceTunnelMode, 'none');
     assert.equal(dashDef2.noTunnelBoot, true);

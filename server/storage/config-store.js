@@ -5,8 +5,8 @@ const path = require('path');
 const { HttpError } = require('../security');
 const { writePrivateFileAtomic } = require('./atomic-file');
 
-function createConfigStore({ easyMcpHome }) {
-  const configFile = path.join(easyMcpHome, 'config.json');
+function createConfigStore({ ricogateMcpHome }) {
+  const configFile = path.join(ricogateMcpHome, 'config.json');
 
   function loadConfig() {
     try {

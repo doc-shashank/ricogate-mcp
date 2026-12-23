@@ -16,14 +16,14 @@ function isShellBinaryCommand(bin) {
 }
 
 /**
- * Returns a copy of process.env with all EASY_MCP_* internal variables removed
- * so child shells, jobs, git, and presets cannot read EASY_MCP_TOKEN or config.
+ * Returns a copy of process.env with all RICOGATE_MCP_* internal variables removed
+ * so child shells, jobs, git, and presets cannot read RICOGATE_MCP_TOKEN or config.
  */
 function buildSafeChildEnv(baseEnv = process.env) {
   const out = {};
   for (const [k, v] of Object.entries(baseEnv || {})) {
     if (v === undefined) continue;
-    if (/^EASY_MCP_/i.test(k)) continue;
+    if (/^RICOGATE_MCP_/i.test(k)) continue;
     out[k] = v;
   }
   return out;

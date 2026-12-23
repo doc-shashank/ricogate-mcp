@@ -9,13 +9,13 @@ const VALID_TOKEN_RE = /^[A-Za-z0-9._~-]{12,256}$/;
 const MAX_SAVED_KEYS = 50;
 
 function createKeyStore({
-  easyMcpHome,
+  ricogateMcpHome,
   explicitOverride = false,
   initialToken = '',
   registerRedactSecret = () => {}
 }) {
-  const keysFile = path.join(easyMcpHome, 'keys.json');
-  const tokenFile = path.join(easyMcpHome, 'token');
+  const keysFile = path.join(ricogateMcpHome, 'keys.json');
+  const tokenFile = path.join(ricogateMcpHome, 'token');
 
   let token = String(initialToken || '');
   let keyStore = { activeKeyId: null, keys: [] };

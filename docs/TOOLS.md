@@ -1,4 +1,4 @@
-# Easy MCP — Tools Reference (34 Tools Across 11 Categories)
+# Ricogate MCP — Tools Reference (34 Tools Across 11 Categories)
 
 `tools/list` is **profile-aware** and **policy-aware**: it dynamically exposes tools permitted by the active Tool Call Profile, hides write tools in Read-Only mode, hides arbitrary shell tools when Shell is off, and keeps `background_job` visible whenever detachable tools (`run_preset`, ecosystem tools, or CLI `execute`) are active.
 
@@ -31,4 +31,4 @@
 - **Mandatory auto-detach:** All command-running tools clamp `detach_after_ms` to `100–25000` ms (default `20000` ms; cannot be disabled) and detach into `background_job`. `background_job(action: "status")` defaults `wait_ms` to `10000` ms while a job is still running (`wait_ms: 0` for instant non-blocking checks).
 - **Graceful duplicate coalescing:** Identical in-flight commands coalesce to the active `jobId`; identical commands repeated within 8s return the cached result (`[Deduplicated]`, bypassable with `force: true`).
 - **MCP `notifications/progress`:** Immediately acknowledges `tools/call` receipt over SSE when `params._meta.progressToken` is provided, with 10s progress heartbeats.
-- **MCP Prompts & Resources:** Built-in prompts (`review-diff`, `project-tour`, `run-and-fix`, `find-bugs`) and read-only resources (`easymcp://workspace/summary`, `easymcp://workspace/file/{path}`).
+- **MCP Prompts & Resources:** Built-in prompts (`review-diff`, `project-tour`, `run-and-fix`, `find-bugs`) and read-only resources (`ricogatemcp://workspace/summary`, `ricogatemcp://workspace/file/{path}`).

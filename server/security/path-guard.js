@@ -135,7 +135,7 @@ function assertSafeWin32Path(candidate, raw) {
 const VALID_ROOT_ALIAS_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/i;
 const RESERVED_ROOT_ALIASES = new Set(['default', 'primary']);
 const NO_ACTIVE_FOLDER_ERROR =
-  'No active folder is set for this workspace. Please instruct the user to add an active folder in the Easy MCP dashboard first before calling tools.';
+  'No active folder is set for this workspace. Please instruct the user to add an active folder in the Ricogate MCP dashboard first before calling tools.';
 
 function validateRootAlias(raw) {
   const clean = String(raw ?? '').trim();
@@ -412,7 +412,7 @@ function createPathGuard({ getProjectRoot, getExtraRoots = () => [], isPrimaryRe
   }
 
   function secretGuardError(relLabel) {
-    return codedError('SECRET_GUARD', `Access to sensitive file "${relLabel}" is blocked by Secret Guard. Ask the user to disable "Protect Secrets" in the Easy MCP dashboard if needed.`, { path: relLabel });
+    return codedError('SECRET_GUARD', `Access to sensitive file "${relLabel}" is blocked by Secret Guard. Ask the user to disable "Protect Secrets" in the Ricogate MCP dashboard if needed.`, { path: relLabel });
   }
 
   function assertNotSensitive(abs) {

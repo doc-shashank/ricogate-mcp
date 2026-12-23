@@ -11,7 +11,7 @@ const { assertNoSecretLeak } = require('../helpers/assertions');
 
 describe('master key rotation API and control-plane lifecycle endpoints (in-process)', () => {
   it('rotates active master token via /api/keys/rotate with redaction and global OAuth revocation while Default Workspace rotates its own isolated token', async (t) => {
-    const dirSecondary = createTempDir(t, 'emcp-keys-ws2-');
+    const dirSecondary = createTempDir(t, 'rgmcp-keys-ws2-');
     const app = await startTestServer(t, {
       tokenExplicit: false,
       enableShell: true
@@ -102,8 +102,8 @@ describe('master key rotation API and control-plane lifecycle endpoints (in-proc
   });
 
   it('supports /api/job-logs, /api/stop-job, /api/clear-*, /api/restart (soft), /api/set-tunnel, and rejects removed /api/remove-recent-project', async (t) => {
-    const dirA = createTempDir(t, 'emcp-life-a-');
-    const dirB = createTempDir(t, 'emcp-life-b-');
+    const dirA = createTempDir(t, 'rgmcp-life-a-');
+    const dirB = createTempDir(t, 'rgmcp-life-b-');
     const app = await startTestServer(t, { projectRoot: dirA, enableShell: true });
 
     // Start a background job, inspect via /api/job-logs (with master-token redaction), then stop via /api/stop-job
@@ -190,7 +190,7 @@ describe('master key rotation API and control-plane lifecycle endpoints (in-proc
 
     const ac1 = new AbortController();
     const sse1 = await fetch(`${normalApp.baseUrl}/api/events`, {
-      headers: { 'X-Easy-Mcp-Admin': normalApp.adminSecret },
+      headers: { 'X-Ricogate-Mcp-Admin': normalApp.adminSecret },
       signal: ac1.signal
     });
     assert.equal(sse1.status, 200);
@@ -205,7 +205,7 @@ describe('master key rotation API and control-plane lifecycle endpoints (in-proc
 
     const ac2 = new AbortController();
     const sse2 = await fetch(`${headlessApp.baseUrl}/api/events`, {
-      headers: { 'X-Easy-Mcp-Admin': headlessApp.adminSecret },
+      headers: { 'X-Ricogate-Mcp-Admin': headlessApp.adminSecret },
       signal: ac2.signal
     });
     assert.equal(sse2.status, 200);
@@ -270,8 +270,8 @@ describe('master key rotation API and control-plane lifecycle endpoints (in-proc
       port: 0,
       adminSecret: 'a'.repeat(64),
       version: '3.0.0-test',
-      easyMcpHome: createTempDir(t, 'emcp-standby-home-'),
-      projectRoot: createTempDir(t, 'emcp-standby-work-'),
+      ricogateMcpHome: createTempDir(t, 'rgmcp-standby-home-'),
+      projectRoot: createTempDir(t, 'rgmcp-standby-work-'),
       readOnly: true,
       noTunnel: true,
       initialConnectTimeoutMs: 5000,
@@ -288,11 +288,11 @@ describe('master key rotation API and control-plane lifecycle endpoints (in-proc
     assert.match(pageRes.headers.get('content-security-policy') || '', /frame-ancestors 'none'/);
     assert.equal(pageRes.headers.get('access-control-allow-origin'), null);
     const pageHtml = await pageRes.text();
-    assert.match(pageHtml, /name="easy-mcp-standby" content="1"/);
+    assert.match(pageHtml, /name="ricogate-mcp-standby" content="1"/);
 
     // Rejects tunnel headers & non-loopback Host with 403
     const tunRes = await fetch(`${baseUrl}/api/dashboard`, {
-      headers: { 'X-Easy-Mcp-Admin': 'a'.repeat(64), 'X-Forwarded-For': '203.0.113.10' }
+      headers: { 'X-Ricogate-Mcp-Admin': 'a'.repeat(64), 'X-Forwarded-For': '203.0.113.10' }
     });
     assert.equal(tunRes.status, 403);
 
@@ -308,12 +308,12 @@ describe('master key rotation API and control-plane lifecycle endpoints (in-proc
 
     // Rejects missing/wrong admin secret with 401
     assert.equal((await fetch(`${baseUrl}/api/start`, { method: 'POST' })).status, 401);
-    assert.equal((await fetch(`${baseUrl}/api/start`, { method: 'POST', headers: { 'X-Easy-Mcp-Admin': 'b'.repeat(64) } })).status, 401);
+    assert.equal((await fetch(`${baseUrl}/api/start`, { method: 'POST', headers: { 'X-Ricogate-Mcp-Admin': 'b'.repeat(64) } })).status, 401);
 
     // Valid POST /api/start closes standby and calls spawnRespawn ignoring body flags
     const startRes = await fetch(`${baseUrl}/api/start`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': 'a'.repeat(64) },
+      headers: { 'Content-Type': 'application/json', 'X-Ricogate-Mcp-Admin': 'a'.repeat(64) },
       body: JSON.stringify({ enableShell: true, skipJail: true, projectRoot: 'C:\\Windows' })
     });
     assert.equal(startRes.status, 200);
@@ -331,7 +331,7 @@ describe('master key rotation API and control-plane lifecycle endpoints (in-proc
     const idleStandby = createStandbyServer({
       port: 0,
       adminSecret: 'c'.repeat(64),
-      easyMcpHome: createTempDir(t, 'emcp-standby-idle-'),
+      ricogateMcpHome: createTempDir(t, 'rgmcp-standby-idle-'),
       initialConnectTimeoutMs: 120,
       disconnectGraceMs: 5000
     });
@@ -347,7 +347,7 @@ describe('master key rotation API and control-plane lifecycle endpoints (in-proc
     const graceStandby = createStandbyServer({
       port: 0,
       adminSecret: 'd'.repeat(64),
-      easyMcpHome: createTempDir(t, 'emcp-standby-grace-'),
+      ricogateMcpHome: createTempDir(t, 'rgmcp-standby-grace-'),
       initialConnectTimeoutMs: 5000,
       disconnectGraceMs: 120
     });
@@ -355,7 +355,7 @@ describe('master key rotation API and control-plane lifecycle endpoints (in-proc
     t.after(() => graceStandby.close());
     const ac = new AbortController();
     const sse = await fetch(`${graceInfo.baseUrl}/api/events`, {
-      headers: { 'X-Easy-Mcp-Admin': 'd'.repeat(64) },
+      headers: { 'X-Ricogate-Mcp-Admin': 'd'.repeat(64) },
       signal: ac.signal
     });
     assert.equal(sse.status, 200);

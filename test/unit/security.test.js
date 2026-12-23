@@ -132,25 +132,25 @@ describe('security primitives', () => {
   });
 
   it('hostAllowed and isLocalAdminRequest validate loopback, dual tunnel hosts, and proxy headers', () => {
-    assert.equal(isLoopbackHost('127.0.0.1:9494', 9494), true);
-    assert.equal(isLoopbackHost('localhost:9494', 9494), true);
-    assert.equal(isLoopbackHost('[::1]:9494', 9494), true);
-    assert.equal(isLoopbackHost('127.0.0.1:8080', 9494), false);
+    assert.equal(isLoopbackHost('127.0.0.1:2107', 2107), true);
+    assert.equal(isLoopbackHost('localhost:2107', 2107), true);
+    assert.equal(isLoopbackHost('[::1]:2107', 2107), true);
+    assert.equal(isLoopbackHost('127.0.0.1:8080', 2107), false);
 
     assert.equal(hasTunnelHeaders({ headers: { 'cf-connecting-ip': '203.0.113.5' } }), true);
     assert.equal(hasTunnelHeaders({ headers: { 'tailscale-user-login': 'alice@example.com' } }), true);
     assert.equal(hasTunnelHeaders({ headers: { 'x-forwarded-for': '198.51.100.1' } }), true);
     assert.equal(hasTunnelHeaders({ headers: {} }), false);
 
-    assert.equal(isLocalAdminRequest({ headers: { host: '127.0.0.1:9494' } }, 9494), true);
-    assert.equal(isLocalAdminRequest({ headers: { host: '127.0.0.1:9494', 'cf-connecting-ip': '1.2.3.4' } }, 9494), false);
+    assert.equal(isLocalAdminRequest({ headers: { host: '127.0.0.1:2107' } }, 2107), true);
+    assert.equal(isLocalAdminRequest({ headers: { host: '127.0.0.1:2107', 'cf-connecting-ip': '1.2.3.4' } }, 2107), false);
 
     const dual = ['https://cf-demo.trycloudflare.com', 'https://box.tailnet.ts.net'];
-    assert.equal(hostAllowed({ headers: { host: '127.0.0.1:9494' } }, 9494, dual), true);
-    assert.equal(hostAllowed({ headers: { host: 'cf-demo.trycloudflare.com' } }, 9494, dual), true);
-    assert.equal(hostAllowed({ headers: { host: 'box.tailnet.ts.net' } }, 9494, dual), true);
-    assert.equal(hostAllowed({ headers: { host: 'evil.example.com' } }, 9494, dual), false);
-    assert.equal(hostAllowed({ headers: {} }, 9494, dual), false);
+    assert.equal(hostAllowed({ headers: { host: '127.0.0.1:2107' } }, 2107, dual), true);
+    assert.equal(hostAllowed({ headers: { host: 'cf-demo.trycloudflare.com' } }, 2107, dual), true);
+    assert.equal(hostAllowed({ headers: { host: 'box.tailnet.ts.net' } }, 2107, dual), true);
+    assert.equal(hostAllowed({ headers: { host: 'evil.example.com' } }, 2107, dual), false);
+    assert.equal(hostAllowed({ headers: {} }, 2107, dual), false);
   });
 
   it('getClientRateKey prioritizes tunnel identity headers before socket IP', () => {
@@ -160,22 +160,22 @@ describe('security primitives', () => {
     assert.equal(getClientRateKey({ headers: {}, socket: { remoteAddress: '127.0.0.1' } }), 'ip:127.0.0.1');
   });
 
-  it('buildSafeChildEnv strips all EASY_MCP_* variables case-insensitively', () => {
+  it('buildSafeChildEnv strips all RICOGATE_MCP_* variables case-insensitively', () => {
     const scrubbed = buildSafeChildEnv({
       PATH: '/usr/bin',
       LOCALAPPDATA: 'C:\\Users\\Test\\AppData\\Local',
-      EASY_MCP_TOKEN: 'secret_token',
-      easy_mcp_home: '/tmp/home',
-      EASY_MCP_PORT: '9494',
+      RICOGATE_MCP_TOKEN: 'secret_token',
+      ricogate_mcp_home: '/tmp/home',
+      RICOGATE_MCP_PORT: '2107',
       CUSTOM_VAR: 'keep',
       UNDEF_VAR: undefined
     });
     assert.equal(scrubbed.PATH, '/usr/bin');
     assert.equal(scrubbed.LOCALAPPDATA, 'C:\\Users\\Test\\AppData\\Local');
     assert.equal(scrubbed.CUSTOM_VAR, 'keep');
-    assert.equal('EASY_MCP_TOKEN' in scrubbed, false);
-    assert.equal('easy_mcp_home' in scrubbed, false);
-    assert.equal('EASY_MCP_PORT' in scrubbed, false);
+    assert.equal('RICOGATE_MCP_TOKEN' in scrubbed, false);
+    assert.equal('ricogate_mcp_home' in scrubbed, false);
+    assert.equal('RICOGATE_MCP_PORT' in scrubbed, false);
     assert.equal('UNDEF_VAR' in scrubbed, false);
   });
 

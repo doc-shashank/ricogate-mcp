@@ -281,14 +281,14 @@ async function detectPresetSuggestionsForSingleDirAsync(rootDir, { cwd = '', pre
 }
 
 function createPresetStore({
-  easyMcpHome,
+  ricogateMcpHome,
   configStore = null,
   getDefaultProjectRoot,
   getWorkspaceManager,
   pushServerLog = () => {},
   scheduleDashboardPush = () => {}
 }) {
-  const store = configStore || createConfigStore({ easyMcpHome });
+  const store = configStore || createConfigStore({ ricogateMcpHome });
   const { loadConfig, saveConfig } = store;
 
   function projectKeyForDir(dir) {

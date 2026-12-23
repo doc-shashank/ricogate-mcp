@@ -10,7 +10,7 @@ const { createSnapshotStore } = require('../../server/snapshots');
 const { createProfileManager } = require('../../server/profiles');
 const { createToolRegistry } = require('../../server/tools');
 
-function createTempDir(t, prefix = 'emcp-test-') {
+function createTempDir(t, prefix = 'rgmcp-test-') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   if (t && typeof t.after === 'function') {
     t.after(() => {
@@ -31,7 +31,7 @@ function writeFiles(rootDir, files = {}) {
 }
 
 function createGitHelper(t, cwd) {
-  const gitCfg = path.join(createTempDir(t, 'emcp-gitcfg-'), 'empty.gitconfig');
+  const gitCfg = path.join(createTempDir(t, 'rgmcp-gitcfg-'), 'empty.gitconfig');
   fs.writeFileSync(gitCfg, '', 'utf8');
   const env = {
     ...process.env,
@@ -46,7 +46,7 @@ function createGitHelper(t, cwd) {
 }
 
 function createGitRepo(t, files = {}, { initialCommit = true } = {}) {
-  const dir = createTempDir(t, 'emcp-git-');
+  const dir = createTempDir(t, 'rgmcp-git-');
   const git = createGitHelper(t, dir);
   git('init');
   git('config', 'user.email', 'test@example.com');
@@ -64,12 +64,12 @@ function createGitRepo(t, files = {}, { initialCommit = true } = {}) {
  * and deterministic call-ID tracking (no magic sequential snapshot numbers).
  */
 function createTestRegistry(t, options = {}) {
-  const dir = options.dir !== undefined ? options.dir : createTempDir(t, 'emcp-ws-');
+  const dir = options.dir !== undefined ? options.dir : createTempDir(t, 'rgmcp-ws-');
   if (options.files && dir) {
     writeFiles(dir, options.files);
   }
-  const homeDir = options.withProfiles ? createTempDir(t, 'emcp-prof-home-') : null;
-  const profileManager = options.profileManager || (homeDir ? createProfileManager({ easyMcpHome: homeDir }) : null);
+  const homeDir = options.withProfiles ? createTempDir(t, 'rgmcp-prof-home-') : null;
+  const profileManager = options.profileManager || (homeDir ? createProfileManager({ ricogateMcpHome: homeDir }) : null);
 
   const state = {
     projectRoot: dir,

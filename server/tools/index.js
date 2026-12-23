@@ -256,7 +256,7 @@ function createToolRegistry({
       const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
       throw codedError('PROFILE_BLOCKED', `Tool "${name}" is not enabled in the active profile "${profile.name}".${hint}`);
     }
-    if (getDisabledTools().has(name)) throw codedError('TOOL_DISABLED', `Tool "${name}" is currently disabled in the Easy MCP dashboard`);
+    if (getDisabledTools().has(name)) throw codedError('TOOL_DISABLED', `Tool "${name}" is currently disabled in the Ricogate MCP dashboard`);
     if (typeof tool.checkPreSchemaPolicy === 'function') {
       tool.checkPreSchemaPolicy({ profile, effReadOnly, effDisableShell, skipJail, authCtx });
     }
@@ -269,7 +269,7 @@ function createToolRegistry({
       const roPresets = getVisiblePresetEntries(true).map(p => p.name);
       const hint = roPresets.length
         ? ` Read-only presets available via run_preset: ${roPresets.slice(0, 6).join(', ')}.`
-        : ' Turn off Read-Only Mode in the Easy MCP dashboard to allow writes or commands.';
+        : ' Turn off Read-Only Mode in the Ricogate MCP dashboard to allow writes or commands.';
       if (profile.readOnlyOverride === 'force_read_only' && !isReadOnly()) {
         return codedError('READ_ONLY', `Active profile "${profile.name}" enforces Read-Only mode (file writes and command execution are blocked).${hint}`);
       }
@@ -287,7 +287,7 @@ function createToolRegistry({
         const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
         throw codedError('PROFILE_BLOCKED', `Tool "${name}" is disabled by the active profile "${profile.name}".${hint}`);
       }
-      throw codedError('SHELL_DISABLED', 'Shell is off (the default). If you need to run tests or a build, ask the user to turn on Shell in the Easy MCP dashboard.');
+      throw codedError('SHELL_DISABLED', 'Shell is off (the default). If you need to run tests or a build, ask the user to turn on Shell in the Ricogate MCP dashboard.');
     }
     if (!preValidateForReadOnly) {
       validateSchemaValue(normalizedArgs, tool.inputSchema, argFieldPrefix);

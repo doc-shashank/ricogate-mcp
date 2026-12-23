@@ -17,7 +17,7 @@ function createLifecycleController({
   getToken,
   getDesiredTunnelProviders,
   getAdminSecret = () => '',
-  easyMcpHome = '',
+  ricogateMcpHome = '',
   version = '0.0.0',
   canSpawnStandby = () => false,
   isHeadless = () => false,
@@ -86,7 +86,7 @@ function createLifecycleController({
           port,
           adminSecret: getAdminSecret(),
           version,
-          easyMcpHome,
+          ricogateMcpHome,
           projectRoot: defaultWs.projectRoot || '',
           readOnly: !!defaultWs.readOnly,
           noTunnel: desiredTunnels.size === 0,
@@ -105,7 +105,7 @@ function createLifecycleController({
       } catch {}
     }
 
-    console.log(`Easy MCP: server shutdown requested (${reason}) — process will exit`);
+    console.log(`Ricogate MCP: server shutdown requested (${reason}) — process will exit`);
     setTimeout(() => performProcessExit(reason), 150).unref();
   }
 
@@ -123,7 +123,7 @@ function createLifecycleController({
     const tokenOverride = isExplicitTokenOverride() && token ? token : null;
     const headless = !!isHeadless();
 
-    // Preferred path: when running under easy-mcp.js supervisor with IPC, hand off
+    // Preferred path: when running under ricogate-mcp.js supervisor with IPC, hand off
     // the restart parameters in-place so the supervisor respawns server/index.js
     // in the same terminal (or headless supervisor) without opening a new console window.
     const supervised = isSupervised() && typeof process.send === 'function' && process.connected;
@@ -150,7 +150,7 @@ function createLifecycleController({
     }
 
     // Fallback path: unsupervised direct launch (e.g. `node server.js`)
-    const launcher = path.join(__dirname, '..', '..', 'easy-mcp.js');
+    const launcher = path.join(__dirname, '..', '..', 'ricogate-mcp.js');
     const cmd = fs.existsSync(launcher)
       ? [
           process.execPath,
@@ -168,21 +168,21 @@ function createLifecycleController({
       : [process.execPath, path.join(__dirname, '..', 'index.js'), ...process.argv.slice(2)];
 
     const restartEnv = { ...process.env };
-    delete restartEnv.EASY_MCP_TUNNEL;
-    delete restartEnv.EASY_MCP_TUNNEL_EXPLICIT;
-    delete restartEnv.EASY_MCP_SUPERVISED;
-    delete restartEnv.EASY_MCP_SUPERVISOR_PID;
+    delete restartEnv.RICOGATE_MCP_TUNNEL;
+    delete restartEnv.RICOGATE_MCP_TUNNEL_EXPLICIT;
+    delete restartEnv.RICOGATE_MCP_SUPERVISED;
+    delete restartEnv.RICOGATE_MCP_SUPERVISOR_PID;
     if (headless) {
-      restartEnv.EASY_MCP_HEADLESS = '1';
+      restartEnv.RICOGATE_MCP_HEADLESS = '1';
     } else {
-      delete restartEnv.EASY_MCP_HEADLESS;
+      delete restartEnv.RICOGATE_MCP_HEADLESS;
     }
     if (tokenOverride) {
-      restartEnv.EASY_MCP_TOKEN = tokenOverride;
-      restartEnv.EASY_MCP_TOKEN_EXPLICIT = '1';
+      restartEnv.RICOGATE_MCP_TOKEN = tokenOverride;
+      restartEnv.RICOGATE_MCP_TOKEN_EXPLICIT = '1';
     } else {
-      delete restartEnv.EASY_MCP_TOKEN;
-      delete restartEnv.EASY_MCP_TOKEN_EXPLICIT;
+      delete restartEnv.RICOGATE_MCP_TOKEN;
+      delete restartEnv.RICOGATE_MCP_TOKEN_EXPLICIT;
     }
 
     const helper = [

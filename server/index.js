@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 /*
- * Easy MCP — server composition root
+ * Ricogate MCP — server composition root
+ * Copyright (C) 2026 Shashank Agrahari (doc-shashank)
+ * Licensed under GNU AGPL-3.0-only (see LICENSE). Upstream Easy MCP portions
+ * remain Copyright (c) 2026 Anh Phong under the MIT License (see NOTICE).
  *
  * Wires config/keystore, observability, presets, workspaces, profiles, tunnels,
  * OAuth 2.1, local dashboard/admin routes, and MCP Streamable HTTP / SSE transports.
@@ -110,11 +113,11 @@ function createServer(options = {}) {
   const baseEnv = options.env || {};
   const env = {
     ...baseEnv,
-    ...(options.tunnelMode !== undefined ? { EASY_MCP_TUNNEL: options.tunnelMode } : {}),
-    ...(options.noTunnel ? { EASY_MCP_TUNNEL: 'none' } : {}),
-    ...(options.cloudflareUrl !== undefined ? { EASY_MCP_CLOUDFLARE_URL: options.cloudflareUrl } : {}),
-    ...(options.funnelUrl !== undefined ? { EASY_MCP_FUNNEL_URL: options.funnelUrl } : {}),
-    ...(options.publicUrl !== undefined ? { EASY_MCP_PUBLIC_URL: options.publicUrl } : {})
+    ...(options.tunnelMode !== undefined ? { RICOGATE_MCP_TUNNEL: options.tunnelMode } : {}),
+    ...(options.noTunnel ? { RICOGATE_MCP_TUNNEL: 'none' } : {}),
+    ...(options.cloudflareUrl !== undefined ? { RICOGATE_MCP_CLOUDFLARE_URL: options.cloudflareUrl } : {}),
+    ...(options.funnelUrl !== undefined ? { RICOGATE_MCP_FUNNEL_URL: options.funnelUrl } : {}),
+    ...(options.publicUrl !== undefined ? { RICOGATE_MCP_PUBLIC_URL: options.publicUrl } : {})
   };
   const interceptConsole = !!options.interceptConsole;
   const registerSignalHandlers = !!options.registerSignalHandlers;
@@ -123,12 +126,12 @@ function createServer(options = {}) {
 
   const isHeadless = options.headless !== undefined
     ? !!options.headless
-    : (args.includes('--headless') || env.EASY_MCP_HEADLESS === '1');
+    : (args.includes('--headless') || env.RICOGATE_MCP_HEADLESS === '1');
   const isSupervised = options.supervised !== undefined
     ? !!options.supervised
-    : (env.EASY_MCP_SUPERVISED === '1');
-  const supervisorPid = Number.isInteger(Number(env.EASY_MCP_SUPERVISOR_PID)) && Number(env.EASY_MCP_SUPERVISOR_PID) > 0
-    ? Number(env.EASY_MCP_SUPERVISOR_PID)
+    : (env.RICOGATE_MCP_SUPERVISED === '1');
+  const supervisorPid = Number.isInteger(Number(env.RICOGATE_MCP_SUPERVISOR_PID)) && Number(env.RICOGATE_MCP_SUPERVISOR_PID) > 0
+    ? Number(env.RICOGATE_MCP_SUPERVISOR_PID)
     : null;
   const headlessGraceMs = Number.isFinite(options.headlessGraceMs) && options.headlessGraceMs >= 0
     ? options.headlessGraceMs
@@ -173,7 +176,7 @@ function createServer(options = {}) {
     return '';
   }
 
-  const rawPort = options.port !== undefined ? String(options.port) : (env.EASY_MCP_PORT || argValue('--port', '9494'));
+  const rawPort = options.port !== undefined ? String(options.port) : (env.RICOGATE_MCP_PORT || argValue('--port', '2107'));
   const PORT = Number(rawPort);
   let boundPort = PORT;
   if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) {
@@ -186,62 +189,62 @@ function createServer(options = {}) {
     throw err;
   }
 
-  const easyMcpHome = options.easyMcpHome || env.EASY_MCP_HOME || path.join(os.homedir(), '.easy-mcp');
-  const pidFile = path.join(easyMcpHome, 'server.pid');
-  const recentFile = path.join(easyMcpHome, 'recent-projects.json');
+  const ricogateMcpHome = options.ricogateMcpHome || env.RICOGATE_MCP_HOME || path.join(os.homedir(), '.ricogate-mcp');
+  const pidFile = path.join(ricogateMcpHome, 'server.pid');
+  const recentFile = path.join(ricogateMcpHome, 'recent-projects.json');
 
   const keyStore = createKeyStore({
-    easyMcpHome,
+    ricogateMcpHome,
     explicitOverride: options.tokenExplicit !== undefined
       ? !!options.tokenExplicit
-      : (options.token !== undefined ? true : (env.EASY_MCP_TOKEN_EXPLICIT === '1' || !!argValue('--token', ''))),
-    initialToken: options.token !== undefined ? String(options.token) : (env.EASY_MCP_TOKEN || argValue('--token', '')),
+      : (options.token !== undefined ? true : (env.RICOGATE_MCP_TOKEN_EXPLICIT === '1' || !!argValue('--token', ''))),
+    initialToken: options.token !== undefined ? String(options.token) : (env.RICOGATE_MCP_TOKEN || argValue('--token', '')),
     registerRedactSecret
   });
 
   if (scrubBootstrapEnv) {
-    delete process.env.EASY_MCP_TOKEN;
-    delete process.env.EASY_MCP_TOKEN_EXPLICIT;
+    delete process.env.RICOGATE_MCP_TOKEN;
+    delete process.env.RICOGATE_MCP_TOKEN_EXPLICIT;
   }
 
   const ADMIN_SECRET = crypto.randomBytes(32).toString('hex');
   registerRedactSecret(ADMIN_SECRET);
 
   // Initial startup seed values (runtime state lives on workspaceManager)
-  const HAS_READ_ONLY_OVERRIDE = options.readOnly !== undefined || args.includes('--read-only') || env.EASY_MCP_READ_ONLY !== undefined;
-  const HAS_PROTECT_SECRETS_OVERRIDE = options.allowSecrets !== undefined || args.includes('--allow-secrets') || env.EASY_MCP_PROTECT_SECRETS !== undefined;
+  const HAS_READ_ONLY_OVERRIDE = options.readOnly !== undefined || args.includes('--read-only') || env.RICOGATE_MCP_READ_ONLY !== undefined;
+  const HAS_PROTECT_SECRETS_OVERRIDE = options.allowSecrets !== undefined || args.includes('--allow-secrets') || env.RICOGATE_MCP_PROTECT_SECRETS !== undefined;
   const INITIAL_DISABLE_SHELL = options.enableShell !== undefined
     ? !options.enableShell
-    : (!args.includes('--enable-shell') && env.EASY_MCP_ENABLE_SHELL !== '1');
+    : (!args.includes('--enable-shell') && env.RICOGATE_MCP_ENABLE_SHELL !== '1');
   const INITIAL_READ_ONLY = options.readOnly !== undefined
     ? !!options.readOnly
-    : (args.includes('--read-only') || env.EASY_MCP_READ_ONLY === '1');
+    : (args.includes('--read-only') || env.RICOGATE_MCP_READ_ONLY === '1');
   const INITIAL_SKIP_JAIL = options.skipJail !== undefined
     ? !!options.skipJail
-    : (args.includes('--dangerously-skip-jail') || env.EASY_MCP_SKIP_JAIL === '1');
+    : (args.includes('--dangerously-skip-jail') || env.RICOGATE_MCP_SKIP_JAIL === '1');
   const INITIAL_PROTECT_SECRETS = options.allowSecrets !== undefined
     ? !options.allowSecrets
-    : (!args.includes('--allow-secrets') && env.EASY_MCP_PROTECT_SECRETS !== '0');
+    : (!args.includes('--allow-secrets') && env.RICOGATE_MCP_PROTECT_SECRETS !== '0');
   const HAS_EXPLICIT_PROJECT_ROOT = Boolean(
     options.projectRoot !== undefined
-    || env.EASY_MCP_PROJECT_EXPLICIT === '1'
-    || (Boolean(env.EASY_MCP_PROJECT) && env.EASY_MCP_PROJECT_EXPLICIT !== '0')
+    || env.RICOGATE_MCP_PROJECT_EXPLICIT === '1'
+    || (Boolean(env.RICOGATE_MCP_PROJECT) && env.RICOGATE_MCP_PROJECT_EXPLICIT !== '0')
     || findPositionalArg(args)
   );
   const INITIAL_PROJECT_ROOT = options.projectRoot !== undefined
     ? (options.projectRoot ? path.resolve(options.projectRoot) : '')
-    : path.resolve(env.EASY_MCP_PROJECT || findPositionalArg(args) || process.cwd());
+    : path.resolve(env.RICOGATE_MCP_PROJECT || findPositionalArg(args) || process.cwd());
 
   let callSeq = 0;
   let oauth = null;
   let workspaceManager = null;
   let server = null;
 
-  const configStore = createConfigStore({ easyMcpHome });
+  const configStore = createConfigStore({ ricogateMcpHome });
   const initialConfig = configStore.loadConfig();
 
   const presets = createPresetStore({
-    easyMcpHome,
+    ricogateMcpHome,
     configStore,
     getDefaultProjectRoot: () => (workspaceManager ? workspaceManager.getDefaultWorkspace().projectRoot : INITIAL_PROJECT_ROOT),
     getWorkspaceManager: () => workspaceManager,
@@ -267,12 +270,12 @@ function createServer(options = {}) {
     || cliNoTunnel
     || args.includes('--funnel')
     || args.includes('--cloudflare')
-    || env.EASY_MCP_TUNNEL_EXPLICIT === '1'
-    || (typeof env.EASY_MCP_TUNNEL === 'string' && env.EASY_MCP_TUNNEL !== '');
-  const noTunnelBoot = cliNoTunnel || env.EASY_MCP_TUNNEL === 'none';
+    || env.RICOGATE_MCP_TUNNEL_EXPLICIT === '1'
+    || (typeof env.RICOGATE_MCP_TUNNEL === 'string' && env.RICOGATE_MCP_TUNNEL !== '');
+  const noTunnelBoot = cliNoTunnel || env.RICOGATE_MCP_TUNNEL === 'none';
 
   const initialTunnelModeSeed = (() => {
-    const raw = cliTunnelMode || env.EASY_MCP_TUNNEL || initialConfig.tunnel || 'cloudflare';
+    const raw = cliTunnelMode || env.RICOGATE_MCP_TUNNEL || initialConfig.tunnel || 'cloudflare';
     return ['cloudflare', 'funnel', 'none'].includes(raw) ? raw : 'cloudflare';
   })();
 
@@ -298,13 +301,13 @@ function createServer(options = {}) {
   }
 
   const profileManager = createProfileManager({
-    easyMcpHome,
+    ricogateMcpHome,
     projectKeyOf: (dir) => canonicalProjectKey(dir || (workspaceManager ? workspaceManager.getDefaultWorkspace().projectRoot : INITIAL_PROJECT_ROOT), realpathOrAncestor),
     onLog: (level, text) => pushServerLog(level || 'info', 'server', text)
   });
 
   workspaceManager = createWorkspaceManager({
-    easyMcpHome,
+    ricogateMcpHome,
     initialProjectRoot: INITIAL_PROJECT_ROOT,
     hasExplicitProjectRoot: HAS_EXPLICIT_PROJECT_ROOT,
     initialReadOnly: INITIAL_READ_ONLY,
@@ -345,7 +348,7 @@ function createServer(options = {}) {
   }
 
   const tunnel = createTunnelManager({
-    easyMcpHome,
+    ricogateMcpHome,
     pidFile,
     port: PORT,
     getBoundPort: () => boundPort,
@@ -369,7 +372,7 @@ function createServer(options = {}) {
   (() => {
     if (noTunnelBoot) return;
     if (hasTunnelModeOverride) {
-      const rawOverride = cliTunnelMode || env.EASY_MCP_TUNNEL || '';
+      const rawOverride = cliTunnelMode || env.RICOGATE_MCP_TUNNEL || '';
       if (rawOverride === 'both') {
         enabledTunnelProviders.add('cloudflare');
         enabledTunnelProviders.add('funnel');
@@ -528,7 +531,7 @@ function createServer(options = {}) {
   }
 
   oauth = createOAuthManager({
-    easyMcpHome,
+    ricogateMcpHome,
     version: VERSION,
     port: PORT,
     getPort: () => boundPort,
@@ -582,7 +585,7 @@ function createServer(options = {}) {
     getToken: () => keyStore.getToken(),
     getDesiredTunnelProviders,
     getAdminSecret: () => ADMIN_SECRET,
-    easyMcpHome,
+    ricogateMcpHome,
     version: VERSION,
     canSpawnStandby: () => registerSignalHandlers,
     isHeadless: () => isHeadless,
@@ -677,7 +680,7 @@ function createServer(options = {}) {
       if (corsPath) {
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE, HEAD');
-        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Mcp-Session-Id, x-easy-mcp-token, mcp-protocol-version, mcp-method, mcp-name, *');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Mcp-Session-Id, x-ricogate-mcp-token, mcp-protocol-version, mcp-method, mcp-name, *');
         res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, *');
         res.setHeader('Access-Control-Max-Age', '86400');
       }
@@ -689,7 +692,7 @@ function createServer(options = {}) {
       const isAdminRoute = isAdminRoutePath(url.pathname);
       if (isAdminRoute) {
         if (!isLocalAdminRequest(req, listenPort)) return sendJson(res, 404, { error: 'Not found' });
-        if (url.pathname.startsWith('/api/') && !safeEqual(req.headers['x-easy-mcp-admin'] || '', ADMIN_SECRET)) {
+        if (url.pathname.startsWith('/api/') && !safeEqual(req.headers['x-ricogate-mcp-admin'] || '', ADMIN_SECRET)) {
           return sendJson(res, 401, { error: 'Unauthorized' });
         }
         if (await adminRouter.handleAdminRoute(req, res, url)) return;
@@ -755,7 +758,7 @@ function createServer(options = {}) {
   async function close({ exitProcess = false, signal = '' } = {}) {
     if (shuttingDown) return;
     shuttingDown = true;
-    if (signal) origConsoleLog(`Easy MCP shutting down (${signal})…`);
+    if (signal) origConsoleLog(`Ricogate MCP shutting down (${signal})…`);
     clearInterval(cleanupTimer);
     if (sigintHandler) { process.removeListener('SIGINT', sigintHandler); sigintHandler = null; }
     if (sigtermHandler) { process.removeListener('SIGTERM', sigtermHandler); sigtermHandler = null; }
@@ -811,7 +814,7 @@ function createServer(options = {}) {
     return new Promise((resolve, reject) => {
       const onError = (err) => {
         if (registerSignalHandlers && err.code === 'EADDRINUSE') {
-          console.error(`Port ${PORT} is already in use — Easy MCP may already be running. Stop the old instance or use --port <n>.`);
+          console.error(`Port ${PORT} is already in use — Ricogate MCP may already be running. Stop the old instance or use --port <n>.`);
           process.exit(1);
         }
         reject(err);
@@ -824,7 +827,7 @@ function createServer(options = {}) {
         if (shouldWritePidFile) tunnel.writePidFile();
         const baseUrl = `http://127.0.0.1:${actualPort}`;
         if (interceptConsole || registerSignalHandlers) {
-          console.log(`Easy MCP server on ${baseUrl} — project: ${workspaceManager.getDefaultWorkspace().projectRoot || '(no active folder)'}`);
+          console.log(`Ricogate MCP server on ${baseUrl} — project: ${workspaceManager.getDefaultWorkspace().projectRoot || '(no active folder)'}`);
         }
         if (noTunnelBoot) {
           pushServerLog('info', 'tunnel', 'Tunnel disabled at startup (--no-tunnel / local only)');

@@ -1,8 +1,8 @@
-# Easy MCP — Profiles, CLI Sandbox & Dashboard
+# Ricogate MCP — Profiles, CLI Sandbox & Dashboard
 
 ## Tool Call Profiles
 
-Stored in `~/.easy-mcp/profiles.json` with 6 hot-switchable built-in profiles plus custom profiles (including Blank Custom empty-allowlist templates), per-project pinning, optional project auto-switch, and 1-click factory reset:
+Stored in `~/.ricogate-mcp/profiles.json` with 6 hot-switchable built-in profiles plus custom profiles (including Blank Custom empty-allowlist templates), per-project pinning, optional project auto-switch, and 1-click factory reset:
 
 - **`Default`** — File Read/Write, Git, Web, Workflow (`batch_read`, `batch`), and Shell/Presets (subject to global toggles).
 - **`C# / .NET`** — Structured `shell: false` tools: `dotnet_build`, `dotnet_test`, `dotnet_format`, `dotnet_project`.
@@ -18,9 +18,9 @@ Supports a 3-mode execution engine:
 - **`repl`** — Persistent interactive sessions with prompt regex + idle settle, `session_status`, `reset_session`, `close_session`, and automatic idle reaping.
 - **`auto`** — Probes the executable and automatically promotes interactive tools to a managed REPL session.
 
-## Local Dashboard (`http://127.0.0.1:9494/`)
+## Local Dashboard (`http://127.0.0.1:2107/`)
 
-- **Workspace Tab Strip & Extra Folder Mounts** — Create isolated workspaces (`/w/ws_<id>/mcp`) with independent folder jails, profiles, security settings, and tokens; attach unrelated extra folders (`@alias/path`, optional per-root Read-Only); dynamic browser tab titles (`Easy MCP · <workspace> [:<port>]`) and cross-tab OAuth consent popups.
+- **Workspace Tab Strip & Extra Folder Mounts** — Create isolated workspaces (`/w/ws_<id>/mcp`) with independent folder jails, profiles, security settings, and tokens; attach unrelated extra folders (`@alias/path`, optional per-root Read-Only); dynamic browser tab titles (`Ricogate MCP · <workspace> [:<port>]`) and cross-tab OAuth consent popups.
 - **Connection & Tunnel Controls** — Copyable MCP URL (OAuth 2.1 vs Instant Token) and live Cloudflare/Tailscale switching (one Funnel routes all workspaces).
 - **Workspace & Native Folder Picker** — Switch active projects on the fly via recent workspaces or the OS folder dialog.
 - **Profiles Drawer** — Switch, create, duplicate, pin, or reset profiles, configure ecosystem settings, and view live REPL logs.

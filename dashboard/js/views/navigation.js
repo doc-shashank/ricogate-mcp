@@ -5,17 +5,17 @@ function computeDashboardTitle(d, loc){
   if (d && d.workspaceName) label = String(d.workspaceName);
   else if (d && d.project) label = folderNameOf(d.project);
   const port = (d && d.localPort) ? String(d.localPort) : (loc && loc.port ? String(loc.port) : '');
-  if (label) return 'Easy MCP · ' + label + (port ? ' [' + port + ']' : '');
-  return 'Easy MCP' + (port ? ' [' + port + ']' : '');
+  if (label) return 'Ricogate MCP · ' + label + (port ? ' [' + port + ']' : '');
+  return 'Ricogate MCP' + (port ? ' [' + port + ']' : '');
 }
 
 function computeViewDocumentTitle(d, loc){
   const port = (d && d.localPort) ? String(d.localPort) : (loc && loc.port ? String(loc.port) : '');
   const portSuffix = port ? ' [' + port + ']' : '';
-  if (currentView === 'landing') return 'Easy MCP' + portSuffix;
+  if (currentView === 'landing') return 'Ricogate MCP' + portSuffix;
   if (isNewWorkspaceDraft) {
     const name = String(draftWsName || '').trim();
-    return 'Easy MCP · ' + (name ? ('New: ' + name) : 'New Workspace') + portSuffix;
+    return 'Ricogate MCP · ' + (name ? ('New: ' + name) : 'New Workspace') + portSuffix;
   }
   return computeDashboardTitle(d, loc);
 }
@@ -53,7 +53,7 @@ function persistSelectedWorkspace(wsId, opts){
   selectedWorkspaceId = wsId || 'default';
   if (typeof window === 'undefined') return;
   try {
-    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('easyMcpWorkspaceId', selectedWorkspaceId);
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem('ricogateMcpWorkspaceId', selectedWorkspaceId);
   } catch (e) {}
   if (currentView === 'workspace' && !isNewWorkspaceDraft && !(opts && opts.skipUrl)) {
     syncUrlParams(selectedWorkspaceId, currentWorkspaceTab);

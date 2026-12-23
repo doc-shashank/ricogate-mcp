@@ -115,7 +115,7 @@ function shouldShowRawJsonArgs(tool, parsedArgs, rawArgsStr){
 function getPreferredDiffMode(){
   try {
     if (typeof localStorage !== 'undefined') {
-      return localStorage.getItem('emcp-diff-mode') === 'split' ? 'split' : 'unified';
+      return localStorage.getItem('rgmcp-diff-mode') === 'split' ? 'split' : 'unified';
     }
   } catch {}
   return 'unified';
@@ -125,7 +125,7 @@ function setPreferredDiffMode(mode){
   const norm = mode === 'split' ? 'split' : 'unified';
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('emcp-diff-mode', norm);
+      localStorage.setItem('rgmcp-diff-mode', norm);
     }
   } catch {}
   return norm;

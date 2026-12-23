@@ -122,16 +122,16 @@ describe('MCP protocol validation, sessions, prompts/resources, idempotency, and
     assert.match(pGet.data.result.messages[0].content.text, /safe_sibling\.txt/);
 
     const rList = await app.mcp('resources/list', {}, { sessionId: sid });
-    assert.ok(rList.data.result.resources.some(r => r.uri === 'easymcp://workspace/summary'));
+    assert.ok(rList.data.result.resources.some(r => r.uri === 'ricogatemcp://workspace/summary'));
     assert.ok(rList.data.result.resources.some(r => r.name === 'package.json'));
 
     const rTpl = await app.mcp('resources/templates/list', {}, { sessionId: sid });
-    assert.equal(rTpl.data.result.resourceTemplates[0].uriTemplate, 'easymcp://workspace/file/{path}');
+    assert.equal(rTpl.data.result.resourceTemplates[0].uriTemplate, 'ricogatemcp://workspace/file/{path}');
 
-    const rReadOk = await app.mcp('resources/read', { uri: 'easymcp://workspace/file/safe_sibling.txt' }, { sessionId: sid });
+    const rReadOk = await app.mcp('resources/read', { uri: 'ricogatemcp://workspace/file/safe_sibling.txt' }, { sessionId: sid });
     assert.match(rReadOk.data.result.contents[0].text, /safe content/);
 
-    const rReadSecret = await app.mcp('resources/read', { uri: 'easymcp://workspace/file/.env' }, { sessionId: sid });
+    const rReadSecret = await app.mcp('resources/read', { uri: 'ricogatemcp://workspace/file/.env' }, { sessionId: sid });
     assert.ok(rReadSecret.data.error);
     assert.match(rReadSecret.data.error.message, /Secret Guard/);
   });

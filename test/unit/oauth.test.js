@@ -25,7 +25,7 @@ function mockReqRes({ method = 'GET', url = '/', headers = {}, body = '' } = {})
   const req = Readable.from(body ? [Buffer.from(body)] : []);
   req.method = method;
   req.url = url;
-  req.headers = { host: '127.0.0.1:9494', ...headers };
+  req.headers = { host: '127.0.0.1:2107', ...headers };
   req.socket = { remoteAddress: '127.0.0.1' };
 
   const resHeaders = {};
@@ -58,7 +58,7 @@ function mockReqRes({ method = 'GET', url = '/', headers = {}, body = '' } = {})
 }
 
 function makeOAuthHarness(t, opts = {}) {
-  const homeDir = opts.homeDir || createTempDir(t, 'emcp-oauth-unit-');
+  const homeDir = opts.homeDir || createTempDir(t, 'rgmcp-oauth-unit-');
   const token = opts.masterToken || 'unit_master_token_1234567890';
   const workspaces = new Map([
     ['default', { id: 'default', name: 'Default', isDefault: true, projectRoot: homeDir, instantToken: token }],
@@ -78,10 +78,10 @@ function makeOAuthHarness(t, opts = {}) {
 
   const stateChanges = [];
   const mgr = createOAuthManager({
-    easyMcpHome: homeDir,
+    ricogateMcpHome: homeDir,
     version: '3.0.0-alpha.3',
-    port: 9494,
-    getPort: () => 9494,
+    port: 2107,
+    getPort: () => 2107,
     getPublicUrl: () => '',
     getMasterToken: (id) => workspaces.get(id || 'default')?.instantToken || token,
     getProjectRoot: () => homeDir,
@@ -99,7 +99,7 @@ function makeOAuthHarness(t, opts = {}) {
   });
 
   async function invoke(method, rawUrl, { body = '', headers = {} } = {}) {
-    const parsed = new URL(rawUrl, 'http://127.0.0.1:9494');
+    const parsed = new URL(rawUrl, 'http://127.0.0.1:2107');
     const { req, res, result } = mockReqRes({ method, url: rawUrl, headers, body });
     const handled = await mgr.handleOAuthRoute(req, res, parsed);
     return { handled, ...result() };
@@ -293,7 +293,7 @@ describe('createOAuthManager direct unit flows', () => {
   });
 
   it('persists clients and tokens across reload and recovers cleanly from corrupted OAuth files', async (t) => {
-    const homeDir = createTempDir(t, 'emcp-oauth-persist-');
+    const homeDir = createTempDir(t, 'rgmcp-oauth-persist-');
     const h1 = makeOAuthHarness(t, { homeDir });
 
     const reg = await h1.invoke('POST', '/oauth/register', {
@@ -343,7 +343,7 @@ describe('createOAuthManager direct unit flows', () => {
     assert.equal(verified.scope, 'mcp:write');
 
     // Corrupted JSON files recover cleanly without crashing
-    const corruptDir = createTempDir(t, 'emcp-oauth-corrupt-');
+    const corruptDir = createTempDir(t, 'rgmcp-oauth-corrupt-');
     fs.writeFileSync(path.join(corruptDir, 'oauth-clients.json'), '{broken json', 'utf8');
     fs.writeFileSync(path.join(corruptDir, 'oauth-tokens.json'), '{broken json', 'utf8');
     const hCorrupt = makeOAuthHarness(t, { homeDir: corruptDir });

@@ -76,7 +76,7 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
   });
 
   it('pushes authenticated /api/events SSE ready & dirty frames, serves /api/release-notes, and supports granular batch revert & REPL log redaction', async (t) => {
-    const fixDir = createTempDir(t, 'emcp-dash-fix-');
+    const fixDir = createTempDir(t, 'rgmcp-dash-fix-');
     const { replScript } = writeCliFixtures(fixDir);
     const app = await startTestServer(t, {
       enableShell: true,
@@ -90,7 +90,7 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     const notes = await app.admin('/api/release-notes');
     assert.equal(notes.status, 200);
     assert.match(notes.data.version, /^\d+\.\d+\.\d+/);
-    assert.match(notes.data.markdown, /Easy MCP Release Notes/);
+    assert.match(notes.data.markdown, /Ricogate MCP Release Notes/);
 
     // SSE ready + coalesced dirty push
     const sse = await app.openSse('/api/events', { adminAuth: true });
@@ -163,9 +163,9 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     assert.equal((await app.admin(`/api/cli/repl-logs?key=${encodeURIComponent(replKey)}`)).status, 404);
   });
 
-  it('enforces presets API, scrubs EASY_MCP_* env vars, and redacts master tokens across presets, shell, and jobs', async (t) => {
-    const workA = createTempDir(t, 'emcp-pres-a-');
-    const workB = createTempDir(t, 'emcp-pres-b-');
+  it('enforces presets API, scrubs RICOGATE_MCP_* env vars, and redacts master tokens across presets, shell, and jobs', async (t) => {
+    const workA = createTempDir(t, 'rgmcp-pres-a-');
+    const workB = createTempDir(t, 'rgmcp-pres-b-');
     writeFiles(workA, { 'package.json': JSON.stringify({ name: 'proj-a', scripts: { test: 'node --version' } }) });
     writeFiles(workB, { 'Cargo.toml': '[package]\nname = "proj_b"\n' });
 
@@ -190,18 +190,18 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     // Save global & workspace presets while shell is OFF
     await app.admin('/api/presets/save', {
       method: 'POST',
-      body: { scope: 'global', name: 'envcheck', argv: [process.execPath, '-e', "console.log('GLOBAL:' + Object.keys(process.env).filter(k=>/^EASY_MCP_/i.test(k)).join(','))"] }
+      body: { scope: 'global', name: 'envcheck', argv: [process.execPath, '-e', "console.log('GLOBAL:' + Object.keys(process.env).filter(k=>/^RICOGATE_MCP_/i.test(k)).join(','))"] }
     });
     await app.admin('/api/presets/save', {
       method: 'POST',
-      body: { scope: 'workspace', name: 'envcheck', argv: [process.execPath, '-e', "console.log('WORKSPACE:' + Object.keys(process.env).filter(k=>/^EASY_MCP_/i.test(k)).join(','))"] }
+      body: { scope: 'workspace', name: 'envcheck', argv: [process.execPath, '-e', "console.log('WORKSPACE:' + Object.keys(process.env).filter(k=>/^RICOGATE_MCP_/i.test(k)).join(','))"] }
     });
     await app.admin('/api/presets/save', {
       method: 'POST',
       body: { scope: 'global', name: 'echo_secret', argv: [process.execPath, '-e', `console.log(${JSON.stringify(app.masterToken)})`] }
     });
 
-    // Workspace overrides global & scrubs EASY_MCP_*
+    // Workspace overrides global & scrubs RICOGATE_MCP_*
     const pRun = await app.callTool('run_preset', { name: 'envcheck' });
     assert.match(pRun.data.result, /WORKSPACE:$/m);
 
@@ -225,10 +225,10 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     const ws2 = ws2Res.data.workspace;
     assert.match((await app.callTool('run_preset', { name: 'envcheck' }, { workspaceId: ws2.id, bearer: ws2.workspaceToken })).data.result, /GLOBAL:$/m);
 
-    // Enable shell -> execute_command & background_job also scrub EASY_MCP_* and redact master token
+    // Enable shell -> execute_command & background_job also scrub RICOGATE_MCP_* and redact master token
     await app.admin('/api/settings', { method: 'POST', body: { disableShell: false } });
     const cmdOut = (await app.callTool('execute_command', {
-      command: `"${process.execPath}" -e "console.log('KEYS=' + Object.keys(process.env).filter(k=>/^EASY_MCP_/i.test(k)).join(',')); console.log('${app.masterToken}')"`
+      command: `"${process.execPath}" -e "console.log('KEYS=' + Object.keys(process.env).filter(k=>/^RICOGATE_MCP_/i.test(k)).join(',')); console.log('${app.masterToken}')"`
     })).data.result;
     assert.match(cmdOut, /KEYS=$/m);
     assertNoSecretLeak(cmdOut, [app.masterToken]);
@@ -236,7 +236,7 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
 
     const jobStart = await app.callTool('background_job', {
       action: 'start',
-      command: `"${process.execPath}" -e "console.log('JOB_KEYS=' + Object.keys(process.env).filter(k=>/^EASY_MCP_/i.test(k)).join(',')); console.log('${app.masterToken}'); setTimeout(()=>{}, 5000)"`
+      command: `"${process.execPath}" -e "console.log('JOB_KEYS=' + Object.keys(process.env).filter(k=>/^RICOGATE_MCP_/i.test(k)).join(',')); console.log('${app.masterToken}'); setTimeout(()=>{}, 5000)"`
     });
     const jobId = jobStart.data.result.match(/Started (job#\d+)/)?.[1];
     assert.ok(jobId);
@@ -255,10 +255,10 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
   });
 
   it('supports Option A workspace presets (cwd/@alias, description, readOnly under Read-Only Mode, shell-binary confirmation, silent migration, test without detach), Tailscale unavailable guard, and Default Workspace rename-lock + reset', async (t) => {
-    const homeDir = createTempDir(t, 'emcp-optA-home-');
-    const primaryDir = createTempDir(t, 'emcp-optA-prim-');
+    const homeDir = createTempDir(t, 'rgmcp-optA-home-');
+    const primaryDir = createTempDir(t, 'rgmcp-optA-prim-');
     const subDir = path.join(primaryDir, 'subpkg');
-    const extraDir = createTempDir(t, 'emcp-optA-extra-');
+    const extraDir = createTempDir(t, 'rgmcp-optA-extra-');
     fs.mkdirSync(subDir, { recursive: true });
     writeFiles(primaryDir, { 'package.json': JSON.stringify({ name: 'root-pkg', scripts: { lint: 'echo lint' } }) });
     writeFiles(subDir, { 'marker.txt': 'IN_SUBPKG\n' });
@@ -278,7 +278,7 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     }, null, 2));
 
     const app = await startTestServer(t, {
-      easyMcpHome: homeDir,
+      ricogateMcpHome: homeDir,
       projectRoot: primaryDir,
       enableShell: false,
       tailscaleBinFn: () => '' // simulate Tailscale not installed
@@ -473,8 +473,8 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
   });
 
   it('enforces global preset cwd boundaries, /api/presets/test missing-root 400, run_preset validation precedence, finished /api/stop-job guard, and rotateMasterToken SSE push', async (t) => {
-    const dirDef = createTempDir(t, 'emcp-api-hard-def-');
-    const dirMissing = createTempDir(t, 'emcp-api-hard-miss-');
+    const dirDef = createTempDir(t, 'rgmcp-api-hard-def-');
+    const dirMissing = createTempDir(t, 'rgmcp-api-hard-miss-');
     writeFiles(dirDef, { 'sub/a.txt': 'ok\n' });
     const app = await startTestServer(t, {
       projectRoot: dirDef,
@@ -540,7 +540,7 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     assert.equal(job.status, 'exited');
 
     // 5. rotateMasterToken({ revokeOAuthAndSessions: false }) emits /api/events dirty push with 'security'
-    const sse = await app.openSse('/api/events', { headers: { 'X-Easy-Mcp-Admin': app.adminSecret } });
+    const sse = await app.openSse('/api/events', { headers: { 'X-Ricogate-Mcp-Admin': app.adminSecret } });
     await sse.nextEvent('ready');
     const rotRes = await app.admin('/api/keys/rotate', {
       method: 'POST',

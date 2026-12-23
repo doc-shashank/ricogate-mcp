@@ -100,7 +100,7 @@ function fetchTextHttpsGitHub(startUrl, timeoutMs = 15000, maxBytes = 2 * 1024 *
       if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') {
         return reject(new Error('Unexpected host in GitHub release lookup'));
       }
-      const req = https.get(url, { headers: { 'User-Agent': 'easy-mcp' }, timeout: timeoutMs }, (res) => {
+      const req = https.get(url, { headers: { 'User-Agent': 'ricogate-mcp' }, timeout: timeoutMs }, (res) => {
         if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
           res.resume();
           return get(new URL(res.headers.location, url).toString(), hops + 1);
@@ -128,7 +128,7 @@ function fetchTextHttpsGitHub(startUrl, timeoutMs = 15000, maxBytes = 2 * 1024 *
 
 function fetchJsonHttps(url, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers: { 'User-Agent': 'easy-mcp', Accept: 'application/vnd.github+json' }, timeout: timeoutMs }, (res) => {
+    const req = https.get(url, { headers: { 'User-Agent': 'ricogate-mcp', Accept: 'application/vnd.github+json' }, timeout: timeoutMs }, (res) => {
       if (res.statusCode !== 200) {
         res.resume();
         return reject(new Error(`HTTP ${res.statusCode}`));
@@ -167,7 +167,7 @@ function extractCloudflaredSha256(release, assetName) {
 }
 
 function createTunnelManager({
-  easyMcpHome,
+  ricogateMcpHome,
   pidFile,
   port,
   getBoundPort = null,
@@ -201,13 +201,13 @@ function createTunnelManager({
     });
   });
 
-  const overridePublicUrl = (env.EASY_MCP_PUBLIC_URL || '').trim().replace(/\/+$/, '');
-  const overrideCloudflareUrl = (env.EASY_MCP_CLOUDFLARE_URL || '').trim().replace(/\/+$/, '');
-  const overrideFunnelUrl = (env.EASY_MCP_FUNNEL_URL || '').trim().replace(/\/+$/, '');
+  const overridePublicUrl = (env.RICOGATE_MCP_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  const overrideCloudflareUrl = (env.RICOGATE_MCP_CLOUDFLARE_URL || '').trim().replace(/\/+$/, '');
+  const overrideFunnelUrl = (env.RICOGATE_MCP_FUNNEL_URL || '').trim().replace(/\/+$/, '');
 
-  let initialMode = env.EASY_MCP_TUNNEL || loadConfig().tunnel || 'cloudflare';
+  let initialMode = env.RICOGATE_MCP_TUNNEL || loadConfig().tunnel || 'cloudflare';
   if (!['cloudflare', 'funnel', 'none', 'both'].includes(initialMode)) initialMode = 'cloudflare';
-  let cloudflareProtocol = env.EASY_MCP_CF_PROTOCOL || loadConfig().cloudflareProtocol || 'auto';
+  let cloudflareProtocol = env.RICOGATE_MCP_CF_PROTOCOL || loadConfig().cloudflareProtocol || 'auto';
   if (cloudflareProtocol !== 'auto' && cloudflareProtocol !== 'http2') cloudflareProtocol = 'auto';
 
   const providers = {
@@ -232,7 +232,7 @@ function createTunnelManager({
   };
 
   if (!providers.funnel.url) {
-    const cachedHost = String(env.EASY_MCP_FUNNEL_HOST || loadConfig().lastFunnelHost || '').trim().replace(/\.$/, '');
+    const cachedHost = String(env.RICOGATE_MCP_FUNNEL_HOST || loadConfig().lastFunnelHost || '').trim().replace(/\.$/, '');
     if (cachedHost && (initialMode === 'funnel' || initialMode === 'both')) {
       providers.funnel.url = 'https://' + cachedHost;
     }
@@ -258,7 +258,7 @@ function createTunnelManager({
 
   function writePidFile() {
     try {
-      fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(ricogateMcpHome, { recursive: true, mode: 0o700 });
       const tmp = pidFile + '.tmp.' + process.pid;
       const actualPort = (typeof getBoundPort === 'function' && getBoundPort()) || port;
       const payload = {
@@ -282,7 +282,7 @@ function createTunnelManager({
   }
 
   function cloudflaredPath() {
-    return path.join(easyMcpHome, 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
+    return path.join(ricogateMcpHome, 'bin', process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared');
   }
 
   function findSystemCloudflared() {
@@ -452,7 +452,7 @@ function createTunnelManager({
         const get = (url, hops) => {
           if (hops > 5) return done(new Error('cloudflared download: too many redirects'));
           if (!/^https:\/\//.test(url)) return done(new Error('cloudflared download: non-HTTPS URL blocked'));
-          const req = https.get(url, { headers: { 'User-Agent': 'easy-mcp' }, timeout: 60000 }, (res) => {
+          const req = https.get(url, { headers: { 'User-Agent': 'ricogate-mcp' }, timeout: 60000 }, (res) => {
             if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
               res.resume();
               return get(new URL(res.headers.location, url).toString(), hops + 1);
@@ -630,7 +630,7 @@ function createTunnelManager({
         if (err && err.code === 'ENOENT') funnelNotInstalled = true;
       }
       if (gen !== slot.gen || !slot.active) return;
-      dnsName = dnsName || env.EASY_MCP_FUNNEL_HOST || '';
+      dnsName = dnsName || env.RICOGATE_MCP_FUNNEL_HOST || '';
       if (!dnsName) {
         slot.active = false;
         slot.url = '';

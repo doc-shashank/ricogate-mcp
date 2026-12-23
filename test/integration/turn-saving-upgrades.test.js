@@ -197,7 +197,7 @@ describe('agent-turn-saving tooling upgrades and bug fixes', () => {
   });
 
   it('project_summary supports subdirectory/@alias path and inline scripts', async (t) => {
-    const extraDir = createTempDir(t, 'emcp-sum-extra-');
+    const extraDir = createTempDir(t, 'rgmcp-sum-extra-');
     writeFiles(extraDir, {
       'package.json': JSON.stringify({
         name: 'extra-pkg',

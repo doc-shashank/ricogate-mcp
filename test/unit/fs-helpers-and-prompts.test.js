@@ -72,8 +72,8 @@ describe('extractFileOutline across supported languages', () => {
   });
 
   it('resolveToolPathArg resolves non-alias @scope paths relative to baseDir while keeping mounted @alias roots', (t) => {
-    const rootDir = createTempDir(t, 'emcp-scope-root-');
-    const extraDir = createTempDir(t, 'emcp-scope-extra-');
+    const rootDir = createTempDir(t, 'rgmcp-scope-root-');
+    const extraDir = createTempDir(t, 'rgmcp-scope-extra-');
     writeFiles(rootDir, {
       'packages/web/@myorg/foo.test.js': 'test\n'
     });
@@ -100,7 +100,7 @@ describe('extractFileOutline across supported languages', () => {
 
 describe('prompts and resources coverage', () => {
   it('generates review-diff and project-tour prompts with extra roots and rejects missing/unknown prompts', async (t) => {
-    const extraDir = createTempDir(t, 'emcp-pr-extra-');
+    const extraDir = createTempDir(t, 'rgmcp-pr-extra-');
     const { registry } = createTestRegistry(t, {
       files: {
         'Demo.sln': 'Project("{FAE}") = "Demo", "Demo.csproj", "{1}"\n',
@@ -132,15 +132,15 @@ describe('prompts and resources coverage', () => {
     assert.ok(slnItem);
 
     // readResource error paths
-    await assert.rejects(() => registry.readResource('easymcp://workspace/file/%E0%A4%A'), /Invalid resource URI encoding/);
-    await assert.rejects(() => registry.readResource('easymcp://workspace/file/   '), /Resource file path is empty/);
-    await assert.rejects(() => registry.readResource('easymcp://workspace/unknown'), /Resource not found/);
-    await assert.rejects(() => registry.readResource('easymcp://workspace/file/does-not-exist.txt'), /not found|ENOENT/i);
+    await assert.rejects(() => registry.readResource('ricogatemcp://workspace/file/%E0%A4%A'), /Invalid resource URI encoding/);
+    await assert.rejects(() => registry.readResource('ricogatemcp://workspace/file/   '), /Resource file path is empty/);
+    await assert.rejects(() => registry.readResource('ricogatemcp://workspace/unknown'), /Resource not found/);
+    await assert.rejects(() => registry.readResource('ricogatemcp://workspace/file/does-not-exist.txt'), /not found|ENOENT/i);
   });
 
   it('rejects readResource when workspace has no active folder', async (t) => {
     const { registry } = createTestRegistry(t, { dir: '' });
     assert.deepEqual(await registry.listResources(), []);
-    await assert.rejects(() => registry.readResource('easymcp://workspace/summary'), /No active folder/);
+    await assert.rejects(() => registry.readResource('ricogatemcp://workspace/summary'), /No active folder/);
   });
 });

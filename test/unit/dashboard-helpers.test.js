@@ -212,10 +212,10 @@ describe('dashboard pure UI helper functions', () => {
     assert.match(ui.formatCallTime(twoMinsAgo), /\(2m ago\)$/);
 
     // Dashboard title formatting
-    assert.equal(ui.computeDashboardTitle({ isDefaultWorkspace: true, workspaceName: 'Default', project: '/home/dev/repo', localPort: 3456 }, {}), 'Easy MCP · Default [3456]');
-    assert.equal(ui.computeDashboardTitle({ isDefaultWorkspace: true, project: 'C:\\Work\\alpha-app\\', localPort: 8080 }, {}), 'Easy MCP · alpha-app [8080]');
-    assert.equal(ui.computeDashboardTitle({ isDefaultWorkspace: false, workspaceName: 'Docs' }, { port: '5123' }), 'Easy MCP · Docs [5123]');
-    assert.equal(ui.computeDashboardTitle({}, {}), 'Easy MCP');
+    assert.equal(ui.computeDashboardTitle({ isDefaultWorkspace: true, workspaceName: 'Default', project: '/home/dev/repo', localPort: 3456 }, {}), 'Ricogate MCP · Default [3456]');
+    assert.equal(ui.computeDashboardTitle({ isDefaultWorkspace: true, project: 'C:\\Work\\alpha-app\\', localPort: 8080 }, {}), 'Ricogate MCP · alpha-app [8080]');
+    assert.equal(ui.computeDashboardTitle({ isDefaultWorkspace: false, workspaceName: 'Docs' }, { port: '5123' }), 'Ricogate MCP · Docs [5123]');
+    assert.equal(ui.computeDashboardTitle({}, {}), 'Ricogate MCP');
 
     // Mount alias sanitizer obeys server 32-char & leading-alnum rules
     const alias = ui.sanitizeMountAlias('---My Very Long Folder Name That Exceeds Thirty Two Characters---');
@@ -251,8 +251,8 @@ describe('dashboard pure UI helper functions', () => {
       value: 'https://demo.trycloudflare.com/w/ws_default/mcp',
       copyable: true
     });
-    assert.deepEqual(ui.computeDisplayedEndpoint({ workspaceTunnelMode: 'none', localMcpBaseUrl: 'http://127.0.0.1:9494/w/ws_default/mcp' }), {
-      value: 'http://127.0.0.1:9494/w/ws_default/mcp',
+    assert.deepEqual(ui.computeDisplayedEndpoint({ workspaceTunnelMode: 'none', localMcpBaseUrl: 'http://127.0.0.1:2107/w/ws_default/mcp' }), {
+      value: 'http://127.0.0.1:2107/w/ws_default/mcp',
       copyable: true
     });
 
@@ -363,7 +363,7 @@ describe('dashboard pure UI helper functions', () => {
     assert.equal(dom.getElementById('newWsDraftBanner').contains(dom.getElementById('createWsSubmitBtn')), true, 'Create button must sit inside #newWsDraftBanner');
     assert.equal(dom.getElementById('consoleBadge'), null, 'Landing console rail button should only show Console label + red dot without error count text');
     assert.equal(dom.getElementById('oauthSummary').textContent.trim(), '0 Approved Clients');
-    assert.match(html, /An AI client is requesting access to Easy MCP server\. Please confirm the details and that the verification code matches the one on your browser tab\./);
+    assert.match(html, /An AI client is requesting access to Ricogate MCP server\. Please confirm the details and that the verification code matches the one on your browser tab\./);
     assert.equal(dom.getElementById('releaseNotesSubtitle').textContent.trim(), 'Release Notes');
     assert.ok(
       html.indexOf('Disable Workspace Jail') < html.indexOf('Allowlisted Presets'),

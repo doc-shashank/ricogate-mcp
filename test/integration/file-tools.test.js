@@ -255,7 +255,7 @@ describe('file tools integration', () => {
     assert.equal(outline.isError, false);
     assertWithinBudget(outline.text, 15000, 'file_outline');
 
-    const res = await registry.readResource('easymcp://workspace/file/huge.txt');
+    const res = await registry.readResource('ricogatemcp://workspace/file/huge.txt');
     assertWithinBudget(res.contents[0].text, 60000, 'readResource');
   });
 

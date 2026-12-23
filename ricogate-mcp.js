@@ -1,16 +1,19 @@
 #!/usr/bin/env node
 /*
- * Easy MCP — launcher
+ * Ricogate MCP — launcher
+ * Copyright (C) 2026 Shashank Agrahari (doc-shashank)
+ * Licensed under GNU AGPL-3.0-only (see LICENSE). Upstream Easy MCP portions
+ * remain Copyright (c) 2026 Anh Phong under the MIT License (see NOTICE).
  *
  * Starts the MCP server, opens a Cloudflare quick tunnel (or Tailscale Funnel),
  * and opens the local web dashboard in your browser.
  *
  * Usage:
- *   node easy-mcp.js [project-folder] [--port 9494] [--funnel] [--cloudflare] [--no-tunnel]
+ *   node ricogate-mcp.js [project-folder] [--port 2107] [--funnel] [--cloudflare] [--no-tunnel]
  *                    [--no-open] [--headless] [--read-only] [--enable-shell] [--allow-secrets]
  *                    [--token <token>] [--rotate-token] [--dangerously-skip-jail]
- *   node easy-mcp.js status
- *   node easy-mcp.js stop
+ *   node ricogate-mcp.js status
+ *   node ricogate-mcp.js stop
  */
 'use strict';
 
@@ -24,7 +27,7 @@ const https = require('https');
 let VERSION = '0.0.0';
 try { VERSION = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version || VERSION; } catch {}
 
-const easyMcpHome = process.env.EASY_MCP_HOME || path.join(os.homedir(), '.easy-mcp');
+const ricogateMcpHome = process.env.RICOGATE_MCP_HOME || path.join(os.homedir(), '.ricogate-mcp');
 
 function isNewerSemver(latest, current) {
   const parse = (v) => String(v || '').replace(/^v/i, '').split('-')[0].split('.').map(n => Number.parseInt(n, 10) || 0);
@@ -43,10 +46,10 @@ function isNewerSemver(latest, current) {
 // itself. Check GitHub for a newer release (or a newer build of the same
 // version) and tell the user how to refresh. Silent on any failure.
 function checkForUpdate() {
-  const configFile = path.join(easyMcpHome, 'config.json');
+  const configFile = path.join(ricogateMcpHome, 'config.json');
   let cfg = {};
   try { cfg = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch {}
-  const req = https.get('https://api.github.com/repos/doc-shashank/easy-mcp/releases/latest', { headers: { 'User-Agent': 'easy-mcp' }, timeout: 4000 }, (res) => {
+  const req = https.get('https://api.github.com/repos/doc-shashank/ricogate-mcp/releases/latest', { headers: { 'User-Agent': 'ricogate-mcp' }, timeout: 4000 }, (res) => {
     let body = '';
     res.on('data', d => { body += d; });
     res.on('end', () => {
@@ -59,7 +62,7 @@ function checkForUpdate() {
         const seenId = cfg.lastSeenReleaseId;
         const newer = latest && (isNewerSemver(latest, VERSION) || (latest === VERSION && seenId && relId && relId !== seenId));
         if (newer) {
-          const repoUrl = 'https://github.com/doc-shashank/easy-mcp';
+          const repoUrl = 'https://github.com/doc-shashank/ricogate-mcp';
           console.log(`\nUpdate available: v${latest} (you have v${VERSION}).`);
           console.log(`To update, run: npx -y ${repoUrl}/archive/refs/tags/${tag}.tar.gz`);
           console.log('Or if running from a cloned repo, run: git pull');
@@ -70,7 +73,7 @@ function checkForUpdate() {
           latestCfg.lastSeenReleaseId = relId;
           const tmp = `${configFile}.tmp.${process.pid}.${Date.now()}`;
           try {
-            fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
+            fs.mkdirSync(ricogateMcpHome, { recursive: true, mode: 0o700 });
             fs.writeFileSync(tmp, JSON.stringify(latestCfg, null, 2) + '\n', { mode: 0o600 });
             fs.renameSync(tmp, configFile);
           } catch {
@@ -108,7 +111,7 @@ function parseCliArgs(argv, cwd = process.cwd()) {
   const first = list[0];
   const command = (first === 'status' || first === 'stop') ? first : '';
   const argList = command ? list.slice(1) : list;
-  const rawPort = argValueFrom(argList, '--port', '9494');
+  const rawPort = argValueFrom(argList, '--port', '2107');
   const port = Number(rawPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     const err = new Error(`Invalid --port value: ${rawPort}`);
@@ -148,7 +151,7 @@ function argValue(name, fallback) {
 }
 
 let COMMAND = '';
-let PORT = 9494;
+let PORT = 2107;
 let TOKEN = '';
 let TOKEN_EXPLICIT = false;
 let NO_TUNNEL = false;
@@ -162,7 +165,7 @@ let projectDir = process.cwd();
 
 const VALID_TOKEN_RE = /^[A-Za-z0-9._~-]{12,256}$/;
 
-function writeSecretFile(filePath, content, homeDir = easyMcpHome) {
+function writeSecretFile(filePath, content, homeDir = ricogateMcpHome) {
   fs.mkdirSync(homeDir, { recursive: true, mode: 0o700 });
   const tmp = `${filePath}.tmp.${process.pid}.${Date.now()}`;
   try {
@@ -175,7 +178,7 @@ function writeSecretFile(filePath, content, homeDir = easyMcpHome) {
   if (process.platform !== 'win32') fs.chmodSync(filePath, 0o600);
 }
 
-function loadToken({ argv = args, env = process.env, homeDir = easyMcpHome } = {}) {
+function loadToken({ argv = args, env = process.env, homeDir = ricogateMcpHome } = {}) {
   const rotate = argv.includes('--rotate-token');
   if (rotate) {
     for (const f of ['oauth-tokens.json', 'oauth-clients.json']) {
@@ -183,7 +186,7 @@ function loadToken({ argv = args, env = process.env, homeDir = easyMcpHome } = {
     }
   }
   const fromCli = argValueFrom(argv, '--token', '');
-  const fromEnv = env.EASY_MCP_TOKEN || '';
+  const fromEnv = env.RICOGATE_MCP_TOKEN || '';
   if (fromCli || fromEnv) return { token: fromCli || fromEnv, explicit: true };
 
   const tokenFile = path.join(homeDir, 'token');
@@ -316,7 +319,7 @@ function isPidAlive(pid) {
   }
 }
 
-function isExpectedEasyMcpProcess(pid, role) {
+function isExpectedRicogateMcpProcess(pid, role) {
   const cmd = getProcessCommandLine(pid).toLowerCase();
   if (!cmd) return false;
   if (cmd.startsWith('procname:')) {
@@ -326,10 +329,10 @@ function isExpectedEasyMcpProcess(pid, role) {
     return false;
   }
   if (role === 'standby') {
-    return cmd.includes('node') && (cmd.includes('standby.js') || cmd.includes('easy-mcp'));
+    return cmd.includes('node') && (cmd.includes('standby.js') || cmd.includes('ricogate-mcp'));
   }
   if (role === 'server' || role === 'supervisor') {
-    return cmd.includes('node') && (cmd.includes('easy-mcp') || cmd.includes('server\\index.js') || cmd.includes('server/index.js'));
+    return cmd.includes('node') && (cmd.includes('ricogate-mcp') || cmd.includes('server\\index.js') || cmd.includes('server/index.js'));
   }
   if (role === 'tunnel') {
     return cmd.includes('cloudflared') || cmd.includes('tailscale');
@@ -337,9 +340,9 @@ function isExpectedEasyMcpProcess(pid, role) {
   return false;
 }
 
-function killOldInstances(homeDir = easyMcpHome) {
-  // One Easy MCP at a time: stop only the previous Easy MCP instance recorded
-  // in ~/.easy-mcp/server.pid after verifying process identity to avoid PID-reuse hazards.
+function killOldInstances(homeDir = ricogateMcpHome) {
+  // One Ricogate MCP at a time: stop only the previous Ricogate MCP instance recorded
+  // in ~/.ricogate-mcp/server.pid after verifying process identity to avoid PID-reuse hazards.
   const pidFile = path.join(homeDir, 'server.pid');
   let rec = null;
   try { rec = JSON.parse(fs.readFileSync(pidFile, 'utf8')); } catch {}
@@ -355,7 +358,7 @@ function killOldInstances(homeDir = easyMcpHome) {
   for (const { pid, role } of targets) {
     if (seen.has(pid)) continue;
     seen.add(pid);
-    if (!isExpectedEasyMcpProcess(pid, role)) continue;
+    if (!isExpectedRicogateMcpProcess(pid, role)) continue;
     killed.push(pid);
     try {
       if (process.platform === 'win32') {
@@ -370,7 +373,7 @@ function killOldInstances(homeDir = easyMcpHome) {
   return killed;
 }
 
-function getInstanceStatus(homeDir = easyMcpHome) {
+function getInstanceStatus(homeDir = ricogateMcpHome) {
   const pidFile = path.join(homeDir, 'server.pid');
   let rec = null;
   try { rec = JSON.parse(fs.readFileSync(pidFile, 'utf8')); } catch {}
@@ -378,15 +381,15 @@ function getInstanceStatus(homeDir = easyMcpHome) {
     return { running: false, pidFile, logFile: path.join(homeDir, 'server.log') };
   }
   const serverPid = Number.isInteger(rec.serverPid) && rec.serverPid > 0 ? rec.serverPid : null;
-  const alive = !!(serverPid && isPidAlive(serverPid) && isExpectedEasyMcpProcess(serverPid, 'server'));
+  const alive = !!(serverPid && isPidAlive(serverPid) && isExpectedRicogateMcpProcess(serverPid, 'server'));
   if (!alive) {
     const standbyPid = Number.isInteger(rec.standbyPid) && rec.standbyPid > 0 ? rec.standbyPid : null;
-    if (rec.standby && standbyPid && isPidAlive(standbyPid) && isExpectedEasyMcpProcess(standbyPid, 'standby')) {
+    if (rec.standby && standbyPid && isPidAlive(standbyPid) && isExpectedRicogateMcpProcess(standbyPid, 'standby')) {
       return {
         running: false,
         standby: true,
         standbyPid,
-        port: rec.port || 9494,
+        port: rec.port || 2107,
         pidFile,
         logFile: path.join(homeDir, 'server.log')
       };
@@ -405,24 +408,24 @@ function getInstanceStatus(homeDir = easyMcpHome) {
     serverPid,
     supervisorPid,
     tunnelPid,
-    port: rec.port || 9494,
+    port: rec.port || 2107,
     headless: !!rec.headless,
     pidFile,
     logFile: path.join(homeDir, 'server.log')
   };
 }
 
-function runStatusCommand(homeDir = easyMcpHome) {
+function runStatusCommand(homeDir = ricogateMcpHome) {
   const st = getInstanceStatus(homeDir);
   if (!st.running) {
     if (st.standby) {
-      console.log(`Easy MCP is stopped (standby listener active on http://127.0.0.1:${st.port}/, PID ${st.standbyPid}).`);
+      console.log(`Ricogate MCP is stopped (standby listener active on http://127.0.0.1:${st.port}/, PID ${st.standbyPid}).`);
       return 1;
     }
-    console.log('Easy MCP is not running.');
+    console.log('Ricogate MCP is not running.');
     return 1;
   }
-  console.log(`Easy MCP is running (v${VERSION}).`);
+  console.log(`Ricogate MCP is running (v${VERSION}).`);
   console.log(`PID:        ${st.serverPid}${st.supervisorPid ? ` (supervisor: ${st.supervisorPid})` : ''}`);
   console.log(`Dashboard:  http://127.0.0.1:${st.port}/`);
   console.log(`Mode:       ${st.headless ? 'headless (auto-shuts down when dashboard closes)' : 'standard'}`);
@@ -430,20 +433,20 @@ function runStatusCommand(homeDir = easyMcpHome) {
   return 0;
 }
 
-async function runStopCommand(homeDir = easyMcpHome) {
+async function runStopCommand(homeDir = ricogateMcpHome) {
   const killed = killOldInstances(homeDir);
   if (killed.length === 0) {
-    console.log('Easy MCP is not running.');
+    console.log('Ricogate MCP is not running.');
     return 0;
   }
   await waitForPidsExit(killed, 2500);
-  console.log(`Stopped Easy MCP (PID ${killed.join(', ')}).`);
+  console.log(`Stopped Ricogate MCP (PID ${killed.join(', ')}).`);
   return 0;
 }
 
 function launchHeadlessBackground() {
-  fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
-  const logFile = path.join(easyMcpHome, 'server.log');
+  fs.mkdirSync(ricogateMcpHome, { recursive: true, mode: 0o700 });
+  const logFile = path.join(ricogateMcpHome, 'server.log');
   const logFd = fs.openSync(logFile, 'a', 0o600);
   try {
     const childArgs = [__filename, ...args.filter(a => a !== '--headless-child'), '--headless-child'];
@@ -454,7 +457,7 @@ function launchHeadlessBackground() {
       env: process.env
     });
     child.unref();
-    console.log(`Easy MCP v${VERSION} started in headless mode (PID ${child.pid}).`);
+    console.log(`Ricogate MCP v${VERSION} started in headless mode (PID ${child.pid}).`);
     console.log(`Logs: ${logFile}`);
   } finally {
     try { fs.closeSync(logFd); } catch {}
@@ -521,7 +524,7 @@ async function main() {
   let shutdownRequested = false;
   let stopping = false;
 
-  console.log(`Easy MCP v${VERSION}${HEADLESS ? ' (headless)' : ''}`);
+  console.log(`Ricogate MCP v${VERSION}${HEADLESS ? ' (headless)' : ''}`);
   console.log(`Project:   ${runSpec.projectDir}`);
   checkForUpdate();
   if (runSpec.skipJail) console.log('WARNING: --dangerously-skip-jail is ON. The AI can read, write and run commands anywhere on this machine.');
@@ -539,29 +542,29 @@ async function main() {
 
     const childEnv = {
       ...process.env,
-      EASY_MCP_PORT: String(spec.port),
-      EASY_MCP_TOKEN: spec.token,
-      EASY_MCP_PROJECT: spec.projectDir,
-      EASY_MCP_PROJECT_EXPLICIT: spec.hasExplicitProject ? '1' : '0',
-      EASY_MCP_SUPERVISED: '1',
-      EASY_MCP_SUPERVISOR_PID: String(process.pid)
+      RICOGATE_MCP_PORT: String(spec.port),
+      RICOGATE_MCP_TOKEN: spec.token,
+      RICOGATE_MCP_PROJECT: spec.projectDir,
+      RICOGATE_MCP_PROJECT_EXPLICIT: spec.hasExplicitProject ? '1' : '0',
+      RICOGATE_MCP_SUPERVISED: '1',
+      RICOGATE_MCP_SUPERVISOR_PID: String(process.pid)
     };
     if (spec.headless) {
-      childEnv.EASY_MCP_HEADLESS = '1';
+      childEnv.RICOGATE_MCP_HEADLESS = '1';
     } else {
-      delete childEnv.EASY_MCP_HEADLESS;
+      delete childEnv.RICOGATE_MCP_HEADLESS;
     }
     if (spec.tokenExplicit) {
-      childEnv.EASY_MCP_TOKEN_EXPLICIT = '1';
+      childEnv.RICOGATE_MCP_TOKEN_EXPLICIT = '1';
     } else {
-      delete childEnv.EASY_MCP_TOKEN_EXPLICIT;
+      delete childEnv.RICOGATE_MCP_TOKEN_EXPLICIT;
     }
     if (spec.tunnelMode) {
-      childEnv.EASY_MCP_TUNNEL = spec.tunnelMode;
-      childEnv.EASY_MCP_TUNNEL_EXPLICIT = '1';
+      childEnv.RICOGATE_MCP_TUNNEL = spec.tunnelMode;
+      childEnv.RICOGATE_MCP_TUNNEL_EXPLICIT = '1';
     } else {
-      delete childEnv.EASY_MCP_TUNNEL;
-      delete childEnv.EASY_MCP_TUNNEL_EXPLICIT;
+      delete childEnv.RICOGATE_MCP_TUNNEL;
+      delete childEnv.RICOGATE_MCP_TUNNEL_EXPLICIT;
     }
 
     const server = spawn(process.execPath, serverArgs, {
@@ -584,7 +587,7 @@ async function main() {
       process.stdout.write(d);
       if (!browserOpened && spec.openBrowserOnReady) {
         stdoutBuf = (stdoutBuf + String(d)).slice(-4096);
-        if (stdoutBuf.includes('Easy MCP server on http://')) openOnce();
+        if (stdoutBuf.includes('Ricogate MCP server on http://')) openOnce();
       }
     });
     server.stderr.on('data', d => process.stderr.write(d));
@@ -625,7 +628,7 @@ async function main() {
           openBrowserOnReady: false
         };
         runSpec = nextSpec;
-        console.log('\n[easy-mcp] Full restart requested — respawning server in place...');
+        console.log('\n[ricogate-mcp] Full restart requested — respawning server in place...');
         spawnServerChild(nextSpec);
         return;
       }

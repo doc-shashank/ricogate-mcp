@@ -1,6 +1,6 @@
 const PROFILE_NAME_MAX_LEN = 30;
 const PROFILE_DESC_MAX_LEN = 150;
-const DEFAULT_DISABLE_SHELL_TIP = 'Shell is off by default. The model reasons and searches on its own cloud VM; Easy MCP only syncs files. Turn shell on only for local test runs or builds — the model will ask when it needs it.';
+const DEFAULT_DISABLE_SHELL_TIP = 'Shell is off by default. The model reasons and searches on its own cloud VM; Ricogate MCP only syncs files. Turn shell on only for local test runs or builds — the model will ask when it needs it.';
 const DEFAULT_READ_ONLY_TIP = 'The AI can read and search files but cannot write, edit, delete, or run shell/preset commands. Good for code review and Q&A sessions.';
 
 function formatCustomProfileIdClient(date){

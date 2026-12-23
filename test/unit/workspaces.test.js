@@ -12,13 +12,13 @@ const { assertThrowsCode, assertRejectsCode } = require('../helpers/assertions')
 
 describe('createWorkspaceManager unit behavior', () => {
   it('persists safe workspace settings, never persists unsafe flags, resets them on reload, and tolerates missing folders', (t) => {
-    const homeDir = createTempDir(t, 'emcp-ws-home-');
-    const defaultDir = createTempDir(t, 'emcp-ws-def-');
-    const projBDir = createTempDir(t, 'emcp-ws-b-');
-    const extraSpecsDir = createTempDir(t, 'emcp-ws-specs-');
+    const homeDir = createTempDir(t, 'rgmcp-ws-home-');
+    const defaultDir = createTempDir(t, 'rgmcp-ws-def-');
+    const projBDir = createTempDir(t, 'rgmcp-ws-b-');
+    const extraSpecsDir = createTempDir(t, 'rgmcp-ws-specs-');
 
     const mgr1 = createWorkspaceManager({
-      easyMcpHome: homeDir,
+      ricogateMcpHome: homeDir,
       initialProjectRoot: defaultDir,
       initialReadOnly: false,
       initialDisableShell: true,
@@ -76,7 +76,7 @@ describe('createWorkspaceManager unit behavior', () => {
     fs.rmSync(projBDir, { recursive: true, force: true });
     fs.rmSync(extraSpecsDir, { recursive: true, force: true });
 
-    const mgr2 = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: defaultDir });
+    const mgr2 = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: defaultDir });
     t.after(() => mgr2.stopAll());
 
     const reloaded = mgr2.getWorkspace(originalId);
@@ -92,8 +92,8 @@ describe('createWorkspaceManager unit behavior', () => {
   });
 
   it('fails closed on missing roots, blocks extra-root collision in setProjectAsync, and restores default safe toggles', async (t) => {
-    const homeDir = createTempDir(t, 'emcp-ws-reg-home-');
-    const base = createTempDir(t, 'emcp-ws-reg-base-');
+    const homeDir = createTempDir(t, 'rgmcp-ws-reg-home-');
+    const base = createTempDir(t, 'rgmcp-ws-reg-base-');
     const primary = path.join(base, 'primary');
     const extraLive = path.join(base, 'extra-live');
     const extraMissing = path.join(base, 'extra-missing');
@@ -125,7 +125,7 @@ describe('createWorkspaceManager unit behavior', () => {
       ]
     }, null, 2));
 
-    const mgr = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: primary });
+    const mgr = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: primary });
     t.after(() => mgr.stopAll());
 
     const def = mgr.getDefaultWorkspace();
@@ -140,8 +140,8 @@ describe('createWorkspaceManager unit behavior', () => {
   });
 
   it('migrates legacy recent folders once into local-only workspaces without re-creating deleted ones', (t) => {
-    const homeDir = createTempDir(t, 'emcp-mig-home-');
-    const base = createTempDir(t, 'emcp-mig-base-');
+    const homeDir = createTempDir(t, 'rgmcp-mig-home-');
+    const base = createTempDir(t, 'rgmcp-mig-base-');
     const activeDir = path.join(base, 'active-project');
     const recentA = path.join(base, 'notes-repo');
     const recentB = path.join(base, 'side-tool');
@@ -151,7 +151,7 @@ describe('createWorkspaceManager unit behavior', () => {
     fs.mkdirSync(recentB, { recursive: true });
 
     const mgr1 = createWorkspaceManager({
-      easyMcpHome: homeDir,
+      ricogateMcpHome: homeDir,
       initialProjectRoot: activeDir,
       initialReadOnly: true,
       initialProtectSecrets: false,
@@ -183,7 +183,7 @@ describe('createWorkspaceManager unit behavior', () => {
     mgr1.stopAll();
 
     const mgr2 = createWorkspaceManager({
-      easyMcpHome: homeDir,
+      ricogateMcpHome: homeDir,
       initialProjectRoot: activeDir,
       legacyRecentProjects: [activeDir, recentA, recentB]
     });
@@ -192,10 +192,10 @@ describe('createWorkspaceManager unit behavior', () => {
   });
 
   it('persists folder-less workspaces cleanly across reloads', (t) => {
-    const homeDir = createTempDir(t, 'emcp-fl-home-');
-    const dirDef = createTempDir(t, 'emcp-fl-def-');
+    const homeDir = createTempDir(t, 'rgmcp-fl-home-');
+    const dirDef = createTempDir(t, 'rgmcp-fl-def-');
 
-    const mgr1 = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: dirDef });
+    const mgr1 = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: dirDef });
     const emptyWs = mgr1.createWorkspace({ name: 'Empty Sandbox', primaryRoot: '' });
     assert.equal(emptyWs.projectRoot, '');
     assert.equal(emptyWs.rootMissing, false);
@@ -203,7 +203,7 @@ describe('createWorkspaceManager unit behavior', () => {
     assert.equal(mgr1.listSummaries().find(s => s.id === emptyWs.id).foldersCount, 0);
     mgr1.stopAll();
 
-    const mgr2 = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: dirDef });
+    const mgr2 = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: dirDef });
     t.after(() => mgr2.stopAll());
     const reloaded = mgr2.getWorkspace(emptyWs.id);
     assert.ok(reloaded);
@@ -212,16 +212,16 @@ describe('createWorkspaceManager unit behavior', () => {
   });
 
   it('does not expose resetWorkspace (workspace reset option removed)', (t) => {
-    const homeDir = createTempDir(t, 'emcp-norst-home-');
-    const primary = createTempDir(t, 'emcp-norst-prim-');
-    const mgr = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: primary });
+    const homeDir = createTempDir(t, 'rgmcp-norst-home-');
+    const primary = createTempDir(t, 'rgmcp-norst-prim-');
+    const mgr = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: primary });
     t.after(() => mgr.stopAll());
     assert.equal(mgr.resetWorkspace, undefined);
   });
 
   it('preserves readOnly flag when promoting a read-only extra root to primary and persists it across reload', async (t) => {
-    const homeDir = createTempDir(t, 'emcp-promo-home-');
-    const base = createTempDir(t, 'emcp-promo-base-');
+    const homeDir = createTempDir(t, 'rgmcp-promo-home-');
+    const base = createTempDir(t, 'rgmcp-promo-base-');
     const primary = path.join(base, 'primary');
     const specs = path.join(base, 'specs');
     const rw2 = path.join(base, 'rw2');
@@ -231,7 +231,7 @@ describe('createWorkspaceManager unit behavior', () => {
     writeFiles(specs, { 'spec.md': 'immutable\n' });
     writeFiles(rw2, { 'note.txt': 'mutable\n' });
 
-    const mgr1 = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: primary });
+    const mgr1 = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: primary });
     const ws = mgr1.createWorkspace({
       name: 'Promotion Test',
       primaryRoot: primary,
@@ -250,7 +250,7 @@ describe('createWorkspaceManager unit behavior', () => {
     assert.equal(fs.readFileSync(path.join(rw2, 'allowed.txt'), 'utf8'), 'yes\n');
     mgr1.stopAll();
 
-    const mgr2 = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: primary });
+    const mgr2 = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: primary });
     t.after(() => mgr2.stopAll());
     const reloaded = mgr2.getWorkspace(ws.id);
     assert.equal(reloaded.projectRoot, path.resolve(specs));
@@ -261,16 +261,16 @@ describe('createWorkspaceManager unit behavior', () => {
   });
 
   it('preserves Default Workspace saved primaryRoot (non-empty and empty) across reload when hasExplicitProjectRoot is false', async (t) => {
-    const homeDir = createTempDir(t, 'emcp-defpers-home-');
-    const initialDir = createTempDir(t, 'emcp-defpers-init-');
-    const changedDir = createTempDir(t, 'emcp-defpers-changed-');
+    const homeDir = createTempDir(t, 'rgmcp-defpers-home-');
+    const initialDir = createTempDir(t, 'rgmcp-defpers-init-');
+    const changedDir = createTempDir(t, 'rgmcp-defpers-changed-');
 
-    const mgr1 = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: initialDir, hasExplicitProjectRoot: false });
+    const mgr1 = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: initialDir, hasExplicitProjectRoot: false });
     await mgr1.getDefaultWorkspace().setProjectAsync(changedDir);
     mgr1.stopAll();
 
     // Without explicit CLI root, saved primaryRoot must win over fallback initialProjectRoot
-    const mgr2 = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: initialDir, hasExplicitProjectRoot: false });
+    const mgr2 = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: initialDir, hasExplicitProjectRoot: false });
     assert.equal(mgr2.getDefaultWorkspace().projectRoot, path.resolve(changedDir));
 
     // Removing the only folder makes Default Workspace folder-less and persists across reload
@@ -278,17 +278,17 @@ describe('createWorkspaceManager unit behavior', () => {
     assert.equal(mgr2.getDefaultWorkspace().projectRoot, '');
     mgr2.stopAll();
 
-    const mgr3 = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: initialDir, hasExplicitProjectRoot: false });
+    const mgr3 = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: initialDir, hasExplicitProjectRoot: false });
     t.after(() => mgr3.stopAll());
     assert.equal(mgr3.getDefaultWorkspace().projectRoot, '');
   });
 
   it('expires 0-call probes after 15m, keeps active sessions alive past 45m until 8h, protects open SSE-bound sessions, and clears sessions on token rotation', (t) => {
-    const homeDir = createTempDir(t, 'emcp-sess-home-');
-    const dirDef = createTempDir(t, 'emcp-sess-def-');
-    const dirB = createTempDir(t, 'emcp-sess-b-');
+    const homeDir = createTempDir(t, 'rgmcp-sess-home-');
+    const dirDef = createTempDir(t, 'rgmcp-sess-def-');
+    const dirB = createTempDir(t, 'rgmcp-sess-b-');
 
-    const mgr = createWorkspaceManager({ easyMcpHome: homeDir, initialProjectRoot: dirDef });
+    const mgr = createWorkspaceManager({ ricogateMcpHome: homeDir, initialProjectRoot: dirDef });
     t.after(() => mgr.stopAll());
 
     const ws = mgr.getDefaultWorkspace();
@@ -338,17 +338,17 @@ describe('createWorkspaceManager unit behavior', () => {
   });
 
   it('enforces primaryReadOnly policy gating, ecosystem tool writability, setProfileId normalization, autoSwitchByProject sync, and tunnel overrides', async (t) => {
-    const homeDir = createTempDir(t, 'emcp-ws-ro-home-');
-    const defDir = createTempDir(t, 'emcp-ws-ro-def-');
-    const roDir = createTempDir(t, 'emcp-ws-ro-dir-');
-    const rwDir = createTempDir(t, 'emcp-ws-rw-dir-');
-    const pinDir = createTempDir(t, 'emcp-ws-pin-dir-');
+    const homeDir = createTempDir(t, 'rgmcp-ws-ro-home-');
+    const defDir = createTempDir(t, 'rgmcp-ws-ro-def-');
+    const roDir = createTempDir(t, 'rgmcp-ws-ro-dir-');
+    const rwDir = createTempDir(t, 'rgmcp-ws-rw-dir-');
+    const pinDir = createTempDir(t, 'rgmcp-ws-pin-dir-');
     writeFiles(roDir, { 'a.txt': 'ro\n' });
     writeFiles(rwDir, { 'b.txt': 'rw\n' });
 
-    const profileManager = createProfileManager({ easyMcpHome: homeDir });
+    const profileManager = createProfileManager({ ricogateMcpHome: homeDir });
     const mgr = createWorkspaceManager({
-      easyMcpHome: homeDir,
+      ricogateMcpHome: homeDir,
       initialProjectRoot: defDir,
       initialTunnelMode: 'cloudflare',
       profileManager
@@ -411,7 +411,7 @@ describe('createWorkspaceManager unit behavior', () => {
     assert.equal(profileManager.getActiveProfile().id, 'node');
 
     // Tamper pin on disk to non-activatable built-in cli-sandbox -> must not switch
-    const pinDir2 = createTempDir(t, 'emcp-ws-pin2-');
+    const pinDir2 = createTempDir(t, 'rgmcp-ws-pin2-');
     profileManager.setProjectBinding({ pinCurrentProject: true, projectRoot: pinDir2, profileId: 'default' });
     const profFile = path.join(homeDir, 'profiles.json');
     const profJson = JSON.parse(fs.readFileSync(profFile, 'utf8'));
@@ -419,9 +419,9 @@ describe('createWorkspaceManager unit behavior', () => {
       if (k.toLowerCase().includes(path.basename(pinDir2).toLowerCase())) profJson.projectPins[k] = 'cli-sandbox';
     }
     fs.writeFileSync(profFile, JSON.stringify(profJson, null, 2));
-    const pm2 = createProfileManager({ easyMcpHome: homeDir });
+    const pm2 = createProfileManager({ ricogateMcpHome: homeDir });
     const mgr2 = createWorkspaceManager({
-      easyMcpHome: homeDir,
+      ricogateMcpHome: homeDir,
       initialProjectRoot: defDir,
       initialTunnelMode: 'none',
       hasTunnelModeOverride: true,
