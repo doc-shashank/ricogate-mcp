@@ -824,8 +824,9 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
       sb.scrollTop = 0;
       sb.scrollHeight = 720;
       setWorkspaceTab('tool-calls');
+      setToolCallsSection('jobs');
     })()`);
-    assert.equal(app.document.getElementById('jobsCard').querySelector('.scroll-box').scrollTop, 720, 'Switching to Tool Calls tab should apply queued jobs scroll-to-bottom');
+    assert.equal(app.document.getElementById('jobsCard').querySelector('.scroll-box').scrollTop, 720, 'Switching to Tool Calls Jobs section should apply queued jobs scroll-to-bottom');
     assert.equal(app.eval('jobsPendingScrollToBottom'), false);
     const job1Row = [...app.document.getElementById('jobsBody').children].find(el => el.dataset.jobRowId === 'job#1');
     assert.ok(job1Row && job1Row.classList.contains('row-finish-ok'), 'Finished exit-0 job row should trigger green shimmer');
@@ -1217,25 +1218,26 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     t.after(() => app.destroy());
     await app.flush();
 
-    // Open call #501 in default Unified mode -> drawer is standard width, expand btn visible for 400-op block
+    // Open call #501 in default Unified mode -> in-stage detail view opens, expand btn visible for 400-op block
     await app.eval('openCallDetail(501)');
     await app.flush();
-    const drawer = app.document.getElementById('callDrawer');
-    const body = app.document.getElementById('callDrawerBody');
-    assert.equal(drawer.classList.contains('is-wide'), false);
+    const detailView = app.document.getElementById('callDetailView');
+    const body = app.document.getElementById('callDetailBody');
+    assert.equal(detailView.classList.contains('is-active'), true);
+    assert.equal(detailView.hidden, false);
+    assert.equal(app.document.getElementById('tcPanelCalls').hidden, true);
     const blocks = body.querySelectorAll('.diff-block');
     assert.equal(blocks.length, 2);
     const firstExpBtn = blocks[0].querySelector('button[data-diff-expand]');
     assert.ok(firstExpBtn);
     assert.notEqual(firstExpBtn.style.display, 'none');
 
-    // Click Split mode on first block -> hides expand btn (split has 200 <= 250 rows), auto-widens drawer, persists preference
+    // Click Split mode on first block -> hides expand btn (split has 200 <= 250 rows), persists preference
     const clickDoc = (target) => app.document.dispatchEvent({ type: 'click', target });
     const modeBtn = blocks[0].querySelector('button[data-diff-mode]');
     clickDoc(modeBtn);
     assert.equal(modeBtn.textContent, 'Unified');
     assert.equal(firstExpBtn.style.display, 'none');
-    assert.equal(drawer.classList.contains('is-wide'), true);
     assert.equal(app.eval('getPreferredDiffMode()'), 'split');
 
     // Toggle Wrap and Collapse on second block
@@ -1254,15 +1256,9 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(blocks[1].classList.contains('is-collapsed'), true);
     assert.equal(colBtn.getAttribute('aria-expanded'), 'false');
 
-    // Switch back to Unified -> auto-wide collapses; manual Wide toggle persists
+    // Switch back to Unified -> expand btn returns
     clickDoc(modeBtn);
-    assert.equal(drawer.classList.contains('is-wide'), false);
     assert.notEqual(firstExpBtn.style.display, 'none');
-    app.eval('toggleCallDrawerWide()');
-    assert.equal(drawer.classList.contains('is-wide'), true);
-    assert.equal(app.document.getElementById('callDrawerWideBtn').getAttribute('aria-pressed'), 'true');
-    app.eval('toggleCallDrawerWide()');
-    assert.equal(drawer.classList.contains('is-wide'), false);
 
     // Failed edit #502 places Error block ABOVE collapsed Attempted Diff
     await app.eval('openCallDetail(502)');
@@ -1270,7 +1266,12 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     const errHtml = body.innerHTML;
     assert.ok(errHtml.indexOf('old_text not found') < errHtml.indexOf('Attempted Diff'), 'Error must render above collapsed Attempted Diff');
     assert.match(errHtml, /diff-block is-unapplied is-collapsed/);
-    assert.equal(drawer.classList.contains('is-wide'), false);
+
+    // Closing detail returns to Calls panel in-stage
+    app.eval('closeCallDetail()');
+    assert.equal(detailView.classList.contains('is-active'), false);
+    assert.equal(detailView.hidden, true);
+    assert.equal(app.document.getElementById('tcPanelCalls').hidden, false);
   });
 
   it('de-bloats Call Detail Drawer header, sticky Revert, relative time, fallback Summary, and collapsed Technical details', async (t) => {
@@ -1319,10 +1320,10 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     t.after(() => app.destroy());
     await app.flush();
 
-    const titleEl = app.document.getElementById('callDrawerTitle');
-    const headActions = app.document.getElementById('callDrawerHeadActions');
-    const headMeta = app.document.getElementById('callDrawerHeaderMeta');
-    const body = app.document.getElementById('callDrawerBody');
+    const titleEl = app.document.getElementById('callDetailTitle');
+    const headActions = app.document.getElementById('callDetailHeadActions');
+    const headMeta = app.document.getElementById('callDetailHeaderMeta');
+    const body = app.document.getElementById('callDetailBody');
 
     // Call #601: inline Friendly · raw title, Revert in sticky header, relative time in meta, no top-level Summary/Time/UA/Output
     await app.eval('openCallDetail(601)');
@@ -1453,7 +1454,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     t.after(() => app.destroy());
     await app.flush();
 
-    const body = app.document.getElementById('callDrawerBody');
+    const body = app.document.getElementById('callDetailBody');
     const clickDoc = (target) => app.document.dispatchEvent({ type: 'click', target });
 
     // Completed batch #701: step outputs inside step cards, reverted badge, smart auto-open, filters, Expand/Collapse all
@@ -1544,5 +1545,92 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(app.document.documentElement.getAttribute('data-theme'), 'olive');
     assert.equal(app.document.getElementById('landingThemeLabel').textContent, 'Theme · Olive Green');
     assert.equal(app.localStorage.getItem('rgmcp-theme'), 'olive');
+  });
+
+  it('drives Tool Calls rail sections, indicator dots, in-stage drill-down, Prev/Next stepping, scroll restore, and Esc/Back return', async (t) => {
+    const nowIso = new Date().toISOString();
+    const callDetailsById = {
+      803: { running: false, workspaceId: 'default', id: 803, tool: 'git', ok: true, ms: 12, ts: nowIso, summary: 'Checked Git status', args: '{"action":"status"}', result: '## main', meta: { action: 'status' } },
+      802: { running: false, workspaceId: 'default', id: 802, tool: 'read_files', ok: true, ms: 9, ts: nowIso, summary: 'Read a.js', args: '{"path":"a.js"}', result: '1|a', meta: { path: 'a.js' } },
+      801: { running: false, workspaceId: 'default', id: 801, tool: 'execute_command', ok: false, ms: 40, ts: nowIso, summary: 'Ran test', args: '{"command":"npm test"}', error: 'Exit 1', meta: {} }
+    };
+    const dashPayload = sampleDashboardPayload({
+      recentCalls: [
+        { id: 803, tool: 'git', ok: true, ms: 12, ts: nowIso, summary: 'Checked Git status', workspaceId: 'default' },
+        { id: 802, tool: 'read_files', ok: true, ms: 9, ts: nowIso, summary: 'Read a.js', workspaceId: 'default' },
+        { id: 801, tool: 'execute_command', ok: false, ms: 40, ts: nowIso, summary: 'Ran test', error: 'Exit 1', workspaceId: 'default' }
+      ],
+      jobs: [{ id: 'job#9', command: 'npm run dev', status: 'running', startedAt: nowIso }],
+      transportErrors: [{ ts: nowIso, status: 401, method: 'POST', path: '/mcp', bytes: 120, message: 'Unauthorized' }]
+    });
+
+    const app = loadDashboardApp({
+      fetchHandler: (url) => {
+        if (url.startsWith('/api/dashboard')) return { status: 200, json: dashPayload };
+        if (url.startsWith('/api/call-details')) {
+          const m = url.match(/id=(\d+)/);
+          const rec = m && callDetailsById[Number(m[1])];
+          return rec ? { status: 200, json: rec } : { status: 404, json: { error: 'Not found' } };
+        }
+        if (url.startsWith('/api/job-logs')) {
+          return { status: 200, json: { success: true, id: 'job#9', command: 'npm run dev', status: 'exited', exitCode: 0, log: 'ready on 3000', startedAt: nowIso } };
+        }
+        return { status: 200, json: { success: true } };
+      }
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    app.eval("enterWorkspaceView('default', 'tool-calls', { force: true })");
+    await app.flush();
+    assert.equal(app.document.body.classList.contains('tab-tool-calls'), true);
+    assert.equal(app.document.getElementById('tcRailJobsDot').classList.contains('is-visible'), true);
+    assert.equal(app.document.getElementById('tcRailTransportDot').classList.contains('is-visible'), true);
+    assert.equal(app.document.getElementById('tcRailTransport').classList.contains('is-quiet'), false);
+
+    // Switch rail sections
+    app.eval("setToolCallsSection('sessions')");
+    assert.equal(app.document.getElementById('tcPanelSessions').hidden, false);
+    assert.equal(app.document.getElementById('tcPanelCalls').hidden, true);
+    assert.equal(app.document.getElementById('tcRailSessions').classList.contains('is-active'), true);
+
+    app.eval("setToolCallsSection('jobs')");
+    assert.equal(app.document.getElementById('tcPanelJobs').hidden, false);
+    assert.equal(app.document.getElementById('tcJobsEmpty').style.display, 'none');
+
+    app.eval("setToolCallsSection('transport')");
+    assert.equal(app.document.getElementById('tcPanelTransport').hidden, false);
+
+    // Back to calls, set scrollTop, drill into call #803
+    app.eval("setToolCallsSection('calls'); document.querySelector('#callsCard .scroll-box').scrollTop = 145;");
+    await app.eval('openCallDetail(803)');
+    await app.flush();
+    assert.equal(app.document.getElementById('callDetailView').hidden, false);
+    assert.equal(app.document.getElementById('tcPanelCalls').hidden, true);
+    assert.equal(app.document.getElementById('callDetailBackLabel').textContent, 'Calls');
+    assert.equal(app.document.getElementById('callDetailNav').style.display, 'inline-flex');
+    assert.equal(app.document.getElementById('callDetailNavPos').textContent, '1 / 3');
+    assert.equal(app.document.getElementById('callDetailPrevBtn').disabled, true);
+    assert.equal(app.document.getElementById('callDetailNextBtn').disabled, false);
+
+    // Step forward via ArrowRight -> call #802 (2 / 3)
+    app.document.dispatchEvent({ type: 'keydown', key: 'ArrowRight', target: app.document.body, preventDefault() {} });
+    await app.flush();
+    assert.equal(app.document.getElementById('callDetailNavPos').textContent, '2 / 3');
+    assert.match(app.document.getElementById('callDetailHeaderMeta').innerHTML, /#802/);
+
+    // Escape closes detail view and restores scrollTop
+    app.document.dispatchEvent({ type: 'keydown', key: 'Escape', target: app.document.body, preventDefault() {} });
+    assert.equal(app.document.getElementById('callDetailView').hidden, true);
+    assert.equal(app.document.getElementById('tcPanelCalls').hidden, false);
+    assert.equal(app.document.querySelector('#callsCard .scroll-box').scrollTop, 145);
+
+    // Job logs drill-down shows Back -> Jobs & REPLs, hides call nav, and returns to Jobs section on close
+    await app.eval("openJobLogs('job#9')");
+    await app.flush();
+    assert.equal(app.document.getElementById('callDetailBackLabel').textContent, 'Jobs & REPLs');
+    assert.equal(app.document.getElementById('callDetailNav').style.display, 'none');
+    app.eval('closeCallDetail()');
+    assert.equal(app.document.getElementById('tcPanelJobs').hidden, false);
   });
 });

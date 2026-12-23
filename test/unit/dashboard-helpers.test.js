@@ -314,8 +314,11 @@ describe('dashboard pure UI helper functions', () => {
       'mcpUrl', 'workspaceFoldersList', 'addFolderBtn', 'tunErrorRow', 'wsManageTunnelsBtn',
       'secMasterToken', 'secMasterTokenToggleBtn', 'secRotateTokenBtn', 'secCopyTokenBtn', 'wsSeeAllOAuthBtn', 'revokeOAuthBtn',
       'sessionsCard', 'sessionEventsCard', 'jobsCard', 'replCard',
+      'tcStageArea', 'tcRail', 'tcRailCalls', 'tcRailSessions', 'tcRailJobs', 'tcRailTransport', 'tcRailJobsDot', 'tcRailTransportDot',
+      'tcStageContent', 'tcPanelCalls', 'tcPanelSessions', 'tcPanelJobs', 'tcPanelTransport', 'tcJobsEmpty',
       'shellWarnCollapse', 'shellWarn',
-      'callDrawer', 'callDrawerTitle', 'callDrawerHeadActions', 'callDrawerWideBtn', 'callDrawerHeaderMeta', 'callDrawerBody',
+      'callDetailView', 'callDetailBackBtn', 'callDetailBackLabel', 'callDetailTitle', 'callDetailHeadActions',
+      'callDetailNav', 'callDetailPrevBtn', 'callDetailNextBtn', 'callDetailNavPos', 'callDetailHeaderMeta', 'callDetailBody',
       'toolDrawer', 'toolDrawerBody', 'toolSearchInput', 'toolSearchClearBtn', 'toolHideLockedCb', 'callsSearchClearBtn',
       'cliToolDrawer', 'cliToolDrawerOverlay', 'cliToolDrawerTitle', 'cliToolDrawerBody',
       'profilesScopeSwitch', 'profTabBuiltIn', 'profTabCustom', 'profilesAvailableCard', 'profilesListWrap', 'profilesSelectorFoot', 'newProfileBtn',
@@ -332,6 +335,9 @@ describe('dashboard pure UI helper functions', () => {
     assert.equal(dom.getElementById('cfProtoRow'), null);
     assert.equal(dom.getElementById('mcpServerControlsRow'), null);
     assert.equal(dom.getElementById('wsResetBtn'), null);
+    assert.equal(dom.getElementById('callDrawer'), null);
+    assert.equal(dom.getElementById('callDrawerOverlay'), null);
+    assert.equal(dom.getElementById('callDrawerWideBtn'), null);
 
     // Security page, OAuth modal, and Release Notes wording & ordering checks
     const html = fs.readFileSync(path.join(__dirname, '..', '..', 'dashboard', 'index.html'), 'utf8');
