@@ -521,5 +521,25 @@ describe('createTunnelManager lifecycle', () => {
     assert.equal(forced.ok, true);
     assert.equal(forced.port, 443);
     assert.equal(mgr.getPublicUrl('funnel'), 'https://mybox.tailnet.ts.net');
+
+    // 6. Manual pinned port snatch includes configuredPort and does not silently shift away; starting on an occupied manual port sets portConflict alert
+    await mgr.setTailscaleFunnelPort(10000, { allowInterrupt: true });
+    assert.equal(mgr.getTailscaleFunnelPort(), 10000);
+    assert.equal(mgr.getActiveFunnelPort(), 10000);
+    funnelStatusJson.Web['mybox.tailnet.ts.net:10000'] = { Handlers: { '/': { Proxy: 'http://127.0.0.1:7777' } } };
+    const manualSnatch = await mgr.checkFunnelOwnership();
+    assert.equal(manualSnatch.snatched, true);
+    assert.equal(manualSnatch.alert.port, 10000);
+    assert.equal(manualSnatch.alert.configuredPort, 10000);
+    assert.equal(mgr.getActiveFunnelPort(), null);
+    assert.equal(mgr.getTailscaleFunnelPort(), 10000);
+
+    const manualConflictStart = await mgr.startProvider('funnel');
+    assert.equal(manualConflictStart.ok, false);
+    assert.equal(manualConflictStart.code, 'FUNNEL_PORT_OCCUPIED');
+    assert.ok(mgr.getProviderState('funnel').portConflict);
+    assert.equal(mgr.getProviderState('funnel').portConflict.port, 10000);
+    mgr.acknowledgeFunnelAlert('portConflict');
+    assert.equal(mgr.getProviderState('funnel').portConflict, null);
   });
 });

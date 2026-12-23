@@ -199,9 +199,7 @@ function withCallWsQuery(url, wsId){
 const TOOL_CALLS_SECTIONS = [
   ['calls', 'tcRailCalls', 'tcPanelCalls', 'Calls'],
   ['stats', 'tcRailStats', 'tcPanelStats', 'Stats'],
-  ['sessions', 'tcRailSessions', 'tcPanelSessions', 'Sessions'],
-  ['jobs', 'tcRailJobs', 'tcPanelJobs', 'Jobs & REPLs'],
-  ['transport', 'tcRailTransport', 'tcPanelTransport', 'Transport']
+  ['jobs', 'tcRailJobs', 'tcPanelJobs', 'Jobs & REPLs']
 ];
 const VALID_TOOL_CALLS_SECTIONS = new Set(TOOL_CALLS_SECTIONS.map(s => s[0]));
 
@@ -717,55 +715,6 @@ async function stopJob(id){
     json: { id, workspaceId: selectedWorkspaceId }
   });
   tick();
-}
-
-async function clearSessions(btn){
-  btn.disabled = true;
-  try {
-    await apiFetch('/api/clear-sessions', {
-      method: 'POST',
-      json: { workspaceId: selectedWorkspaceId }
-    });
-    tick();
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-async function clearTransportErrors(btn){
-  if (btn) btn.disabled = true;
-  try {
-    await apiFetch('/api/clear-transport-errors', {
-      method: 'POST',
-      json: {}
-    });
-    tick();
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-function renderSessions(d){
-  if (!d) return;
-  const hideZero = !!document.getElementById('hideZeroCall')?.checked;
-  const all = d.sessions || [];
-  const visible = hideZero ? all.filter(s => (s.calls || 0) > 0) : all;
-  const hiddenCount = all.length - visible.length;
-  document.getElementById('sessionsCount').textContent = '(' + visible.length + (hiddenCount ? ' · ' + hiddenCount + ' hidden' : '') + ')';
-  const sessionsKey = (hideZero ? '1' : '0') + '|' + hiddenCount + '|' + JSON.stringify(visible);
-  if (sessionsKey === prevSessionsKey) return;
-  prevSessionsKey = sessionsKey;
-  const sb = document.getElementById('sessionsBody');
-  const tbl = sb.closest('table');
-  if (tbl) tbl.classList.toggle('is-empty', visible.length === 0);
-  sb.innerHTML = visible.length ? visible.map(s =>
-    '<tr><td class="mono"><span class="pill info">' + esc(s.kind) + '</span></td>' +
-    '<td class="mono" title="' + esc(s.id) + '">' + esc(s.id) + '</td>' +
-    '<td class="mono muted" data-time-ago="' + esc(s.createdAt) + '" title="' + esc(s.createdAt) + '">' + esc(timeAgo(s.createdAt)) + '</td>' +
-    '<td class="mono muted" data-time-ago="' + esc(s.lastActivity) + '" title="' + esc(s.lastActivity) + '">' + esc(timeAgo(s.lastActivity)) + '</td>' +
-    '<td class="mono">' + s.calls + '</td></tr>'
-  ).join('') : '<tr><td colspan="5" class="empty">' + (hiddenCount ? 'No sessions with tool calls (' + hiddenCount + ' 0-call probe' + (hiddenCount === 1 ? '' : 's') + ' hidden).' : 'No active sessions.') + '</td></tr>';
-  if (typeof syncScrollFades === 'function') syncScrollFades();
 }
 
 function setCallsFilter(mode){

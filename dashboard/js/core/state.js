@@ -16,7 +16,7 @@ let currentView = 'landing'; // 'landing' | 'workspace'
 let currentLandingTab = 'links'; // 'links' | 'security' | 'server'
 let openTunnelDropdown = ''; // '' | 'cloudflare' | 'funnel'
 let currentWorkspaceTab = 'mcp'; // 'mcp' | 'tool-calls' | 'security' | 'profiles'
-let currentToolCallsSection = 'calls'; // 'calls' | 'stats' | 'sessions' | 'jobs' | 'transport'
+let currentToolCallsSection = 'calls'; // 'calls' | 'stats' | 'jobs'
 let isNewWorkspaceDraft = false;
 let draftWsName = '';
 let draftWsFolders = [];
@@ -30,13 +30,10 @@ let lastDashboard = null;
 let prevWorkspacesKey = '';
 let prevFoldersKey = '';
 let prevCallsKey = '';
-let prevEventsKey = '';
 let prevJobsKey = '';
 let prevReplKey = '';
 let prevOAuthKey = '';
 let prevGlobalOAuthKey = '';
-let prevTransportKey = '';
-let prevSessionsKey = '';
 let prevToolListKey = '';
 let prevPresetsKey = '';
 let prevProfilesDrawerKey = '';
@@ -119,6 +116,7 @@ let wsSwitcherOpen = false;
 let editingFolderAlias = '';
 let lastShownFunnelSnatchedId = 0;
 let lastShownFunnelAllOccupiedId = 0;
+let lastShownFunnelPortConflictId = 0;
 let funnelAlertModalActive = false;
 
 // Poll & SSE loop state
@@ -218,12 +216,9 @@ function resetTransientWorkspaceState(){
   if (typeof cancelInlineWorkspaceRename === 'function') cancelInlineWorkspaceRename();
   closeAllWorkspaceOverlays();
   prevCallsKey = '';
-  prevEventsKey = '';
   prevJobsKey = '';
   prevReplKey = '';
   prevOAuthKey = '';
-  prevTransportKey = '';
-  prevSessionsKey = '';
   prevPresetsKey = '';
   prevToolListKey = '';
   prevFoldersKey = '';
@@ -266,35 +261,26 @@ function resetTransientWorkspaceState(){
     if (copyBtn) copyBtn.disabled = true;
     setHtml('workspaceFoldersList', '');
     setHtml('callsBody', '');
-    setHtml('sessionsBody', '');
     setHtml('jobsBody', '');
     setHtml('replBody', '');
-    setHtml('transportBody', '');
-    setHtml('sessionEvents', '');
     setHtml('wsStatusFlags', '');
     hideEl('wsStatusFlags');
     setTxt('stCalls', '0');
     setTxt('stErrors', '0');
     const errCell = document.getElementById('errorsCell');
     if (errCell) errCell.classList.remove('has-errors');
-    setTxt('stSessions', '0');
     setTxt('stActiveProfile', '—');
     const profVal = document.getElementById('stActiveProfile');
     if (profVal) profVal.classList.remove('is-restricted', 'is-custom');
     setTxt('callsCount', '(0)');
-    setTxt('sessionsCount', '(0)');
-    setTxt('sessionEventsCount', '(0)');
     setTxt('jobsCount', '(0)');
     setTxt('replCount', '(0)');
-    setTxt('transportCount', '(0)');
     hideEl('jobsCard');
     hideEl('replCard');
     const tcJobsEmpty = document.getElementById('tcJobsEmpty');
     if (tcJobsEmpty) tcJobsEmpty.style.display = 'block';
     const jobsDot = document.getElementById('tcRailJobsDot');
     if (jobsDot) jobsDot.classList.remove('is-visible');
-    const transportDot = document.getElementById('tcRailTransportDot');
-    if (transportDot) transportDot.classList.remove('is-visible');
     if (typeof setToolCallsSection === 'function') setToolCallsSection('calls');
     hideEl('missingRootWarn');
     hideEl('jailWarn');

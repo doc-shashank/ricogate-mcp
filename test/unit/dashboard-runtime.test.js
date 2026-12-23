@@ -1591,27 +1591,19 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.flush();
     assert.equal(app.document.body.classList.contains('tab-tool-calls'), true);
     assert.equal(app.document.getElementById('tcRailJobsDot').classList.contains('is-visible'), true);
-    assert.equal(app.document.getElementById('tcRailTransportDot').classList.contains('is-visible'), true);
-    assert.equal(app.document.getElementById('tcRailTransport').classList.contains('is-quiet'), false);
+    assert.equal(app.document.getElementById('tcRailSessions'), null);
+    assert.equal(app.document.getElementById('tcRailTransport'), null);
 
-    // Switch rail sections (including dedicated Stats panel)
+    // Switch rail sections (Recent Calls, Stats, Jobs & REPLs)
     app.eval("setToolCallsSection('stats')");
     assert.equal(app.document.getElementById('tcPanelStats').hidden, false);
     assert.equal(app.document.getElementById('tcPanelCalls').hidden, true);
     assert.equal(app.document.getElementById('tcRailStats').classList.contains('is-active'), true);
 
-    app.eval("setToolCallsSection('sessions')");
-    assert.equal(app.document.getElementById('tcPanelSessions').hidden, false);
-    assert.equal(app.document.getElementById('tcPanelStats').hidden, true);
-    assert.equal(app.document.getElementById('tcPanelCalls').hidden, true);
-    assert.equal(app.document.getElementById('tcRailSessions').classList.contains('is-active'), true);
-
     app.eval("setToolCallsSection('jobs')");
     assert.equal(app.document.getElementById('tcPanelJobs').hidden, false);
+    assert.equal(app.document.getElementById('tcPanelStats').hidden, true);
     assert.equal(app.document.getElementById('tcJobsEmpty').style.display, 'none');
-
-    app.eval("setToolCallsSection('transport')");
-    assert.equal(app.document.getElementById('tcPanelTransport').hidden, false);
 
     // Back to calls: verify feed renders non-tabular call-row divs (no table), set scrollTop, drill into call #803 in same #callsCard
     app.eval("setToolCallsSection('calls'); document.querySelector('#callsCard .scroll-box').scrollTop = 145;");
@@ -1750,10 +1742,11 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.flush();
     assert.ok(apiPosts.some(p => p.url === '/api/tunnels/funnel-ack' && p.body.kind === 'allOccupied'));
 
-    // 5. External snatch alert pops warning modal and acknowledges on dismiss
+    // 5. External snatch alert in manual pinned mode pops warning modal; confirming switches to next free port, dismissing disables Funnel
     currentDash.tunnels.funnel.snatched = {
       id: 42,
       port: 8443,
+      configuredPort: 8443,
       reason: 'replaced',
       replacedBy: 'http://127.0.0.1:9000',
       freePorts: [10000]
@@ -1762,8 +1755,24 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.flush();
     assert.equal(app.document.getElementById('confirmModalOverlay').style.display, 'flex');
     assert.match(app.document.getElementById('confirmModalTitle').textContent, /Tailscale Connection Interrupted/);
+    assert.match(app.document.getElementById('confirmModalConfirmBtn').textContent, /Switch to :10000/);
     app.eval('resolveConfirmModal(false)');
     await app.flush();
-    assert.ok(apiPosts.some(p => p.url === '/api/tunnels/funnel-ack' && p.body.kind === 'snatched'));
+    assert.ok(apiPosts.some(p => p.url === '/api/tunnels/funnel-ack' && p.body.kind === 'snatched' && p.body.disable === true));
+
+    // Confirming manual-mode snatch switches pinned port to next free port via /api/tunnels/settings
+    currentDash.tunnels.funnel.snatched = {
+      id: 43,
+      port: 8443,
+      configuredPort: 8443,
+      reason: 'replaced',
+      replacedBy: 'http://127.0.0.1:9000',
+      freePorts: [10000]
+    };
+    await app.eval('tick()');
+    await app.flush();
+    app.eval('resolveConfirmModal(true)');
+    await app.flush();
+    assert.ok(apiPosts.some(p => p.url === '/api/tunnels/settings' && p.body.tailscaleFunnelPort === 10000 && p.body.activateIfNeeded === true));
   });
 });
