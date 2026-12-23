@@ -522,35 +522,7 @@
     <!-- =================================================================== -->
     <section id="pageToolCalls" class="ws-page" role="tabpanel" aria-labelledby="navToolCalls" hidden>
       <div class="tc-page-stack">
-        <!-- Compact Telemetry Summary -->
-        <div class="card telemetry-card" id="telemetryCard">
-          <div class="telemetry-row">
-            <div class="telemetry-col telemetry-clickable" id="callsCell" tabindex="0" role="button" title="View Recent Tool Calls" onclick="setToolCallsSection('calls')">
-              <div class="telemetry-val" id="stCalls">0</div>
-              <div class="telemetry-lbl">Total Calls</div>
-            </div>
-            <div class="telemetry-col telemetry-clickable" id="errorsCell" tabindex="0" role="button" title="Filter Recent Tool Calls to Errors" onclick="jumpToErrorCalls()">
-              <div class="telemetry-val" id="stErrors">0</div>
-              <div class="telemetry-lbl">Errors Encountered</div>
-            </div>
-            <div class="telemetry-col telemetry-clickable" id="sessionsCell" tabindex="0" role="button" title="View Active Sessions" onclick="setToolCallsSection('sessions')">
-              <div class="telemetry-val" id="stSessions">0</div>
-              <div class="telemetry-lbl">Active Sessions</div>
-            </div>
-            <div class="telemetry-col telemetry-clickable" id="toolsCell" tabindex="0" role="button" title="View registered tools" onclick="openToolList()">
-              <div class="telemetry-val telemetry-icon-val" id="stTools" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
-              </div>
-              <div class="telemetry-lbl">View Tools</div>
-            </div>
-            <div class="telemetry-col telemetry-clickable" id="profileCell" tabindex="0" role="button" title="Manage active profile" onclick="setWorkspaceTab('profiles')">
-              <div class="telemetry-val telemetry-profile-val" id="stActiveProfile">—</div>
-              <div class="telemetry-lbl">Active Profile</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Lower Tool Calls Stage (Left Hover-Expand Rail + Focused Content Stage / In-Stage Drill-Down) -->
+        <!-- Tool Calls Stage (Left Hover-Expand Rail + Focused Content Stage / In-Stage Drill-Down) -->
         <div class="tc-stage-area" id="tcStageArea">
           <nav class="landing-global-rail tc-rail" id="tcRail" aria-label="Tool Calls Sections">
             <button type="button" class="landing-rail-btn is-active" id="tcRailCalls" role="tab" aria-selected="true" aria-controls="tcPanelCalls" aria-label="Recent Tool Calls" title="Recent Tool Calls" onclick="setToolCallsSection('calls')">
@@ -560,6 +532,17 @@
               <span class="landing-rail-expand">
                 <span class="landing-rail-expand-inner">
                   <span class="landing-rail-label">Recent Calls</span>
+                </span>
+              </span>
+            </button>
+
+            <button type="button" class="landing-rail-btn" id="tcRailStats" role="tab" aria-selected="false" aria-controls="tcPanelStats" aria-label="Stats" title="Stats" onclick="setToolCallsSection('stats')">
+              <span class="landing-rail-icon-wrap" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+              </span>
+              <span class="landing-rail-expand">
+                <span class="landing-rail-expand-inner">
+                  <span class="landing-rail-label">Stats</span>
                 </span>
               </span>
             </button>
@@ -634,7 +617,37 @@
               </div>
             </section>
 
-            <!-- Panel 2: Active Sessions & Session Events -->
+            <!-- Panel 2: Telemetry & Workspace Stats -->
+            <section id="tcPanelStats" class="tc-panel" role="tabpanel" aria-labelledby="tcRailStats" hidden>
+              <div class="card telemetry-card" id="telemetryCard">
+                <div class="telemetry-row">
+                  <div class="telemetry-col telemetry-clickable" id="callsCell" tabindex="0" role="button" title="View Recent Tool Calls" onclick="setToolCallsSection('calls')">
+                    <div class="telemetry-val" id="stCalls">0</div>
+                    <div class="telemetry-lbl">Total Calls</div>
+                  </div>
+                  <div class="telemetry-col telemetry-clickable" id="errorsCell" tabindex="0" role="button" title="Filter Recent Tool Calls to Errors" onclick="jumpToErrorCalls()">
+                    <div class="telemetry-val" id="stErrors">0</div>
+                    <div class="telemetry-lbl">Errors Encountered</div>
+                  </div>
+                  <div class="telemetry-col telemetry-clickable" id="sessionsCell" tabindex="0" role="button" title="View Active Sessions" onclick="setToolCallsSection('sessions')">
+                    <div class="telemetry-val" id="stSessions">0</div>
+                    <div class="telemetry-lbl">Active Sessions</div>
+                  </div>
+                  <div class="telemetry-col telemetry-clickable" id="toolsCell" tabindex="0" role="button" title="View registered tools" onclick="openToolList()">
+                    <div class="telemetry-val telemetry-icon-val" id="stTools" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                    </div>
+                    <div class="telemetry-lbl">View Tools</div>
+                  </div>
+                  <div class="telemetry-col telemetry-clickable" id="profileCell" tabindex="0" role="button" title="Manage active profile" onclick="setWorkspaceTab('profiles')">
+                    <div class="telemetry-val telemetry-profile-val" id="stActiveProfile">—</div>
+                    <div class="telemetry-lbl">Active Profile</div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Panel 3: Active Sessions & Session Events -->
             <section id="tcPanelSessions" class="tc-panel" role="tabpanel" aria-labelledby="tcRailSessions" hidden>
               <div class="tc-panel-stack">
                 <div class="card" id="sessionsCard">
