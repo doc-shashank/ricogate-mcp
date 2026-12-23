@@ -154,6 +154,191 @@ function toggleTunnelSettingsDropdown(provider, ev){
     btn.setAttribute('aria-expanded', 'true');
     btn.classList.add('is-open');
   }
+  if (target === 'funnel') {
+    refreshTailscaleFunnelPortsUi();
+  }
+}
+
+async function refreshTailscaleFunnelPortsUi(){
+  if (typeof apiFetch !== 'function') return;
+  try {
+    const res = await apiFetch('/api/tunnels/funnel-ports');
+    const out = await res.json().catch(() => ({}));
+    if (res.ok && out && out.success && lastDashboard && lastDashboard.tunnels && lastDashboard.tunnels.funnel) {
+      lastDashboard.tunnels.funnel.ports = Array.isArray(out.ports) ? out.ports : [];
+      if (out.activeFunnelPort !== undefined) lastDashboard.tunnels.funnel.funnelPort = out.activeFunnelPort;
+      if (out.configuredFunnelPort !== undefined) lastDashboard.tunnels.funnel.configuredFunnelPort = out.configuredFunnelPort;
+      renderGlobalTunnels(lastDashboard);
+    }
+  } catch {}
+}
+
+function renderTailscaleFunnelPortControls(d){
+  if (typeof document === 'undefined' || !d) return;
+  const slot = (d.tunnels && d.tunnels.funnel) || {};
+  const installed = d.tailscaleInstalled !== false && slot.installed !== false;
+  const configured = (slot.configuredFunnelPort === 443 || slot.configuredFunnelPort === 8443 || slot.configuredFunnelPort === 10000)
+    ? slot.configuredFunnelPort
+    : 'auto';
+  const activePort = slot.funnelPort ? Number(slot.funnelPort) : null;
+  const ports = Array.isArray(slot.ports) ? slot.ports : [];
+  const byPort = {};
+  for (const p of ports) {
+    if (p && p.port != null) byPort[Number(p.port)] = p;
+  }
+
+  const autoBtn = document.getElementById('tsPortAuto');
+  if (autoBtn) {
+    autoBtn.classList.toggle('active', configured === 'auto');
+    autoBtn.disabled = !installed;
+    autoBtn.title = activePort && configured === 'auto'
+      ? ('Auto (currently using HTTPS :' + activePort + ')')
+      : 'Automatically pick the next free Funnel port (443, 8443, 10000)';
+  }
+  for (const p of [443, 8443, 10000]) {
+    const btn = document.getElementById('tsPort' + p);
+    if (!btn) continue;
+    const info = byPort[p] || null;
+    const isOccupiedOther = !!(info && info.state === 'other');
+    const isSelf = !!(info && info.state === 'self') || (slot.active && activePort === p);
+    btn.classList.toggle('active', configured === p);
+    btn.classList.toggle('is-occupied', isOccupiedOther);
+    btn.classList.toggle('is-in-use-self', isSelf && configured === 'auto');
+    btn.disabled = !installed;
+    if (isOccupiedOther) {
+      btn.title = 'Port ' + p + ' is in use' + (info.target ? ' (' + info.target + ')' : '') + ' — selecting it will interrupt that connection';
+    } else if (isSelf) {
+      btn.title = 'Port ' + p + ' (active for this Ricogate MCP instance)';
+    } else {
+      btn.title = 'Use HTTPS port ' + p + ' (available)';
+    }
+  }
+
+  const hintEl = document.getElementById('tsFunnelPortHint');
+  if (hintEl) {
+    const occupiedOthers = ports.filter(p => p && p.state === 'other').map(p => ':' + p.port);
+    if (!installed) {
+      hintEl.textContent = 'Install Tailscale to manage Funnel ports.';
+    } else if (slot.active && activePort) {
+      hintEl.textContent = 'Active on :' + activePort + (occupiedOthers.length ? (' · In use elsewhere: ' + occupiedOthers.join(', ')) : '');
+    } else if (occupiedOthers.length === 3) {
+      hintEl.textContent = 'All Funnel ports (443, 8443, 10000) are occupied.';
+    } else if (occupiedOthers.length) {
+      hintEl.textContent = 'In use elsewhere: ' + occupiedOthers.join(', ') + ' (Auto picks next free).';
+    } else {
+      hintEl.textContent = configured === 'auto' ? 'Auto picks the first free port (443 → 8443 → 10000).' : ('Pinned to HTTPS :' + configured + '.');
+    }
+  }
+}
+
+async function ackFunnelAlert(kind){
+  try {
+    await apiFetch('/api/tunnels/funnel-ack', {
+      method: 'POST',
+      json: { kind: kind || 'all' }
+    });
+  } catch {}
+}
+
+async function promptFunnelPortConflictModal({ code, port, target, ports }){
+  const list = Array.isArray(ports) ? ports : [];
+  if (code === 'FUNNEL_ALL_PORTS_OCCUPIED') {
+    const summary = list.length
+      ? list.map(p => 'Port ' + p.port + (p.target ? ' (' + p.target + ')' : '')).join(', ')
+      : '443, 8443, 10000';
+    return openConfirmModal({
+      title: 'All Tailscale Funnel Ports Are Occupied',
+      body: 'Every Tailscale Funnel HTTPS port (' + summary + ') is already in use by another connection.',
+      warning: 'Trying to use Tailscale now will interrupt one of the current connections (defaulting to port 443).',
+      confirmLabel: 'Interrupt & Connect',
+      cancelLabel: 'Cancel',
+      variant: 'warn'
+    });
+  }
+  const targetNote = target ? (' (' + target + ')') : '';
+  return openConfirmModal({
+    title: 'Interrupt Tailscale Port ' + port + '?',
+    body: 'Tailscale Funnel port ' + port + ' is currently occupied by another connection' + targetNote + '.',
+    warning: 'Switching Ricogate MCP to port ' + port + ' will interrupt the existing connection on that port.',
+    confirmLabel: 'Interrupt & Use :' + port,
+    cancelLabel: 'Cancel',
+    variant: 'warn'
+  });
+}
+
+function checkAndShowFunnelAlerts(d){
+  if (typeof document === 'undefined' || !d || !d.tunnels || !d.tunnels.funnel) return;
+  if (funnelAlertModalActive || typeof openConfirmModal !== 'function') return;
+  const slot = d.tunnels.funnel;
+
+  if (slot.snatched && slot.snatched.id && slot.snatched.id !== lastShownFunnelSnatchedId) {
+    const alert = slot.snatched;
+    lastShownFunnelSnatchedId = alert.id;
+    funnelAlertModalActive = true;
+    const freePorts = Array.isArray(alert.freePorts) ? alert.freePorts : [];
+    const targetNote = alert.replacedBy ? (' by ' + alert.replacedBy) : '';
+    const bodyText = alert.reason === 'replaced'
+      ? ('Another service took over Tailscale Funnel on port ' + alert.port + targetNote + ', so Ricogate MCP\'s Tailscale connection was disconnected.')
+      : ('Tailscale Funnel on port ' + alert.port + ' was disconnected externally.');
+    const warnText = freePorts.length
+      ? ('Click "Reconnect" to automatically claim the next free Funnel port (:' + freePorts[0] + ') without interrupting other connections.')
+      : 'All Tailscale Funnel ports (443, 8443, 10000) are currently occupied. Reconnecting will interrupt an existing connection.';
+    openConfirmModal({
+      title: 'Tailscale Connection Interrupted',
+      body: bodyText,
+      warning: warnText,
+      confirmLabel: freePorts.length ? ('Reconnect on :' + freePorts[0]) : 'Reconnect (Interrupt)',
+      cancelLabel: 'Dismiss',
+      variant: 'warn'
+    }).then(async (yes) => {
+      await ackFunnelAlert('snatched');
+      if (yes) {
+        const res = await apiFetch('/api/tunnels/set', {
+          method: 'POST',
+          json: {
+            provider: 'funnel',
+            enabled: true,
+            forcePort: freePorts.length ? freePorts[0] : 443,
+            allowInterrupt: freePorts.length === 0
+          }
+        });
+        const out = await res.json().catch(() => ({}));
+        if (res.ok && out && out.success) {
+          showToast('Tailscale Funnel reconnected.', 'ok');
+        } else if (out && out.error) {
+          showToast(out.error, 'err');
+        }
+        await tick();
+      }
+    }).catch(() => {}).finally(() => {
+      funnelAlertModalActive = false;
+    });
+    return;
+  }
+
+  if (slot.allOccupied && slot.allOccupied.id && slot.allOccupied.id !== lastShownFunnelAllOccupiedId) {
+    const alert = slot.allOccupied;
+    lastShownFunnelAllOccupiedId = alert.id;
+    funnelAlertModalActive = true;
+    promptFunnelPortConflictModal({ code: 'FUNNEL_ALL_PORTS_OCCUPIED', ports: alert.ports }).then(async (yes) => {
+      await ackFunnelAlert('allOccupied');
+      if (yes) {
+        const res = await apiFetch('/api/tunnels/set', {
+          method: 'POST',
+          json: { provider: 'funnel', enabled: true, allowInterrupt: true }
+        });
+        const out = await res.json().catch(() => ({}));
+        if (res.ok && out && out.success) {
+          showToast('Tailscale Funnel connected.', 'ok');
+        } else if (out && out.error) {
+          showToast(out.error, 'err');
+        }
+        await tick();
+      }
+    }).catch(() => {}).finally(() => {
+      funnelAlertModalActive = false;
+    });
+  }
 }
 
 function renderGlobalTunnels(d){
@@ -219,16 +404,19 @@ function renderGlobalTunnels(d){
   }
   const tsStatusEl = document.getElementById('globalTsSettingsStatus');
   if (tsStatusEl) {
+    const tsSlot = (d.tunnels && d.tunnels.funnel) || {};
+    const portTag = tsSlot.funnelPort ? (' · :' + tsSlot.funnelPort) : '';
     if (!ts.installed) {
       tsStatusEl.innerHTML = '<span class="pill err">Not Installed</span> <a class="landing-meta-link" href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Download ↗</a>';
     } else if (ts.active && ts.copyable) {
-      tsStatusEl.innerHTML = '<span class="pill ok">Funnel Active</span>';
+      tsStatusEl.innerHTML = '<span class="pill ok">Funnel Active' + esc(portTag) + '</span>';
     } else if (ts.enabled) {
       tsStatusEl.innerHTML = '<span class="pill warn">' + esc(ts.error ? 'Attention Needed' : 'Connecting…') + '</span>';
     } else {
       tsStatusEl.innerHTML = '<span class="pill muted-pill">Installed · Off</span>';
     }
   }
+  renderTailscaleFunnelPortControls(d);
 }
 
 async function copyGlobalTunnelUrl(provider, btn){
@@ -294,7 +482,25 @@ async function retryGlobalTunnel(provider, btn){
       json: { provider }
     });
     const out = await res.json().catch(() => ({}));
-    if (!res.ok || (out && out.success === false && out.code !== 'TAILSCALE_NOT_INSTALLED')) {
+    if (isFunnel && out && (out.code === 'FUNNEL_ALL_PORTS_OCCUPIED' || out.code === 'FUNNEL_PORT_OCCUPIED')) {
+      if (out.state && out.state.allOccupied && out.state.allOccupied.id) {
+        lastShownFunnelAllOccupiedId = out.state.allOccupied.id;
+      }
+      const proceed = await promptFunnelPortConflictModal(out);
+      await ackFunnelAlert('allOccupied');
+      if (proceed) {
+        const res2 = await apiFetch('/api/tunnels/refresh', {
+          method: 'POST',
+          json: { provider: 'funnel', allowInterrupt: true, forcePort: out.port || null }
+        });
+        const out2 = await res2.json().catch(() => ({}));
+        if (!res2.ok || (out2 && out2.success === false)) {
+          showToast((out2 && out2.error) || 'Failed to refresh Tailscale Funnel.', 'err');
+        } else {
+          showToast('Tailscale Funnel refreshed.', 'ok');
+        }
+      }
+    } else if (!res.ok || (out && out.success === false && out.code !== 'TAILSCALE_NOT_INSTALLED')) {
       showToast((out && out.error) || 'Failed to refresh tunnel link.', 'err');
     } else if (out && out.code !== 'TAILSCALE_NOT_INSTALLED') {
       showToast((isFunnel ? 'Tailscale Funnel' : 'Cloudflare tunnel') + ' refreshed.', 'ok');
@@ -319,6 +525,24 @@ async function toggleGlobalTunnel(provider, enabled){
     const out = await res.json().catch(() => ({}));
     if (out && out.code === 'TAILSCALE_NOT_INSTALLED') {
       showToast('Tailscale is not installed on this machine.', 'warn');
+    } else if (isFunnel && enabled && out && (out.code === 'FUNNEL_ALL_PORTS_OCCUPIED' || out.code === 'FUNNEL_PORT_OCCUPIED')) {
+      if (out.state && out.state.allOccupied && out.state.allOccupied.id) {
+        lastShownFunnelAllOccupiedId = out.state.allOccupied.id;
+      }
+      const proceed = await promptFunnelPortConflictModal(out);
+      await ackFunnelAlert('allOccupied');
+      if (proceed) {
+        const res2 = await apiFetch('/api/tunnels/set', {
+          method: 'POST',
+          json: { provider: 'funnel', enabled: true, allowInterrupt: true, forcePort: out.port || null }
+        });
+        const out2 = await res2.json().catch(() => ({}));
+        if (!res2.ok || (out2 && out2.success === false)) {
+          showToast((out2 && out2.error) || 'Failed to enable Tailscale Funnel.', 'err');
+        } else {
+          showToast('Tailscale Funnel enabled.', 'ok');
+        }
+      }
     } else if (!res.ok || (out && out.success === false)) {
       showToast((out && out.error) || 'Failed to update tunnel state.', 'err');
     } else {
@@ -365,6 +589,70 @@ async function setCloudflareProtocolGlobal(proto){
     await tick();
   } catch (e) {
     showToast('Failed to update Cloudflare transport: ' + (e && e.message ? e.message : 'network error'), 'err');
+  }
+}
+
+async function setTailscaleFunnelPortGlobal(portPref){
+  const isAuto = portPref === 'auto' || portPref === '' || portPref == null;
+  const clean = isAuto ? 'auto' : Number(portPref);
+  if (!isAuto && ![443, 8443, 10000].includes(clean)) return;
+
+  const slot = (lastDashboard && lastDashboard.tunnels && lastDashboard.tunnels.funnel) || {};
+  const curPref = (slot.configuredFunnelPort === 443 || slot.configuredFunnelPort === 8443 || slot.configuredFunnelPort === 10000)
+    ? slot.configuredFunnelPort
+    : 'auto';
+  if (clean === curPref) return;
+
+  let allowInterrupt = false;
+  if (!isAuto) {
+    const ports = Array.isArray(slot.ports) ? slot.ports : [];
+    const entry = ports.find(p => p && Number(p.port) === clean);
+    if (entry && entry.state === 'other') {
+      const yes = await promptFunnelPortConflictModal({
+        code: 'FUNNEL_PORT_OCCUPIED',
+        port: clean,
+        target: entry.target || '',
+        ports
+      });
+      if (!yes) return;
+      allowInterrupt = true;
+    }
+  }
+
+  try {
+    const res = await apiFetch('/api/tunnels/settings', {
+      method: 'POST',
+      json: { provider: 'funnel', tailscaleFunnelPort: clean, allowInterrupt }
+    });
+    const out = await res.json().catch(() => ({}));
+    if (out && (out.code === 'FUNNEL_PORT_OCCUPIED' || out.code === 'FUNNEL_ALL_PORTS_OCCUPIED')) {
+      if (out.state && out.state.allOccupied && out.state.allOccupied.id) {
+        lastShownFunnelAllOccupiedId = out.state.allOccupied.id;
+      }
+      const yes = await promptFunnelPortConflictModal(out);
+      if (out.code === 'FUNNEL_ALL_PORTS_OCCUPIED') await ackFunnelAlert('allOccupied');
+      if (!yes) {
+        await tick();
+        return;
+      }
+      const res2 = await apiFetch('/api/tunnels/settings', {
+        method: 'POST',
+        json: { provider: 'funnel', tailscaleFunnelPort: clean, allowInterrupt: true }
+      });
+      const out2 = await res2.json().catch(() => ({}));
+      if (!res2.ok || !out2.success) {
+        showToast((out2 && out2.error) || 'Failed to switch Tailscale Funnel port.', 'err');
+      } else {
+        showToast('Tailscale Funnel port set to ' + (isAuto ? 'Auto' : (':' + clean)) + '.', 'ok');
+      }
+    } else if (!res.ok || !out.success) {
+      showToast((out && out.error) || 'Failed to update Tailscale Funnel port.', 'err');
+    } else {
+      showToast('Tailscale Funnel port set to ' + (isAuto ? 'Auto' : (':' + clean)) + '.', 'ok');
+    }
+    await tick();
+  } catch (e) {
+    showToast('Failed to update Tailscale Funnel port: ' + (e && e.message ? e.message : 'network error'), 'err');
   }
 }
 
@@ -479,6 +767,7 @@ function renderLandingGlobal(d){
   renderGlobalTunnels(d);
   renderGlobalSecurity(d);
   renderGlobalServer(d);
+  checkAndShowFunnelAlerts(d);
 }
 
 function navigateToGlobalTunnelManagement(){

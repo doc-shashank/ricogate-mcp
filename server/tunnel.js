@@ -166,6 +166,116 @@ function extractCloudflaredSha256(release, assetName) {
   return { url: asset?.browser_download_url || '', sha256: sha.toLowerCase() };
 }
 
+const TAILSCALE_FUNNEL_PORTS = [443, 8443, 10000];
+
+function normalizeFunnelPortPref(raw) {
+  if (raw === undefined || raw === null || raw === '' || String(raw).trim().toLowerCase() === 'auto') {
+    return 'auto';
+  }
+  const n = Number(raw);
+  return TAILSCALE_FUNNEL_PORTS.includes(n) ? n : 'auto';
+}
+
+function isTargetOwnedByLocalPort(targetStr, localPort) {
+  const s = String(targetStr || '').trim();
+  const lp = Number(localPort);
+  if (!s || !Number.isInteger(lp) || lp <= 0) return false;
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : `http://${s}`);
+    const host = String(u.hostname || '').toLowerCase();
+    const p = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
+    return p === lp && (host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]');
+  } catch {
+    return new RegExp(`(?:127\\.0\\.0\\.1|localhost|\\[::1\\]):${lp}(?:$|\\/)`, 'i').test(s);
+  }
+}
+
+function parseTailscaleFunnelStatus(rawOrObj, localPort) {
+  let obj = rawOrObj;
+  if (typeof rawOrObj === 'string') {
+    const trimmed = rawOrObj.trim();
+    if (!trimmed) {
+      return {
+        known: true,
+        dnsName: '',
+        ports: TAILSCALE_FUNNEL_PORTS.map(p => ({ port: p, state: 'free', target: '', funnel: false }))
+      };
+    }
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      return {
+        known: false,
+        dnsName: '',
+        ports: TAILSCALE_FUNNEL_PORTS.map(p => ({ port: p, state: 'free', target: '', funnel: false }))
+      };
+    }
+  }
+  if (!obj || typeof obj !== 'object') {
+    return {
+      known: false,
+      dnsName: '',
+      ports: TAILSCALE_FUNNEL_PORTS.map(p => ({ port: p, state: 'free', target: '', funnel: false }))
+    };
+  }
+  const webMap = (obj.Web && typeof obj.Web === 'object') ? obj.Web : {};
+  const tcpMap = (obj.TCP && typeof obj.TCP === 'object') ? obj.TCP : {};
+  const allowFunnelMap = (obj.AllowFunnel && typeof obj.AllowFunnel === 'object') ? obj.AllowFunnel : {};
+  let detectedDns = '';
+
+  const extractTargetFromWeb = (entry) => {
+    if (!entry || typeof entry !== 'object') return '';
+    const handlers = (entry.Handlers && typeof entry.Handlers === 'object') ? entry.Handlers : {};
+    const rootH = handlers['/'] || Object.values(handlers)[0];
+    if (rootH && typeof rootH === 'object') {
+      return String(rootH.Proxy || rootH.Path || rootH.Text || '').trim();
+    }
+    return '';
+  };
+
+  const ports = TAILSCALE_FUNNEL_PORTS.map((p) => {
+    const suffix = `:${p}`;
+    let webEntry = null;
+    for (const [k, v] of Object.entries(webMap)) {
+      if (String(k).endsWith(suffix)) {
+        webEntry = v;
+        if (!detectedDns) {
+          const hostPart = String(k).slice(0, -suffix.length).replace(/\.$/, '');
+          if (hostPart && !hostPart.startsWith('[')) detectedDns = hostPart;
+        }
+        break;
+      }
+    }
+    let allowFunnel = false;
+    for (const [k, v] of Object.entries(allowFunnelMap)) {
+      if (String(k).endsWith(suffix) && v) {
+        allowFunnel = true;
+        if (!detectedDns) {
+          const hostPart = String(k).slice(0, -suffix.length).replace(/\.$/, '');
+          if (hostPart && !hostPart.startsWith('[')) detectedDns = hostPart;
+        }
+        break;
+      }
+    }
+    const tcpEntry = tcpMap[String(p)] || null;
+    const tcpTarget = tcpEntry && typeof tcpEntry === 'object' ? String(tcpEntry.TCPForward || '').trim() : '';
+    const target = extractTargetFromWeb(webEntry) || tcpTarget;
+    const occupied = !!(webEntry || tcpEntry || allowFunnel);
+    let state = 'free';
+    if (occupied) {
+      state = isTargetOwnedByLocalPort(target, localPort) ? 'self' : 'other';
+    }
+    return {
+      port: p,
+      state,
+      target,
+      funnel: allowFunnel
+    };
+  });
+
+  return { known: true, dnsName: detectedDns, ports };
+}
+
 function createTunnelManager({
   ricogateMcpHome,
   pidFile,
@@ -188,6 +298,8 @@ function createTunnelManager({
   execFileFn = execFile,
   ensureCloudflaredFn = null,
   tailscaleBinFn = null,
+  enableFunnelWatcher = null,
+  funnelWatchIntervalMs = 15000,
   env = process.env
 }) {
   const runExecFileAsync = (file, fargs, opts = {}) => new Promise((resolve, reject) => {
@@ -209,6 +321,107 @@ function createTunnelManager({
   if (!['cloudflare', 'funnel', 'none', 'both'].includes(initialMode)) initialMode = 'cloudflare';
   let cloudflareProtocol = env.RICOGATE_MCP_CF_PROTOCOL || loadConfig().cloudflareProtocol || 'auto';
   if (cloudflareProtocol !== 'auto' && cloudflareProtocol !== 'http2') cloudflareProtocol = 'auto';
+  let tailscaleFunnelPort = normalizeFunnelPortPref(env.RICOGATE_MCP_FUNNEL_PORT ?? loadConfig().tailscaleFunnelPort);
+  let activeFunnelPort = null;
+  let lastFunnelPorts = TAILSCALE_FUNNEL_PORTS.map(p => ({ port: p, state: 'free', target: '', funnel: false }));
+  let funnelAlertSeq = 0;
+  let funnelSnatched = null;
+  let funnelAllOccupied = null;
+  let funnelWatcherTimer = null;
+  let funnelOwnershipCheckInFlight = false;
+  const shouldWatchFunnel = enableFunnelWatcher !== null ? !!enableFunnelWatcher : (execFileFn === execFile);
+
+  const getLocalPort = () => Number((typeof getBoundPort === 'function' && getBoundPort()) || port || 2107);
+
+  function stopFunnelWatcher() {
+    if (funnelWatcherTimer) {
+      clearInterval(funnelWatcherTimer);
+      funnelWatcherTimer = null;
+    }
+  }
+
+  function startFunnelWatcher() {
+    stopFunnelWatcher();
+    if (!shouldWatchFunnel || overrideFunnelUrl) return;
+    const ms = Math.max(1000, Number(funnelWatchIntervalMs) || 15000);
+    funnelWatcherTimer = setInterval(() => {
+      checkFunnelOwnership().catch(() => {});
+    }, ms);
+    if (typeof funnelWatcherTimer.unref === 'function') funnelWatcherTimer.unref();
+  }
+
+  async function inspectFunnelPorts() {
+    const tsBin = resolveTailscaleBin() || 'tailscale';
+    const localPort = getLocalPort();
+    for (const args of [['funnel', 'status', '--json'], ['serve', 'status', '--json']]) {
+      try {
+        const { stdout } = await runExecFileAsync(tsBin, args, { encoding: 'utf8', timeout: 10000, windowsHide: true });
+        const parsed = parseTailscaleFunnelStatus(stdout, localPort);
+        if (parsed.known) {
+          lastFunnelPorts = parsed.ports;
+          return parsed;
+        }
+      } catch (err) {
+        if (err && err.code === 'ENOENT') {
+          return {
+            known: false,
+            notInstalled: true,
+            dnsName: '',
+            ports: TAILSCALE_FUNNEL_PORTS.map(p => ({ port: p, state: 'free', target: '', funnel: false }))
+          };
+        }
+      }
+    }
+    return {
+      known: false,
+      notInstalled: false,
+      dnsName: '',
+      ports: lastFunnelPorts.map(p => ({ ...p }))
+    };
+  }
+
+  async function checkFunnelOwnership() {
+    if (funnelOwnershipCheckInFlight || !providers.funnel.active || !activeFunnelPort || overrideFunnelUrl) {
+      return { ok: true, snatched: false };
+    }
+    funnelOwnershipCheckInFlight = true;
+    const watchedPort = activeFunnelPort;
+    const watchedGen = providers.funnel.gen;
+    try {
+      const info = await inspectFunnelPorts();
+      if (!info.known || !providers.funnel.active || providers.funnel.gen !== watchedGen || activeFunnelPort !== watchedPort) {
+        return { ok: true, snatched: false };
+      }
+      const entry = info.ports.find(p => p.port === watchedPort);
+      if (entry && entry.state === 'self') {
+        return { ok: true, snatched: false, ports: info.ports };
+      }
+      const replacedBy = (entry && entry.target) ? entry.target : '';
+      const reason = (entry && entry.state === 'other') ? 'replaced' : 'disabled';
+      const freePorts = info.ports.filter(p => p.state === 'free').map(p => p.port);
+      stopFunnelWatcher();
+      providers.funnel.active = false;
+      providers.funnel.url = '';
+      activeFunnelPort = null;
+      funnelSnatched = {
+        id: ++funnelAlertSeq,
+        port: watchedPort,
+        replacedBy,
+        reason,
+        freePorts,
+        ports: info.ports,
+        detectedAt: new Date().toISOString()
+      };
+      const msg = reason === 'replaced'
+        ? `Tailscale Funnel on port ${watchedPort} was taken over by another service${replacedBy ? ` (${replacedBy})` : ''}.`
+        : `Tailscale Funnel on port ${watchedPort} was disconnected externally.`;
+      setProviderStatus('funnel', msg, 'error', 'FUNNEL_SNATCHED');
+      pushServerLog('warn', 'tunnel', msg);
+      return { ok: false, snatched: true, alert: funnelSnatched };
+    } finally {
+      funnelOwnershipCheckInFlight = false;
+    }
+  }
 
   const providers = {
     cloudflare: {
@@ -533,27 +746,44 @@ function createTunnelManager({
 
   function stopTunnel() {
     killCloudflareProc();
+    stopFunnelWatcher();
     providers.cloudflare.active = false;
     providers.cloudflare.url = overrideCloudflareUrl || '';
     providers.funnel.gen++;
     providers.funnel.active = false;
     providers.funnel.url = overrideFunnelUrl || '';
+    activeFunnelPort = null;
   }
 
-  async function disableTailscaleFunnel() {
+  async function disableTailscaleFunnel(targetPort = null) {
     const tsBin = resolveTailscaleBin() || 'tailscale';
+    const portToDisable = TAILSCALE_FUNNEL_PORTS.includes(Number(targetPort)) ? Number(targetPort) : (activeFunnelPort || 443);
     try {
-      await runExecFileAsync(tsBin, ['funnel', '--https=443', 'off'], { timeout: 15000, windowsHide: true });
+      const info = await inspectFunnelPorts();
+      if (info.known) {
+        const entry = info.ports.find(p => p.port === portToDisable);
+        if (entry && entry.state === 'other') {
+          pushServerLog('info', 'tunnel', `Skipping Tailscale Funnel disable on port ${portToDisable} (currently owned by another service)`);
+          return '';
+        }
+        if (entry && entry.state === 'free') {
+          return '';
+        }
+      }
+    } catch {}
+    try {
+      await runExecFileAsync(tsBin, ['funnel', `--https=${portToDisable}`, 'off'], { timeout: 15000, windowsHide: true });
       return '';
     } catch {
-      try {
-        await runExecFileAsync(tsBin, ['funnel', 'off'], { timeout: 15000, windowsHide: true });
-        return '';
-      } catch {
-        const msg = `Could not disable Tailscale Funnel automatically — port ${port} may still be publicly routed. Run "tailscale funnel off" manually.`;
-        console.warn(msg);
-        return msg;
+      if (portToDisable === 443) {
+        try {
+          await runExecFileAsync(tsBin, ['funnel', 'off'], { timeout: 15000, windowsHide: true });
+          return '';
+        } catch {}
       }
+      const msg = `Could not disable Tailscale Funnel automatically — port ${portToDisable} may still be publicly routed. Run "tailscale funnel --https=${portToDisable} off" manually.`;
+      console.warn(msg);
+      return msg;
     }
   }
 
@@ -571,11 +801,14 @@ function createTunnelManager({
       return '';
     }
     if (provider === 'funnel') {
+      stopFunnelWatcher();
+      const prevFunnelPort = activeFunnelPort;
+      activeFunnelPort = null;
       slot.gen++;
       slot.url = overrideFunnelUrl || '';
       let warn = '';
       if (wasActive && disableFunnelRemote && !overrideFunnelUrl) {
-        warn = await disableTailscaleFunnel();
+        warn = await disableTailscaleFunnel(prevFunnelPort);
       }
       if (wasActive) pushServerLog('info', 'tunnel', 'Tailscale Funnel stopped');
       try { onStateChanged('tunnel'); } catch {}
@@ -584,7 +817,7 @@ function createTunnelManager({
     return '';
   }
 
-  async function startProvider(provider, { protocolOverride = null, fallbackAttempted = false } = {}) {
+  async function startProvider(provider, { protocolOverride = null, fallbackAttempted = false, forcePort = null, allowInterrupt = false } = {}) {
     if (provider !== 'cloudflare' && provider !== 'funnel') return;
     const slot = providers[provider];
     const gen = ++slot.gen;
@@ -592,35 +825,112 @@ function createTunnelManager({
     setProviderStatus(provider, '', '');
 
     if (provider === 'funnel') {
+      stopFunnelWatcher();
+      funnelSnatched = null;
+      funnelAllOccupied = null;
       if (overrideFunnelUrl) {
         slot.url = overrideFunnelUrl;
+        try {
+          const parsedOver = new URL(overrideFunnelUrl);
+          activeFunnelPort = Number(parsedOver.port || 443);
+        } catch {
+          activeFunnelPort = 443;
+        }
         try { onStateChanged('tunnel'); } catch {}
         pushServerLog('ok', 'tunnel', `Tailscale Funnel ready (override): ${slot.url}`);
-        return;
+        return { ok: true, port: activeFunnelPort, url: slot.url };
       }
-      pushServerLog('info', 'tunnel', `Configuring Tailscale Funnel for 127.0.0.1:${port}...`);
+      const localPort = getLocalPort();
       const tsBin = resolveTailscaleBin() || 'tailscale';
+      const prevOwnedPort = activeFunnelPort;
+
+      const inspection = await inspectFunnelPorts();
+      if (gen !== slot.gen || !slot.active) return { ok: false, cancelled: true };
+      if (inspection.notInstalled) {
+        slot.active = false;
+        slot.url = '';
+        activeFunnelPort = null;
+        const msg = 'Tailscale is not installed on this machine. Install it from https://tailscale.com/download or switch to Cloudflare / Local Only.';
+        setProviderStatus('funnel', msg, 'error', 'TAILSCALE_NOT_INSTALLED');
+        pushServerLog('error', 'tunnel', msg);
+        origConsoleError(msg);
+        return { ok: false, code: 'TAILSCALE_NOT_INSTALLED', error: msg };
+      }
+
+      const explicitPort = TAILSCALE_FUNNEL_PORTS.includes(Number(forcePort))
+        ? Number(forcePort)
+        : (tailscaleFunnelPort !== 'auto' ? tailscaleFunnelPort : null);
+
+      let chosenPort = 443;
+      if (explicitPort) {
+        const entry = inspection.known ? inspection.ports.find(p => p.port === explicitPort) : null;
+        if (entry && entry.state === 'other' && !allowInterrupt) {
+          slot.active = false;
+          slot.url = '';
+          const msg = `Tailscale Funnel port ${explicitPort} is currently in use by another service${entry.target ? ` (${entry.target})` : ''}. Confirm to interrupt that connection or pick another port.`;
+          setProviderStatus('funnel', msg, 'warn', 'FUNNEL_PORT_OCCUPIED');
+          pushServerLog('warn', 'tunnel', msg);
+          return { ok: false, code: 'FUNNEL_PORT_OCCUPIED', port: explicitPort, target: entry.target || '', ports: inspection.ports, error: msg };
+        }
+        chosenPort = explicitPort;
+      } else if (inspection.known) {
+        const selfEntry = inspection.ports.find(p => p.state === 'self');
+        const freeEntry = inspection.ports.find(p => p.state === 'free');
+        if (selfEntry) {
+          chosenPort = selfEntry.port;
+        } else if (freeEntry) {
+          chosenPort = freeEntry.port;
+        } else if (allowInterrupt) {
+          chosenPort = 443;
+        } else {
+          slot.active = false;
+          slot.url = '';
+          activeFunnelPort = null;
+          funnelAllOccupied = {
+            id: ++funnelAlertSeq,
+            ports: inspection.ports,
+            detectedAt: new Date().toISOString()
+          };
+          const msg = 'All Tailscale Funnel ports (443, 8443, 10000) are currently occupied by other connections.';
+          setProviderStatus('funnel', msg, 'warn', 'FUNNEL_ALL_PORTS_OCCUPIED');
+          pushServerLog('warn', 'tunnel', msg);
+          return { ok: false, code: 'FUNNEL_ALL_PORTS_OCCUPIED', ports: inspection.ports, alert: funnelAllOccupied, error: msg };
+        }
+      } else {
+        chosenPort = 443;
+      }
+
+      if (prevOwnedPort && prevOwnedPort !== chosenPort) {
+        await disableTailscaleFunnel(prevOwnedPort);
+        if (gen !== slot.gen || !slot.active) return { ok: false, cancelled: true };
+      }
+
+      pushServerLog('info', 'tunnel', `Configuring Tailscale Funnel (HTTPS ${chosenPort}) for 127.0.0.1:${localPort}...`);
       let funnelStartErr = '';
       let funnelFailed = false;
       let funnelNotInstalled = false;
       try {
-        await runExecFileAsync(tsBin, ['funnel', '--bg', String(port)], { timeout: 20000, windowsHide: true });
+        const funnelArgs = chosenPort === 443
+          ? ['funnel', '--bg', String(localPort)]
+          : ['funnel', '--bg', `--https=${chosenPort}`, String(localPort)];
+        await runExecFileAsync(tsBin, funnelArgs, { timeout: 20000, windowsHide: true });
       } catch (err) {
         funnelFailed = true;
         if (err && err.code === 'ENOENT') funnelNotInstalled = true;
         funnelStartErr = String(err.stderr || err.stdout || err.message || '').trim().split(/\r?\n/)[0] || 'command failed';
       }
-      if (gen !== slot.gen || !slot.active) return;
+      if (gen !== slot.gen || !slot.active) return { ok: false, cancelled: true };
       if (funnelFailed) {
         slot.active = false;
         slot.url = '';
+        activeFunnelPort = null;
         const msg = funnelNotInstalled
           ? 'Tailscale is not installed on this machine. Install it from https://tailscale.com/download or switch to Cloudflare / Local Only.'
           : `Tailscale Funnel failed: ${funnelStartErr}`;
         setProviderStatus('funnel', msg, 'error', funnelNotInstalled ? 'TAILSCALE_NOT_INSTALLED' : 'FUNNEL_FAILED');
         pushServerLog('error', 'tunnel', msg);
         origConsoleError(msg);
-        return;
+        return { ok: false, code: funnelNotInstalled ? 'TAILSCALE_NOT_INSTALLED' : 'FUNNEL_FAILED', error: msg };
       }
       let dnsName = '';
       try {
@@ -629,27 +939,35 @@ function createTunnelManager({
       } catch (err) {
         if (err && err.code === 'ENOENT') funnelNotInstalled = true;
       }
-      if (gen !== slot.gen || !slot.active) return;
-      dnsName = dnsName || env.RICOGATE_MCP_FUNNEL_HOST || '';
+      if (gen !== slot.gen || !slot.active) return { ok: false, cancelled: true };
+      dnsName = dnsName || inspection.dnsName || env.RICOGATE_MCP_FUNNEL_HOST || '';
       if (!dnsName) {
         slot.active = false;
         slot.url = '';
+        activeFunnelPort = null;
         const msg = funnelNotInstalled
           ? 'Tailscale is not installed on this machine. Install it from https://tailscale.com/download or switch to Cloudflare / Local Only.'
           : 'Tailscale not found or not signed in. Install: https://tailscale.com/download';
         setProviderStatus('funnel', msg, 'error', funnelNotInstalled ? 'TAILSCALE_NOT_INSTALLED' : '');
         pushServerLog('error', 'tunnel', msg);
         origConsoleError(msg);
-        return;
+        return { ok: false, code: funnelNotInstalled ? 'TAILSCALE_NOT_INSTALLED' : 'FUNNEL_NO_HOST', error: msg };
       }
-      slot.url = 'https://' + dnsName;
+      activeFunnelPort = chosenPort;
+      slot.url = chosenPort === 443 ? ('https://' + dnsName) : ('https://' + dnsName + ':' + chosenPort);
+      lastFunnelPorts = lastFunnelPorts.map(p => (
+        p.port === chosenPort
+          ? { port: p.port, state: 'self', target: `http://127.0.0.1:${localPort}`, funnel: true }
+          : (p.port === prevOwnedPort ? { port: p.port, state: 'free', target: '', funnel: false } : p)
+      ));
+      startFunnelWatcher();
       try { onStateChanged('tunnel'); } catch {}
       try { saveConfig({ lastFunnelHost: dnsName }); }
       catch (err) { pushServerLog('warn', 'tunnel', `Could not persist lastFunnelHost: ${err?.message || err}`); }
-      pushServerLog('ok', 'tunnel', `Tailscale Funnel ready: ${slot.url}`);
+      pushServerLog('ok', 'tunnel', `Tailscale Funnel ready on HTTPS ${chosenPort}: ${slot.url}`);
       const tok = getToken();
       console.log(`MCP link (Tailscale):  ${slot.url}/w/ws_default/mcp${getIncludeTokenInLink() && tok ? '/' + tok : ''}`);
-      return;
+      return { ok: true, port: chosenPort, url: slot.url };
     }
 
     // cloudflare
@@ -825,7 +1143,12 @@ function createTunnelManager({
     for (const p of ['cloudflare', 'funnel']) {
       if (want.has(p)) {
         const slot = providers[p];
-        const needsStart = !slot.active || (p === 'cloudflare' && !slot.proc && !overrideCloudflareUrl && !slot.url);
+        const funnelBlockedByAlert = p === 'funnel' && (
+          slot.errorCode === 'FUNNEL_SNATCHED' ||
+          slot.errorCode === 'FUNNEL_ALL_PORTS_OCCUPIED' ||
+          slot.errorCode === 'FUNNEL_PORT_OCCUPIED'
+        );
+        const needsStart = (!slot.active && !funnelBlockedByAlert) || (p === 'cloudflare' && !slot.proc && !overrideCloudflareUrl && !slot.url);
         if (needsStart) {
           tasks.push(startProvider(p).catch(err => {
             setProviderStatus(p, p === 'cloudflare' ? friendlyCloudflareMessage(err?.message || '') : (err?.message || 'Tunnel failed'), 'error');
@@ -843,13 +1166,61 @@ function createTunnelManager({
     try { onStateChanged('tunnel'); } catch {}
   }
 
-  async function reconnectProvider(provider) {
+  async function reconnectProvider(provider, opts = {}) {
     if (provider !== 'cloudflare' && provider !== 'funnel') {
       throw new Error('Unknown tunnel provider: ' + provider);
     }
-    await stopProvider(provider, { disableFunnelRemote: false });
-    await startProvider(provider);
+    const disableRemote = provider === 'funnel' && !!opts.forcePort && activeFunnelPort && Number(opts.forcePort) !== activeFunnelPort;
+    await stopProvider(provider, { disableFunnelRemote: disableRemote });
+    const res = await startProvider(provider, opts);
     persistTunnelConfig();
+    return res;
+  }
+
+  async function setTailscaleFunnelPort(portPref, { allowInterrupt = false, activateIfNeeded = false } = {}) {
+    const rawStr = String(portPref ?? '').trim().toLowerCase();
+    const isAuto = rawStr === 'auto' || rawStr === '';
+    const numPort = Number(portPref);
+    if (!isAuto && !TAILSCALE_FUNNEL_PORTS.includes(numPort)) {
+      throw new Error('tailscaleFunnelPort must be "auto", 443, 8443, or 10000');
+    }
+    const nextPref = isAuto ? 'auto' : numPort;
+    const shouldConnect = providers.funnel.active || activateIfNeeded;
+    if (shouldConnect && nextPref !== 'auto' && !allowInterrupt) {
+      const info = await inspectFunnelPorts();
+      if (info.known) {
+        const entry = info.ports.find(p => p.port === nextPref);
+        if (entry && entry.state === 'other') {
+          return {
+            ok: false,
+            code: 'FUNNEL_PORT_OCCUPIED',
+            port: nextPref,
+            target: entry.target || '',
+            ports: info.ports,
+            error: `Tailscale Funnel port ${nextPref} is currently occupied by another service${entry.target ? ` (${entry.target})` : ''}.`
+          };
+        }
+      }
+    }
+    tailscaleFunnelPort = nextPref;
+    try { saveConfig({ tailscaleFunnelPort: nextPref }); }
+    catch (err) { pushServerLog('warn', 'tunnel', `Could not persist tailscaleFunnelPort: ${err?.message || err}`); }
+    if (shouldConnect) {
+      const res = await startProvider('funnel', {
+        forcePort: nextPref === 'auto' ? null : nextPref,
+        allowInterrupt: !!allowInterrupt
+      });
+      persistTunnelConfig();
+      return res || { ok: true, port: activeFunnelPort };
+    }
+    try { onStateChanged('tunnel'); } catch {}
+    return { ok: true, configuredFunnelPort: tailscaleFunnelPort };
+  }
+
+  function acknowledgeFunnelAlert(kind = 'all') {
+    if (kind === 'snatched' || kind === 'all') funnelSnatched = null;
+    if (kind === 'allOccupied' || kind === 'all') funnelAllOccupied = null;
+    try { onStateChanged('tunnel'); } catch {}
   }
 
   async function startTunnel(mode, opts = {}) {
@@ -892,13 +1263,24 @@ function createTunnelManager({
   function getProviderState(provider) {
     const slot = providers[provider];
     if (!slot) return { active: false, url: '', error: '', severity: '', errorCode: '' };
-    return {
+    const base = {
       active: !!slot.active,
       url: slot.url || '',
       error: slot.error || '',
       severity: slot.severity || '',
       errorCode: slot.errorCode || ''
     };
+    if (provider === 'funnel') {
+      return {
+        ...base,
+        funnelPort: activeFunnelPort,
+        configuredFunnelPort: tailscaleFunnelPort,
+        ports: lastFunnelPorts.map(p => ({ ...p })),
+        snatched: funnelSnatched ? { ...funnelSnatched } : null,
+        allOccupied: funnelAllOccupied ? { ...funnelAllOccupied } : null
+      };
+    }
+    return base;
   }
 
   function getPublicUrl(provider = null) {
@@ -961,6 +1343,12 @@ function createTunnelManager({
     getTunnelMode,
     getCloudflareProtocol: () => cloudflareProtocol,
     setCloudflareProtocol,
+    getTailscaleFunnelPort: () => tailscaleFunnelPort,
+    getActiveFunnelPort: () => activeFunnelPort,
+    setTailscaleFunnelPort,
+    inspectFunnelPorts,
+    checkFunnelOwnership,
+    acknowledgeFunnelAlert,
     getTunnelError,
     getTunnelErrorSeverity,
     setTunnelStatus,
@@ -984,6 +1372,8 @@ function createTunnelManager({
 }
 
 module.exports = {
+  TAILSCALE_FUNNEL_PORTS,
+  parseTailscaleFunnelStatus,
   isCloudflareQuicUdpError,
   isBenignCloudflareStreamCancel,
   extractCloudflareRetryAfter,

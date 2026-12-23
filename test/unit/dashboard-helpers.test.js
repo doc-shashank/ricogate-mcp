@@ -304,6 +304,7 @@ describe('dashboard pure UI helper functions', () => {
       'landingPanelLinks', 'landingPanelSecurity', 'landingPanelServer',
       'globalCfUrl', 'globalCfRetryBtn', 'globalCfCopyBtn', 'globalCfSettingsBtn', 'globalCfSettingsMenu', 'globalCfEnableTog', 'cfProtoAuto', 'cfProtoHttp2',
       'globalTsUrl', 'globalTsRetryBtn', 'globalTsCopyBtn', 'globalTsDownloadBtn', 'globalTsSettingsBtn', 'globalTsSettingsMenu', 'globalTsEnableTog', 'globalTsSettingsStatus',
+      'tsFunnelPortGroup', 'tsPortAuto', 'tsPort443', 'tsPort8443', 'tsPort10000', 'tsFunnelPortHint',
       'globalMasterToken', 'globalMasterTokenToggleBtn', 'globalRotateMasterBtn', 'globalCopyMasterBtn', 'globalOAuthSummary', 'globalSeeAllOAuthBtn', 'globalRevokeAllOAuthBtn',
       'globalServerAddr', 'globalServerMode', 'restartQuickBtn', 'restartFullBtn', 'shutdownServerBtn',
       'workspaceView', 'wsTopbar', 'topbarLogoBtn',
@@ -344,6 +345,11 @@ describe('dashboard pure UI helper functions', () => {
     assert.match(html, /Disable Workspace Jail/);
     assert.doesNotMatch(html, /Disable Folder Jail/);
     assert.doesNotMatch(html, /Persists across runs until rotated\./);
+    assert.match(html, /Cloudflare is a trademark of Cloudflare, Inc\.; Tailscale is a trademark of Tailscale Inc\./);
+    assert.doesNotMatch(html, /Copyright &copy; 2026 Shashank Agrahari/);
+    assert.match(ui.tunnelProviderIconSvg('cloudflare'), /tun-ico-cf/);
+    assert.match(ui.tunnelProviderIconSvg('funnel'), /tun-ico-ts/);
+    assert.match(ui.tunnelProviderIconSvg('none'), /tun-ico-local/);
     assert.match(html, /Persists until rotated/);
     assert.match(html, /Persists until revoked/);
     assert.match(html, /Revoke Workspace Access/);
@@ -437,8 +443,10 @@ describe('dashboard pure UI helper functions', () => {
     assert.match(css, /\.card\.landing-global-content\s*\{/);
     assert.match(css, /\.card\.profiles-pane-editor\s*\{[^}]*padding:\s*0;/);
     assert.match(css, /\.security-page-grid\s*\{/);
-    assert.match(css, /\.ws-folder-primary\s*\{[^}]*opacity:\s*0;/);
-    assert.match(css, /\.ws-folder-item:hover \.ws-folder-primary[^{]*\{[^}]*opacity:\s*1;/);
+    assert.match(css, /\.ws-folder-primary,\s*\.ws-folder-alias\s*\{[^}]*opacity:\s*0;/);
+    assert.match(css, /\.ws-folder-item:hover \.ws-folder-primary[^{]*\.ws-folder-item:hover \.ws-folder-alias[^{]*\{[^}]*opacity:\s*1;/);
+    assert.match(css, /\.profile-selector-empty\s*\{[^}]*flex-direction:\s*column;/);
+    assert.match(css, /\.landing-ws-tag\.is-icon-only\s*\{/);
     assert.match(css, /\.profile-tool-grid\s*\{[^}]*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
     assert.match(css, /\.prof-discard-btn\.is-slot-hidden\s*\{[^}]*width:\s*0;/);
     assert.match(css, /\.landing-ws-list\.fade-both\s*\{[^}]*mask-image:/);

@@ -155,7 +155,10 @@
             <div class="global-tunnels-stack">
               <!-- Cloudflare Row -->
               <div class="global-tunnel-row" id="globalCfRow">
-                <span class="global-tunnel-label">Cloudflare</span>
+                <span class="global-tunnel-label">
+                  <span class="tun-ico tun-ico-cf" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M16.5 18.2H6.4a3.9 3.9 0 0 1-.4-7.78A5.4 5.4 0 0 1 16.4 8.6a3.7 3.7 0 0 1 4.6 3.58c0 .18-.01.36-.04.53a2.9 2.9 0 0 1-.76 5.49H16.5Z"/></svg></span>
+                  <span>Cloudflare</span>
+                </span>
                 <div class="global-tunnel-controls">
                   <input type="text" class="input-text global-tunnel-input" id="globalCfUrl" readonly value="(starting Cloudflare tunnel...)" aria-label="Cloudflare Tunnel URL">
                   <button type="button" class="btn btn-icon global-tunnel-action" id="globalCfRetryBtn" aria-label="Refresh Cloudflare link" title="Refresh Cloudflare tunnel link" onclick="retryGlobalTunnel('cloudflare', this)">
@@ -192,7 +195,10 @@
 
               <!-- Tailscale Row -->
               <div class="global-tunnel-row" id="globalTsRow">
-                <span class="global-tunnel-label">Tailscale</span>
+                <span class="global-tunnel-label">
+                  <span class="tun-ico tun-ico-ts" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><circle cx="5" cy="5" r="2.1" opacity="0.35"/><circle cx="12" cy="5" r="2.1" opacity="0.35"/><circle cx="19" cy="5" r="2.1" opacity="0.35"/><circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/><circle cx="5" cy="19" r="2.1" opacity="0.35"/><circle cx="12" cy="19" r="2.1"/><circle cx="19" cy="19" r="2.1" opacity="0.35"/></svg></span>
+                  <span>Tailscale</span>
+                </span>
                 <div class="global-tunnel-controls">
                   <input type="text" class="input-text global-tunnel-input" id="globalTsUrl" readonly value="(disabled — enable in settings)" aria-label="Tailscale Funnel URL">
                   <button type="button" class="btn btn-icon global-tunnel-action" id="globalTsRetryBtn" aria-label="Refresh Tailscale link" title="Refresh Tailscale Funnel link" onclick="retryGlobalTunnel('funnel', this)">
@@ -216,6 +222,16 @@
                           <input type="checkbox" id="globalTsEnableTog" onchange="toggleGlobalTunnel('funnel', this.checked)">
                           <span class="slider"></span>
                         </label>
+                      </div>
+                      <div class="tunnel-dd-row tunnel-dd-col">
+                        <span class="tunnel-dd-label">Funnel Port</span>
+                        <div class="pill-option-group ts-port-group" id="tsFunnelPortGroup" role="group" aria-label="Tailscale Funnel HTTPS Port">
+                          <button type="button" id="tsPortAuto" class="pill-option" onclick="setTailscaleFunnelPortGlobal('auto')" title="Automatically pick the next free Funnel port (443, 8443, 10000)">Auto</button>
+                          <button type="button" id="tsPort443" class="pill-option" onclick="setTailscaleFunnelPortGlobal(443)" title="Use HTTPS port 443">443</button>
+                          <button type="button" id="tsPort8443" class="pill-option" onclick="setTailscaleFunnelPortGlobal(8443)" title="Use HTTPS port 8443">8443</button>
+                          <button type="button" id="tsPort10000" class="pill-option" onclick="setTailscaleFunnelPortGlobal(10000)" title="Use HTTPS port 10000">10000</button>
+                        </div>
+                        <div id="tsFunnelPortHint" class="tunnel-dd-hint muted"></div>
                       </div>
                       <div class="tunnel-dd-row">
                         <span class="tunnel-dd-label">CLI Status</span>
@@ -501,9 +517,9 @@
             <div class="sec-control-row">
               <span class="sec-control-label">Tunnel</span>
               <div class="pill-option-group" role="group" aria-label="Workspace Tunnel Exposure">
-                <button type="button" id="tunCloudflare" class="pill-option" onclick="setTunnel('cloudflare')">Cloudflare</button>
-                <button type="button" id="tunFunnel" class="pill-option" onclick="setTunnel('funnel')">Tailscale</button>
-                <button type="button" id="tunNone" class="pill-option" onclick="setTunnel('none')">Local Only</button>
+                <button type="button" id="tunCloudflare" class="pill-option" onclick="setTunnel('cloudflare')"><span class="tun-ico tun-ico-cf" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M16.5 18.2H6.4a3.9 3.9 0 0 1-.4-7.78A5.4 5.4 0 0 1 16.4 8.6a3.7 3.7 0 0 1 4.6 3.58c0 .18-.01.36-.04.53a2.9 2.9 0 0 1-.76 5.49H16.5Z"/></svg></span><span>Cloudflare</span></button>
+                <button type="button" id="tunFunnel" class="pill-option" onclick="setTunnel('funnel')"><span class="tun-ico tun-ico-ts" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><circle cx="5" cy="5" r="2.1" opacity="0.35"/><circle cx="12" cy="5" r="2.1" opacity="0.35"/><circle cx="19" cy="5" r="2.1" opacity="0.35"/><circle cx="5" cy="12" r="2.1"/><circle cx="12" cy="12" r="2.1"/><circle cx="19" cy="12" r="2.1"/><circle cx="5" cy="19" r="2.1" opacity="0.35"/><circle cx="12" cy="19" r="2.1"/><circle cx="19" cy="19" r="2.1" opacity="0.35"/></svg></span><span>Tailscale</span></button>
+                <button type="button" id="tunNone" class="pill-option" onclick="setTunnel('none')"><span class="tun-ico tun-ico-local" aria-hidden="true"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><line x1="2" y1="20" x2="22" y2="20"/></svg></span><span>Local Only</span></button>
               </div>
             </div>
             <div id="tunErrorRow" class="tun-error-row" style="display:none;">
@@ -514,7 +530,7 @@
         </div>
       </div>
 
-      <p class="disclaimer">Logos identify connection destinations only. Claude is a trademark of Anthropic PBC; ChatGPT / OpenAI marks are trademarks of OpenAI OpCo, LLC; Gemini is a trademark of Google LLC.<br>Ricogate MCP is not affiliated with, endorsed by, sponsored by, or approved by Anthropic, OpenAI or Google.<br>Copyright &copy; 2026 Shashank Agrahari (doc-shashank) · GNU AGPL-3.0 · Original upstream MIT portions &copy; 2026 Anh Phong (see LICENSE and NOTICE).</p>
+      <p class="disclaimer">Logos identify connection destinations and tunnel providers only. Claude is a trademark of Anthropic PBC; ChatGPT / OpenAI marks are trademarks of OpenAI OpCo, LLC; Gemini is a trademark of Google LLC; Cloudflare is a trademark of Cloudflare, Inc.; Tailscale is a trademark of Tailscale Inc.<br>Ricogate MCP is not affiliated with, endorsed by, sponsored by, or approved by Anthropic, OpenAI, Google, Cloudflare, or Tailscale.</p>
     </section>
 
     <!-- =================================================================== -->

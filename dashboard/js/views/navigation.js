@@ -516,12 +516,15 @@ function renderLandingWorkspaces(d){
         : (fCount === 1 ? '1 folder' : (fCount + ' folders'));
 
       const tunMode = ws.tunnelMode || 'none';
-      let tunTag = '<span class="landing-ws-tag">Local</span>';
-      if (tunMode === 'cloudflare' || tunMode === 'funnel') {
-        const lbl = tunMode === 'funnel' ? 'Tailscale' : 'Cloudflare';
-        const cls = ws.tunnelExposed ? 'landing-ws-tag is-exposed' : 'landing-ws-tag is-paused';
-        tunTag = '<span class="' + cls + '">' + lbl + '</span>';
-      }
+      const tunLabel = tunMode === 'funnel' ? 'Tailscale' : (tunMode === 'cloudflare' ? 'Cloudflare' : 'Local Only');
+      const tunStatus = (tunMode === 'cloudflare' || tunMode === 'funnel')
+        ? (ws.tunnelExposed ? 'Connected' : 'Paused')
+        : 'Local';
+      const tunCls = (tunMode === 'cloudflare' || tunMode === 'funnel')
+        ? (ws.tunnelExposed ? 'landing-ws-tag is-icon-only is-exposed' : 'landing-ws-tag is-icon-only is-paused')
+        : 'landing-ws-tag is-icon-only';
+      const tunIconHtml = typeof tunnelProviderIconSvg === 'function' ? tunnelProviderIconSvg(tunMode, 13) : esc(tunLabel);
+      const tunTag = '<span class="' + tunCls + '" title="' + esc(tunLabel + ' · ' + tunStatus) + '" aria-label="' + esc(tunLabel + ' (' + tunStatus + ')') + '">' + tunIconHtml + '</span>';
 
       const mainBtn = '<button type="button" class="landing-ws-btn" data-ws-id="' + esc(ws.id) + '" title="' + esc(displayName + ' · ' + subText) + '">' +
         '<div class="landing-ws-main">' +

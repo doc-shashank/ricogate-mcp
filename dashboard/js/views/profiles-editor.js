@@ -697,10 +697,13 @@ function renderProfilesDrawer(d, opts){
   const listEl = document.getElementById('profilesList');
   if (listEl) {
     if (!filteredList.length) {
+      const emptyIcon = '<svg class="profile-empty-ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5z"/><path d="M12 22V12"/><path d="M12 12 3 7"/><path d="M12 12l9-5"/></svg>';
       listEl.innerHTML = '<div class="profile-selector-empty">' +
         (isCustomTab
-          ? 'No custom profiles yet. Click <strong>+ New Profile</strong> below or <strong>Modify</strong> a built-in profile.'
-          : 'No built-in profiles found.') +
+          ? (emptyIcon +
+            '<div class="profile-empty-title">No custom profiles yet</div>' +
+            '<p class="profile-empty-desc">Click <strong>+ New Profile</strong> below, or <strong>Modify</strong> a built-in profile to create one.</p>')
+          : '<div class="profile-empty-title">No built-in profiles found</div>') +
         '</div>';
     } else {
       listEl.innerHTML = filteredList.map(p => {
