@@ -2049,8 +2049,36 @@
     padding: 16px 22px;
   }
 
-  /* Tool Calls Page — Hover-Expand Rail + Focused Content Stage & In-Stage Drill-Down */
+  /* Tool Calls Page — Viewport-Locked Hover-Expand Rail + Constant-Height Stage & In-Card Drill-Down */
+  body[data-view="workspace"].tab-tool-calls {
+    overflow: hidden;
+  }
+  body[data-view="workspace"].tab-tool-calls .workspace-view {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  body[data-view="workspace"].tab-tool-calls .ws-main {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 20px;
+    overflow: visible;
+  }
+  body[data-view="workspace"].tab-tool-calls #pageToolCalls.is-active {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   .tc-page-stack {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -2058,14 +2086,16 @@
   .tc-stage-area {
     position: relative;
     width: 100%;
+    flex: 1;
+    min-height: 0;
     display: grid;
     grid-template-columns: 36px minmax(0, 1fr);
     gap: 14px;
-    align-items: start;
+    align-items: stretch;
   }
   .tc-rail {
-    position: sticky;
-    top: 76px;
+    position: static;
+    align-self: start;
     z-index: 30;
   }
   .tc-rail .landing-rail-btn.is-quiet:not(.is-active):not(:hover):not(:focus-visible) {
@@ -2095,32 +2125,81 @@
   }
   .tc-stage-content {
     min-width: 0;
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
   }
   .tc-panel {
     display: none;
   }
   .tc-panel.is-active {
-    display: block;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
     animation: pageFadeIn 0.16s ease;
   }
   .tc-panel-stack {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 16px;
+    overflow: auto;
   }
   .tc-empty-card {
     padding: 28px 22px;
     text-align: center;
     font-size: 13px;
   }
+  #callsCard,
+  #transportCard {
+    flex: 1;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #callsCard .card-header,
+  #transportCard .card-header {
+    flex-shrink: 0;
+  }
   #callsCard .scroll-box,
   #transportCard .scroll-box {
-    max-height: clamp(360px, calc(100vh - 200px), 820px);
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
+  #sessionsCard,
+  #sessionEventsCard {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #sessionsCard .card-header,
+  #sessionEventsCard .card-header {
+    flex-shrink: 0;
   }
   #sessionsCard .scroll-box,
+  #sessionEventsCard .session-events-box {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+    overflow: auto;
+  }
   #jobsCard .scroll-box,
   #replCard .scroll-box {
-    max-height: clamp(220px, calc(48vh - 110px), 460px);
+    max-height: clamp(180px, calc(42vh - 96px), 420px);
+  }
+  .tc-calls-feed-view {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   .tc-calls-feed-view[hidden] {
     display: none;
@@ -2128,20 +2207,23 @@
   .tc-detail-view {
     display: none;
     padding: 0;
-    overflow: visible;
+    overflow: hidden;
   }
   .tc-detail-view.is-active {
-    display: block;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
     animation: pageFadeIn 0.16s ease;
   }
   .tc-detail-head {
-    position: sticky;
-    top: 58px;
+    position: static;
+    flex-shrink: 0;
     z-index: 8;
     background: var(--card);
     border-top-left-radius: var(--radius);
     border-top-right-radius: var(--radius);
-    margin: -22px -22px 10px;
+    margin: -22px -22px 0;
     padding: 14px 22px 12px;
     display: flex;
     flex-direction: column;
@@ -2187,14 +2269,29 @@
     white-space: nowrap;
   }
   .tc-detail-body {
-    padding: 0;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    margin-right: -14px;
+    padding: 10px 14px 4px 0;
     min-width: 0;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
+  }
+  .tc-detail-body::-webkit-scrollbar { width: 6px; height: 6px; }
+  .tc-detail-body::-webkit-scrollbar-track { background: transparent; }
+  .tc-detail-body::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--muted) 38%, transparent);
+    border-radius: 999px;
+  }
+  .tc-detail-body::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--muted) 65%, transparent);
   }
   .tc-detail-body .detail-textarea {
-    max-height: 62vh;
+    max-height: 55vh;
   }
   .tc-detail-body .detail-pre {
-    max-height: 62vh;
+    max-height: 55vh;
   }
   .new-ws-draft-banner {
     display: flex;
@@ -2677,6 +2774,9 @@
       grid-template-columns: 1fr;
       gap: 10px;
     }
+    .tc-stage-area {
+      grid-template-rows: auto minmax(0, 1fr);
+    }
     .landing-global-rail,
     .tc-rail {
       position: static;
@@ -2697,12 +2797,15 @@
       margin-right: 0;
     }
     .tc-detail-head {
-      top: 52px;
-      margin: -22px -22px 8px;
+      margin: -22px -22px 0;
       padding: 12px 16px 10px;
     }
     .tc-detail-body {
-      padding: 0;
+      margin-right: -14px;
+      padding: 8px 14px 4px 0;
+    }
+    body[data-view="workspace"].tab-tool-calls .ws-main {
+      padding: 14px 14px 16px;
     }
     .global-server-opt {
       flex-direction: column;
