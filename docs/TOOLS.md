@@ -18,7 +18,7 @@
 | **CLI (2)** | `available_paths`, `execute` *(active in `CLI Sandbox` profile)* |
 | **Workflow (3)** | `batch_read` *(1–15 parallel read-only calls, including `search_files`/`find_files`)*, `batch` *(1–15 mixed/mutating calls with parallel read waves and unified Undo)*, `set_project` *(switch active project folder; only when jail is off)* |
 
-## MCP Annotations (`v2.7.0`)
+## MCP Annotations
 
 - **Read-only tools** (including `batch_read`): `{ readOnlyHint: true, destructiveHint: false, idempotentHint: true }`
 - **Reversible writes & structured check/test/lint tools** (`edit_files`, `write_files`, `background_job`, `dotnet_*`, `cargo_*`, `node_*`, `python_*`): `destructiveHint: false`

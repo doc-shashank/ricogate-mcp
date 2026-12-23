@@ -297,9 +297,10 @@ describe('dashboard pure UI helper functions', () => {
 
     // Required top-level views, Landing global control plane, nav tabs, and drawers/modals
     const requiredIds = [
-      'landingView', 'landingWorkspaceList', 'landingNewWsBtn', 'landingVersionText', 'landingWhatsNewBtn',
+      'landingView', 'landingLogo', 'landingWorkspaceList', 'landingNewWsBtn', 'landingVersionText', 'landingWhatsNewBtn',
       'landingWorkspacesPanel', 'landingStandbyPanel', 'standbyStartServerBtn', 'standbyStatusMsg',
       'landingGlobalArea', 'landingRailLinks', 'landingRailSecurity', 'landingRailServer', 'landingRailConsole', 'consoleErrDot',
+      'landingRailTheme', 'landingThemeSwatch', 'landingThemeLabel',
       'landingPanelLinks', 'landingPanelSecurity', 'landingPanelServer',
       'globalCfUrl', 'globalCfRetryBtn', 'globalCfCopyBtn', 'globalCfSettingsBtn', 'globalCfSettingsMenu', 'globalCfEnableTog', 'cfProtoAuto', 'cfProtoHttp2',
       'globalTsUrl', 'globalTsRetryBtn', 'globalTsCopyBtn', 'globalTsDownloadBtn', 'globalTsSettingsBtn', 'globalTsSettingsMenu', 'globalTsEnableTog', 'globalTsSettingsStatus',
@@ -804,5 +805,38 @@ describe('dashboard pure UI helper functions', () => {
     assert.doesNotMatch(richBatchHtml, /data-step-index="3"[^>]*\bopen>/);
     assert.doesNotMatch(richBatchHtml, /data-step-index="4"[^>]*\bopen>/);
     assert.match(richBatchHtml, /data-step-index="5"[^>]*\bopen>/);
+  });
+
+  it('supports RICOGATE hero logo without stylized MCP badge and 5-theme rotation (original + olive, purple, blue, yellow dark themes)', () => {
+    const dom = parseDashboardHtml();
+    const logo = dom.getElementById('landingLogo');
+    assert.ok(logo, 'Missing #landingLogo');
+    assert.equal(logo.querySelector('.logo-word')?.textContent.trim(), 'RICOGATE');
+    assert.equal(logo.querySelector('.logo-mcp'), null, 'Stylized MCP badge should not be rendered inside #landingLogo');
+    assert.equal(dom.querySelector('.logo-mcp-sm'), null, 'Stylized MCP badge should not be rendered inside topbar logo');
+
+    const html = fs.readFileSync(path.join(__dirname, '..', '..', 'dashboard', 'index.html'), 'utf8');
+    assert.ok(
+      html.indexOf('id="landingRailConsole"') < html.indexOf('id="landingRailTheme"'),
+      'Theme rail button must appear directly below Console button'
+    );
+
+    assert.deepEqual(ui.DASHBOARD_THEMES.map(t => t.id), ['original', 'olive', 'purple', 'blue', 'yellow']);
+    assert.equal(ui.normalizeThemeId('PURPLE'), 'purple');
+    assert.equal(ui.normalizeThemeId('unknown'), 'original');
+    assert.equal(ui.getNextThemeId('original'), 'olive');
+    assert.equal(ui.getNextThemeId('olive'), 'purple');
+    assert.equal(ui.getNextThemeId('purple'), 'blue');
+    assert.equal(ui.getNextThemeId('blue'), 'yellow');
+    assert.equal(ui.getNextThemeId('yellow'), 'original');
+
+    const css = fs.readFileSync(path.join(__dirname, '..', '..', 'dashboard', 'style.css'), 'utf8');
+    for (const id of ['olive', 'purple', 'blue', 'yellow']) {
+      assert.match(css, new RegExp(`:root\\[data-theme="${id}"\\][\\s\\S]*?color-scheme:\\s*dark;`));
+      assert.match(css, new RegExp(`:root\\[data-theme="${id}"\\] \\.logo-mk \\.logo-word`));
+    }
+    assert.doesNotMatch(css, /rgba\(\s*150\s*,\s*137\s*,\s*123/, 'Scrollbars should be theme-aware instead of hardcoded warm brown');
+    assert.ok(dom.getElementById('appFavicon'), 'Missing inline SVG favicon #appFavicon');
+    assert.match(ui.buildFaviconDataUrl('#4da6ff'), /^data:image\/svg\+xml,.*%234da6ff/i);
   });
 });

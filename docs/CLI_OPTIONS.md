@@ -7,14 +7,17 @@ node ricogate-mcp.js [folder] [--port 2107] [--funnel] [--cloudflare] [--no-tunn
                           [--dangerously-skip-jail]
 node ricogate-mcp.js status
 node ricogate-mcp.js stop
+node ricogate-mcp.js --help
+node ricogate-mcp.js --version
 ```
 
 ## Subcommands
 
 | Subcommand | Effect |
 |---|---|
-| `status` | Check whether an Ricogate MCP server (or standby listener) is running, printing its dashboard URL, PID, and log path. Exits `0` if running, `1` otherwise. |
+| `status` | Check whether a Ricogate MCP server (or standby listener) is running, printing its dashboard URL, PID, and log path. Exits `0` if running, `1` otherwise. |
 | `stop` | Stop any running Ricogate MCP server, supervisor, standby listener, and tunnel processes tracked in `~/.ricogate-mcp/server.pid`. |
+| `help` | Print CLI usage, subcommands, and flags and exit `0`. |
 
 ## Flags
 
@@ -29,6 +32,8 @@ node ricogate-mcp.js stop
 | `--token <token>` / `--rotate-token` | Supply an explicit master token or mint a new one (revoking existing OAuth sessions). |
 | `--dangerously-skip-jail` | Disable folder jail (allows machine-wide access and enables `set_project`). |
 | `--no-open` | Skip auto-opening the dashboard in the browser. |
+| `-v`, `--version` | Print the Ricogate MCP version and exit `0`. |
+| `-h`, `--help` | Print CLI usage and flags and exit `0`. |
 
 ## Local Configuration Files
 

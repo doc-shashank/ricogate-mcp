@@ -79,7 +79,7 @@ function makeOAuthHarness(t, opts = {}) {
   const stateChanges = [];
   const mgr = createOAuthManager({
     ricogateMcpHome: homeDir,
-    version: '3.0.0-alpha.3',
+    version: '1.0.0',
     port: 2107,
     getPort: () => 2107,
     getPublicUrl: () => '',

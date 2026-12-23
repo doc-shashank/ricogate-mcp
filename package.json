@@ -2,6 +2,16 @@
   "name": "@doc-shashank/ricogate-mcp",
   "version": "1.0.0",
   "description": "Connect a local project folder to web AI clients over MCP, with a plain web dashboard. Zero dependencies.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ricogate",
+    "claude",
+    "chatgpt",
+    "gemini",
+    "local-files",
+    "developer-tools"
+  ],
   "author": "Shashank Agrahari (doc-shashank)",
   "license": "AGPL-3.0-only",
   "main": "ricogate-mcp.js",

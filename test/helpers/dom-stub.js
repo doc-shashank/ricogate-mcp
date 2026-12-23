@@ -424,7 +424,7 @@ function loadDashboardApp({
 } = {}) {
   const rawHtml = fs.readFileSync(path.join(DASHBOARD_DIR, 'index.html'), 'utf8')
     .replace(/__RICOGATE_MCP_ADMIN__/g, adminSecret)
-    .replace(/__RICOGATE_MCP_VERSION__/g, '3.0.0-alpha.4');
+    .replace(/__RICOGATE_MCP_VERSION__/g, '1.0.0');
   const scriptEntries = resolveDashboardScriptEntries().map(entry => ({
     filename: entry.filePath,
     source: fs.readFileSync(entry.filePath, 'utf8')

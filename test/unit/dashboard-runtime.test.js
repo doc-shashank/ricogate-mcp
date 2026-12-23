@@ -7,7 +7,7 @@ const { loadDashboardApp } = require('../helpers/dom-stub');
 
 function sampleDashboardPayload(overrides = {}) {
   return {
-    version: '3.0.0-alpha.4',
+    version: '1.0.0',
     workspaceId: 'default',
     workspaceName: 'Default',
     isDefaultWorkspace: true,
@@ -199,7 +199,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
       fetchHandler: (url) => {
         if (url.startsWith('/api/dashboard')) return { status: 200, json: sampleDashboardPayload() };
         if (url === '/api/release-notes') {
-          return { status: 200, json: { version: '3.0.0-alpha.4', githubUrl: 'https://github.com/doc-shashank/ricogate-mcp', markdown: '# Notes\n- **Fast** <script>evil()</script>' } };
+          return { status: 200, json: { version: '1.0.0', githubUrl: 'https://github.com/doc-shashank/ricogate-mcp', markdown: '# Notes\n- **Fast** <script>evil()</script>' } };
         }
         return { status: 200, json: {} };
       }
@@ -1509,5 +1509,40 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.match(body.innerHTML, /1\|one/);
     assert.match(body.innerHTML, /1\|two/);
     app.eval('closeCallDetail()');
+  });
+
+  it('rotates landing page themes across original, olive, purple, blue, yellow and persists selection in localStorage', async () => {
+    const app = loadDashboardApp({
+      storage: { 'rgmcp-theme': 'purple' },
+      fetchHandler: async () => ({ status: 200, json: baseDashboardPayload() })
+    });
+    await app.flush();
+
+    // Restores persisted theme on boot & syncs adaptive SVG favicon
+    assert.equal(app.document.documentElement.getAttribute('data-theme'), 'purple');
+    assert.equal(app.document.getElementById('landingThemeLabel').textContent, 'Theme · Purple');
+    assert.match(app.document.getElementById('appFavicon').getAttribute('href') || '', /%23b682ff/i);
+
+    // Rotates purple -> blue -> yellow -> original -> olive
+    app.eval('rotateTheme()');
+    assert.equal(app.document.documentElement.getAttribute('data-theme'), 'blue');
+    assert.equal(app.document.getElementById('landingThemeLabel').textContent, 'Theme · Blue');
+    assert.equal(app.localStorage.getItem('rgmcp-theme'), 'blue');
+    assert.match(app.document.getElementById('appFavicon').getAttribute('href') || '', /%234da6ff/i);
+
+    app.eval('rotateTheme()');
+    assert.equal(app.document.documentElement.getAttribute('data-theme'), 'yellow');
+    assert.equal(app.document.getElementById('landingThemeLabel').textContent, 'Theme · Yellow');
+    assert.equal(app.localStorage.getItem('rgmcp-theme'), 'yellow');
+
+    app.eval('rotateTheme()');
+    assert.equal(app.document.documentElement.getAttribute('data-theme'), 'original');
+    assert.equal(app.document.getElementById('landingThemeLabel').textContent, 'Theme · Original');
+    assert.equal(app.localStorage.getItem('rgmcp-theme'), 'original');
+
+    app.eval('rotateTheme()');
+    assert.equal(app.document.documentElement.getAttribute('data-theme'), 'olive');
+    assert.equal(app.document.getElementById('landingThemeLabel').textContent, 'Theme · Olive Green');
+    assert.equal(app.localStorage.getItem('rgmcp-theme'), 'olive');
   });
 });

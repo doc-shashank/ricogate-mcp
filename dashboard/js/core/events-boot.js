@@ -1212,6 +1212,7 @@ if (typeof document !== 'undefined') {
     }, true);
   }
   if (typeof syncCallDrawerWidth === 'function') syncCallDrawerWidth();
+  if (typeof initTheme === 'function') initTheme();
 
   applyViewStateToDom();
   try {

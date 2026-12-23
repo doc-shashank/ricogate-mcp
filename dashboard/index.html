@@ -4,10 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ricogate MCP</title>
+<link id="appFavicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='%23f59e0b' stroke-opacity='0.7' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='%23f59e0b'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@600;700;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Black+Ops+One&family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@600;700;900&family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Quantico:wght@700&family=Righteous&display=swap" rel="stylesheet">
 <meta name="ricogate-mcp-admin" content="__RICOGATE_MCP_ADMIN__">
+<script>(function(){try{var c={original:'#f59e0b',olive:'#a3b856',purple:'#b682ff',blue:'#4da6ff',yellow:'#f7cf1d'};var t=localStorage.getItem('rgmcp-theme');if(t&&c[t]){document.documentElement.setAttribute('data-theme',t);var f=document.getElementById('appFavicon');if(f){var enc=encodeURIComponent(c[t]);f.setAttribute('href',"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='"+enc+"' stroke-opacity='0.7' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='"+enc+"'/%3E%3C/svg%3E");}}}catch(e){}})();</script>
 <link rel="stylesheet" href="/dashboard/style.css">
 </head>
 <body data-view="landing">
@@ -25,7 +27,9 @@
     <div class="landing-stack">
       <div class="landing-shell">
         <div class="landing-brand">
-          <div class="logo-mk">RICOGATE MCP</div>
+          <div class="logo-mk logo-hero" id="landingLogo" aria-label="Ricogate MCP">
+            <span class="logo-word" data-text="RICOGATE">RICOGATE</span>
+          </div>
           <p class="hero-subtitle">
             One <span class="glow-text">MCP</span> endpoint for every web AI client.
           </p>
@@ -121,6 +125,18 @@
             <span class="landing-rail-expand">
               <span class="landing-rail-expand-inner">
                 <span class="landing-rail-label">Console</span>
+              </span>
+            </span>
+          </button>
+
+          <button type="button" class="landing-rail-btn landing-rail-theme" id="landingRailTheme" aria-label="Theme: Original — click to switch" title="Theme: Original — click to switch" onclick="rotateTheme()">
+            <span class="landing-rail-icon-wrap" aria-hidden="true">
+              <svg class="theme-rail-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="17.5" cy="10.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="8.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="6.5" cy="12.5" r="1.2" fill="currentColor" stroke="none"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.72 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/></svg>
+              <span class="theme-swatch-dot" id="landingThemeSwatch"></span>
+            </span>
+            <span class="landing-rail-expand">
+              <span class="landing-rail-expand-inner">
+                <span class="landing-rail-label" id="landingThemeLabel">Theme · Original</span>
               </span>
             </span>
           </button>
@@ -305,7 +321,9 @@
       <div class="ws-topbar-left">
         <button type="button" id="topbarLogoBtn" class="topbar-logo-btn" onclick="showLandingView({ from: 'workspace' })" title="Return to Workspaces">
           <svg class="topbar-back-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-          <span class="logo-mk logo-mk-sm">RICOGATE MCP</span>
+          <span class="logo-mk logo-mk-sm" aria-label="Ricogate MCP">
+            <span class="logo-word" data-text="RICOGATE">RICOGATE</span>
+          </span>
         </button>
 
         <nav class="ws-nav" role="tablist" aria-label="Workspace Sections">

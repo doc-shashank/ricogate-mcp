@@ -279,23 +279,30 @@ function createOAuthManager({
       : 'Paste your Ricogate MCP master token (from the Security sidepanel or <code>~/.ricogate-mcp/token</code>):';
     const tokenPlaceholder = isWorkspaceScoped ? 'Paste workspace token' : 'Paste Ricogate MCP master token';
     const nonce = crypto.randomBytes(16).toString('base64');
-    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize Ricogate MCP</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif;background:#0d0c0a;color:#f5f0eb;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px}
-.box{max-width:480px;width:100%;background:#151311;border:1px solid #29241f;border-radius:14px;padding:24px;box-sizing:border-box}
-h1{font-size:18px;margin:0 0 12px}p{font-size:13px;color:#96897b;line-height:1.5;margin:0 0 12px}code{color:#f59e0b;word-break:break-all;font-family:monospace}
-.ws-badge{display:inline-block;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.4);color:#fcd34d;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:600;margin:0 0 12px}
-.meta{background:#100f0d;border:1px solid #29241f;border-radius:8px;padding:10px 12px;margin:0 0 14px;font-size:12px;color:#d6cdc2;word-break:break-all}
+    const faviconUri = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='%23f59e0b' stroke-opacity='0.65' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='%23f59e0b'/%3E%3C/svg%3E";
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize Ricogate MCP</title><link rel="icon" type="image/svg+xml" href="${faviconUri}">
+<style>:root{--bg:#09090b;--card:#121215;--inner:#0c0c0f;--border:#26262d;--text:#f5f4f0;--muted:#90909c;--meta:#d6d5d0;--accent:#f59e0b;--accent-rgb:245,158,11;--accent-soft:#fcd34d;--btn-bg:linear-gradient(135deg,#f59e0b,#d9480f);--btn-border:#d9480f;--btn-text:#fff;--no-bg:#1a1a1f}
+:root[data-theme="original"]{--bg:#0d0c0a;--card:#151311;--inner:#100f0d;--border:#29241f;--text:#f5f0eb;--muted:#96897b;--meta:#d6cdc2;--no-bg:#1a1715}
+:root[data-theme="olive"]{--bg:#090a09;--card:#111311;--inner:#0c0e0c;--border:#242922;--text:#f1f3ee;--muted:#8b9386;--meta:#d2d8cc;--accent:#a3b856;--accent-rgb:163,184,86;--accent-soft:#d7e69b;--btn-bg:linear-gradient(135deg,#a6bc56,#7a8f31);--btn-border:#7a8f31;--btn-text:#0a0c08;--no-bg:#181b17}
+:root[data-theme="purple"]{--bg:#09080c;--card:#111016;--inner:#0c0b10;--border:#252230;--text:#f5f3fa;--muted:#8f8aa0;--meta:#d6d2e2;--accent:#b682ff;--accent-rgb:182,130,255;--accent-soft:#dfc7ff;--btn-bg:linear-gradient(135deg,#9b5cff,#6d28d9);--btn-border:#7c3aed;--btn-text:#fff;--no-bg:#181620}
+:root[data-theme="blue"]{--bg:#080a0e;--card:#101319;--inner:#0b0e14;--border:#212835;--text:#f0f4f8;--muted:#8492a6;--meta:#cdd6e2;--accent:#4da6ff;--accent-rgb:77,166,255;--accent-soft:#bfdeff;--btn-bg:linear-gradient(135deg,#3b82f6,#1d4ed8);--btn-border:#2563eb;--btn-text:#fff;--no-bg:#161b24}
+:root[data-theme="yellow"]{--bg:#09090b;--card:#121215;--inner:#0c0c0f;--border:#26262d;--text:#f6f6f3;--muted:#90909c;--meta:#dadad4;--accent:#f7cf1d;--accent-rgb:247,207,29;--accent-soft:#fef08a;--btn-bg:linear-gradient(135deg,#f7cf1d,#e0ac06);--btn-border:#d4a106;--btn-text:#09090b;--no-bg:#1a1a1f}
+body{font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;background-image:radial-gradient(ellipse 60% 40% at 50% -10%,rgba(var(--accent-rgb),.15),transparent 70%)}
+.box{max-width:480px;width:100%;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:24px;box-sizing:border-box;box-shadow:0 12px 36px rgba(0,0,0,.45)}
+h1{font-size:18px;margin:0 0 12px}p{font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 12px}code{color:var(--accent);word-break:break-all;font-family:monospace}
+.ws-badge{display:inline-block;background:rgba(var(--accent-rgb),.14);border:1px solid rgba(var(--accent-rgb),.4);color:var(--accent-soft);border-radius:6px;padding:3px 9px;font-size:11px;font-weight:600;margin:0 0 12px}
+.meta{background:var(--inner);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:0 0 14px;font-size:12px;color:var(--meta);word-break:break-all}
 .meta div+div{margin-top:6px}.warn{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);color:#fcd34d;border-radius:8px;padding:9px 11px;font-size:12px;margin:0 0 14px;line-height:1.45}
 .err{background:rgba(239,68,68,.12);border:1px solid #ef4444;color:#fca5a5;border-radius:8px;padding:9px 11px;font-size:12px;margin:0 0 14px;line-height:1.45}
-.dash-wait{background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.35);border-radius:10px;padding:14px;margin:0 0 14px;text-align:center}
-.dash-wait-title{font-size:13px;font-weight:700;color:#f5f0eb;margin-bottom:6px}
-.verify-code{display:inline-block;font-family:monospace;font-size:24px;font-weight:800;letter-spacing:.18em;color:#f59e0b;background:#0d0c0a;border:1px solid rgba(245,158,11,.45);border-radius:8px;padding:8px 16px;margin:8px 0}
-.dash-status{font-size:12px;color:#d6cdc2;margin-top:6px}
-details{margin-top:12px;border-top:1px solid #29241f;padding-top:12px}
-summary{cursor:pointer;font-size:12px;color:#96897b;user-select:none}summary:hover{color:#f59e0b}
-input[type=password]{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid #29241f;background:#100f0d;color:#f5f0eb;font-family:monospace;font-size:13px;margin:8px 0 12px}
-.row{display:flex;gap:10px}button{flex:1;padding:10px;border-radius:8px;border:1px solid #29241f;cursor:pointer;font-weight:600;font-size:13px}
-.ok{background:#d9480f;border-color:#d9480f;color:#fff}.no{background:#1a1715;color:#f5f0eb}</style></head>
+.dash-wait{background:rgba(var(--accent-rgb),.08);border:1px solid rgba(var(--accent-rgb),.35);border-radius:10px;padding:14px;margin:0 0 14px;text-align:center}
+.dash-wait-title{font-size:13px;font-weight:700;color:var(--text);margin-bottom:6px}
+.verify-code{display:inline-block;font-family:monospace;font-size:24px;font-weight:800;letter-spacing:.18em;color:var(--accent);background:var(--inner);border:1px solid rgba(var(--accent-rgb),.45);border-radius:8px;padding:8px 16px;margin:8px 0}
+.dash-status{font-size:12px;color:var(--meta);margin-top:6px}
+details{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}
+summary{cursor:pointer;font-size:12px;color:var(--muted);user-select:none}summary:hover{color:var(--accent)}
+input[type=password]{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--inner);color:var(--text);font-family:monospace;font-size:13px;margin:8px 0 12px}
+.row{display:flex;gap:10px}button{flex:1;padding:10px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-weight:600;font-size:13px}
+.ok{background:var(--btn-bg);border-color:var(--btn-border);color:var(--btn-text)}.no{background:var(--no-bg);color:var(--text)}</style></head>
 <body><div class="box">
 <h1>Authorize MCP Client</h1>
 ${workspaceName ? `<div class="ws-badge">Workspace: ${escapeHtml(workspaceName)}</div>` : ''}
@@ -329,6 +336,12 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
 </div></form></details>
 <script nonce="${nonce}">
 (function(){
+  try {
+    var t = localStorage.getItem('rgmcp-theme');
+    if (t === 'olive' || t === 'purple' || t === 'blue' || t === 'yellow' || t === 'original') {
+      document.documentElement.setAttribute('data-theme', t);
+    }
+  } catch (e) {}
   var reqId = ${JSON.stringify(reqId)};
   var oauthPrefix = ${JSON.stringify(oauthPrefix)};
   var statusEl = document.getElementById('authStatus');
@@ -355,7 +368,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
       'Cache-Control': 'no-store',
       'Pragma': 'no-cache',
       'X-Frame-Options': 'DENY',
-      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'`
+      'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'nonce-${nonce}'; connect-src 'self'; frame-ancestors 'none'`
     });
     return res.end(html);
   }

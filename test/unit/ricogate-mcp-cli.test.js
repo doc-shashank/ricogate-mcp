@@ -7,6 +7,7 @@ const path = require('node:path');
 
 const {
   isNewerSemver,
+  formatHelpText,
   parseCliArgs,
   buildRestartArgs,
   loadToken
@@ -77,6 +78,15 @@ describe('ricogate-mcp launcher CLI parsing and helpers', () => {
     const bg = parseCliArgs(['--background', '--headless-child'], process.cwd());
     assert.equal(bg.headless, true);
     assert.equal(bg.headlessChild, true);
+
+    assert.equal(parseCliArgs(['--help']).command, 'help');
+    assert.equal(parseCliArgs(['-h']).command, 'help');
+    assert.equal(parseCliArgs(['help']).command, 'help');
+    assert.equal(parseCliArgs(['-h']).projectArg, '');
+    assert.equal(parseCliArgs(['--version']).command, 'version');
+    assert.equal(parseCliArgs(['-v']).command, 'version');
+    assert.equal(parseCliArgs(['-v']).projectArg, '');
+    assert.match(formatHelpText('1.0.0'), /Ricogate MCP v1\.0\.0[\s\S]*--port[\s\S]*--version/);
   });
 
   it('buildRestartArgs strips --rotate-token and replaces --port with the resolved port', () => {
