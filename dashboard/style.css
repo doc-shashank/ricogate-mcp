@@ -2048,6 +2048,171 @@
   .telemetry-card {
     padding: 16px 22px;
   }
+
+  /* Tool Calls Page — Hover-Expand Rail + Focused Content Stage & In-Stage Drill-Down */
+  body[data-view="workspace"].tab-tool-calls .container.ws-main {
+    max-width: 1280px;
+  }
+  .tc-page-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .tc-stage-area {
+    position: relative;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .tc-rail {
+    position: sticky;
+    top: 76px;
+    z-index: 30;
+    align-items: flex-start;
+  }
+  .tc-rail .landing-rail-btn {
+    flex-direction: row;
+  }
+  .tc-rail .landing-rail-btn:hover,
+  .tc-rail .landing-rail-btn:focus-visible {
+    padding: 0 13px 0 10px;
+  }
+  .tc-rail .landing-rail-expand {
+    margin-left: 0;
+    margin-right: 0;
+    transition: grid-template-columns 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, margin-left 0.22s ease;
+  }
+  .tc-rail .landing-rail-btn:hover .landing-rail-expand,
+  .tc-rail .landing-rail-btn:focus-visible .landing-rail-expand {
+    margin-left: 8px;
+    margin-right: 0;
+  }
+  .tc-rail .landing-rail-btn.is-quiet:not(.is-active):not(:hover):not(:focus-visible) {
+    opacity: 0.56;
+  }
+  .tc-rail-dot {
+    display: none;
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    border: 1.5px solid var(--card);
+  }
+  .tc-rail-dot.is-visible {
+    display: block;
+  }
+  .tc-rail-dot-live {
+    background: var(--gold);
+    box-shadow: 0 0 6px rgba(var(--gold-rgb), 0.8);
+    animation: wsPulseAmber 1.4s ease-in-out infinite;
+  }
+  .tc-rail-dot-err {
+    background: var(--err);
+    box-shadow: 0 0 6px rgba(239, 68, 68, 0.85);
+  }
+  .tc-stage-content {
+    min-width: 0;
+  }
+  .tc-panel {
+    display: none;
+  }
+  .tc-panel.is-active {
+    display: block;
+    animation: pageFadeIn 0.16s ease;
+  }
+  .tc-panel-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .tc-empty-card {
+    padding: 28px 22px;
+    text-align: center;
+    font-size: 13px;
+  }
+  #callsCard .scroll-box,
+  #transportCard .scroll-box {
+    max-height: clamp(320px, calc(100vh - 290px), 760px);
+  }
+  #sessionsCard .scroll-box,
+  #jobsCard .scroll-box,
+  #replCard .scroll-box {
+    max-height: clamp(220px, calc(48vh - 110px), 460px);
+  }
+  .tc-detail-view {
+    display: none;
+    padding: 0;
+    overflow: visible;
+  }
+  .tc-detail-view.is-active {
+    display: block;
+    animation: pageFadeIn 0.16s ease;
+  }
+  .tc-detail-head {
+    position: sticky;
+    top: 58px;
+    z-index: 8;
+    background: var(--card);
+    border-top-left-radius: var(--radius);
+    border-top-right-radius: var(--radius);
+    padding: 14px 20px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tc-detail-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+  .tc-detail-back-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 10px 5px 7px;
+    font-size: 11.5px;
+    flex-shrink: 0;
+  }
+  .tc-detail-nav {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding-left: 6px;
+    border-left: 1px solid var(--border);
+  }
+  .tc-detail-nav-btn {
+    padding: 4px 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .tc-detail-nav-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+  .tc-detail-nav-pos {
+    font-size: 11px;
+    color: var(--muted);
+    padding: 0 4px;
+    white-space: nowrap;
+  }
+  .tc-detail-body {
+    padding: 8px 20px 20px;
+    min-width: 0;
+  }
+  .tc-detail-body .detail-textarea {
+    max-height: 62vh;
+  }
+  .tc-detail-body .detail-pre {
+    max-height: 62vh;
+  }
   .new-ws-draft-banner {
     display: flex;
     flex-direction: column;
@@ -2524,11 +2689,14 @@
       gap: 24px;
       max-width: 480px;
     }
-    .landing-global-area {
+    .landing-global-area,
+    .tc-stage-area {
       grid-template-columns: 1fr;
       gap: 10px;
     }
-    .landing-global-rail {
+    .landing-global-rail,
+    .tc-rail {
+      position: static;
       flex-direction: row;
       align-items: center;
       flex-wrap: wrap;
@@ -2544,6 +2712,13 @@
       opacity: 1;
       margin-left: 7px;
       margin-right: 0;
+    }
+    .tc-detail-head {
+      top: 52px;
+      padding: 12px 14px 10px;
+    }
+    .tc-detail-body {
+      padding: 8px 14px 16px;
     }
     .global-server-opt {
       flex-direction: column;
@@ -3853,15 +4028,14 @@
   }
   .tool-link:hover { color: var(--flame); }
   body.scroll-locked { overflow: hidden; }
-  #callDrawerOverlay, #toolDrawerOverlay, #consoleDrawerOverlay, #oauthDrawerOverlay, #presetsDrawerOverlay, #cliToolDrawerOverlay { display: none; position: fixed; inset: 0; z-index: 1999; background: rgba(0,0,0,.5); }
-  #callDrawer, #toolDrawer, #consoleDrawer, #oauthDrawer, #presetsDrawer, #cliToolDrawer {
+  #toolDrawerOverlay, #consoleDrawerOverlay, #oauthDrawerOverlay, #presetsDrawerOverlay, #cliToolDrawerOverlay { display: none; position: fixed; inset: 0; z-index: 1999; background: rgba(0,0,0,.5); }
+  #toolDrawer, #consoleDrawer, #oauthDrawer, #presetsDrawer, #cliToolDrawer {
     position: fixed; top: 0; left: 0; bottom: 0; z-index: 2000;
     width: min(540px, 94vw); background: var(--card); border-right: 1px solid var(--border);
     box-shadow: 8px 0 32px rgba(0,0,0,.45); padding: 24px;
     transform: translateX(-105%); transition: transform .22s ease, width .22s ease; overflow: auto;
     overscroll-behavior: contain;
   }
-  #callDrawer.is-wide { width: min(960px, 94vw); }
   #toolDrawer, #oauthDrawer, #presetsDrawer, #cliToolDrawer {
     left: auto; right: 0; border-right: none; border-left: 1px solid var(--border);
     box-shadow: -8px 0 32px rgba(0,0,0,.45); transform: translateX(105%);
@@ -4053,7 +4227,7 @@
     background: rgba(239, 68, 68, 0.22);
     border-color: rgba(239, 68, 68, 0.7);
   }
-  #callDrawer.open, #toolDrawer.open, #consoleDrawer.open, #oauthDrawer.open, #presetsDrawer.open, #cliToolDrawer.open { transform: translateX(0); }
+  #toolDrawer.open, #consoleDrawer.open, #oauthDrawer.open, #presetsDrawer.open, #cliToolDrawer.open { transform: translateX(0); }
 
   /* Topbar Console Pill Button */
   .shell-fab {
@@ -4371,11 +4545,6 @@
   .call-drawer-head-actions:empty { display: none; }
   .call-head-revert-btn { padding: 5px 10px; font-size: 11px; }
   .call-head-rev-badge { font-size: 10px; }
-  .call-drawer-wide-btn.is-active {
-    border-color: rgba(var(--gold-rgb), 0.55);
-    color: var(--gold);
-    background: rgba(var(--gold-rgb), 0.12);
-  }
   .drawer-eyebrow {
     font-size: 10px; font-weight: 700; text-transform: uppercase;
     letter-spacing: 0.14em; color: var(--muted);
@@ -5000,7 +5169,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .ws-tab-oauth-badge, .ws-tab-live-dot, .status-dot, .global-tunnel-action.is-spinning svg { animation: none; }
+    .ws-tab-oauth-badge, .ws-tab-live-dot, .tc-rail-dot-live, .status-dot, .global-tunnel-action.is-spinning svg { animation: none; }
     .onboarding-stage, .stage-view, .workspace-view, .ws-page, .landing-ws-row, .landing-ws-btn, .landing-rail-btn, .landing-rail-expand, .console-fab-expand, .sec-control-row, .profile-selector-name-text, .prof-discard-btn, .ws-folder-primary, .alert-collapse, .alert-collapse > .alert-collapse-inner > .danger-alert, .ws-nav-warn-icon, .topbar-back-icon, .ws-switcher-menu, #introOverlay, #introCard, #oauthApprovalOverlay, #rotateTokenOverlay, #revertModalOverlay, #releaseNotesOverlay, #tailscaleMissingOverlay, #deleteWorkspaceOverlay, #confirmModalOverlay, #oauthApprovalOverlay > .modal-card, #rotateTokenOverlay > .modal-card, #revertModalOverlay > .modal-card, #releaseNotesOverlay > .modal-card, #tailscaleMissingOverlay > .modal-card, #deleteWorkspaceOverlay > .modal-card, #confirmModalOverlay > .modal-card { transition: none !important; animation: none !important; }
   }
 

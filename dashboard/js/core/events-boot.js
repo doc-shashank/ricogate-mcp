@@ -297,8 +297,11 @@ async function tick(){
     // Transport & HTTP errors
     const tErrors = d.transportErrors || [];
     const tCard = document.getElementById('transportCard');
+    const tRailBtn = document.getElementById('tcRailTransport');
+    const tRailDot = document.getElementById('tcRailTransportDot');
+    if (tRailBtn) tRailBtn.classList.toggle('is-quiet', tErrors.length === 0);
+    if (tRailDot) tRailDot.classList.toggle('is-visible', tErrors.length > 0);
     if (tCard) {
-      tCard.style.display = tErrors.length ? 'block' : 'none';
       const tcEl = document.getElementById('transportCount');
       if (tcEl) tcEl.textContent = '(' + tErrors.length + ')';
       const tKey = JSON.stringify(tErrors);
@@ -307,13 +310,13 @@ async function tick(){
         const tb = document.getElementById('transportBody');
         const tTbl = tb.closest('table');
         if (tTbl) tTbl.classList.toggle('is-empty', tErrors.length === 0);
-        tb.innerHTML = tErrors.map(e =>
+        tb.innerHTML = tErrors.length ? tErrors.map(e =>
           '<tr><td class="mono" title="' + esc(e.ts) + '">' + clock(e.ts) + '</td>' +
           '<td><span class="pill err">HTTP ' + esc(e.status) + '</span></td>' +
           '<td class="mono">' + esc(e.method + ' ' + e.path) + '</td>' +
           '<td class="mono muted">' + fmtBytesShort(e.bytes) + '</td>' +
           '<td class="detail mono" title="' + esc(e.message + (e.ua ? ' · UA: ' + e.ua : '')) + '">' + esc(e.message) + '</td></tr>'
-        ).join('');
+        ).join('') : '<tr><td colspan="5" class="empty">No transport or HTTP errors recorded.</td></tr>';
       }
     }
 
@@ -409,12 +412,12 @@ async function tick(){
         ''
       );
       if (hasNewJob) {
-        const isToolCallsVisible = currentView === 'workspace' && currentWorkspaceTab === 'tool-calls';
+        const isJobsPanelVisible = currentView === 'workspace' && currentWorkspaceTab === 'tool-calls' && currentToolCallsSection === 'jobs' && !callDetailOpen;
         scrollJobsCardToBottom();
         if (typeof requestAnimationFrame === 'function') {
           requestAnimationFrame(() => scrollJobsCardToBottom());
         }
-        jobsPendingScrollToBottom = !isToolCallsVisible;
+        jobsPendingScrollToBottom = !isJobsPanelVisible;
       }
       const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -463,6 +466,13 @@ async function tick(){
           }).join('');
         }
       }
+    }
+    const jobsEmptyEl = document.getElementById('tcJobsEmpty');
+    if (jobsEmptyEl) jobsEmptyEl.style.display = (jobsList.length === 0 && replList.length === 0) ? 'block' : 'none';
+    const jobsRailDot = document.getElementById('tcRailJobsDot');
+    if (jobsRailDot) {
+      const hasLiveJobsOrRepls = jobsList.some(j => j && j.status === 'running') || replList.length > 0;
+      jobsRailDot.classList.toggle('is-visible', hasLiveJobsOrRepls);
     }
     syncScrollFades();
     syncProfileScrollBlurs();
@@ -576,11 +586,25 @@ if (typeof document !== 'undefined') {
   document.addEventListener('keydown', e => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target && (e.target.id === 'callsCell' || e.target.id === 'errorsCell' || e.target.id === 'sessionsCell' || e.target.id === 'toolsCell' || e.target.id === 'profileCell')) {
       e.preventDefault();
-      if (e.target.id === 'callsCell') scrollToCard('callsCard');
+      if (e.target.id === 'callsCell') setToolCallsSection('calls');
       else if (e.target.id === 'errorsCell') jumpToErrorCalls();
-      else if (e.target.id === 'sessionsCell') scrollToCard('sessionsCard');
+      else if (e.target.id === 'sessionsCell') setToolCallsSection('sessions');
       else if (e.target.id === 'toolsCell') openToolList();
       else if (e.target.id === 'profileCell') setWorkspaceTab('profiles');
+      return;
+    }
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && callDetailOpen && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      const tag = e.target && e.target.tagName ? String(e.target.tagName).toLowerCase() : '';
+      const isEditable = tag === 'input' || tag === 'textarea' || tag === 'select' || !!(e.target && e.target.isContentEditable);
+      const anyModalOrDrawer = isOverlayVisible('confirmModalOverlay') || isOverlayVisible('revertModalOverlay') ||
+        isOverlayVisible('oauthApprovalOverlay') || isOverlayVisible('rotateTokenOverlay') ||
+        isOverlayVisible('deleteWorkspaceOverlay') || isOverlayVisible('releaseNotesOverlay') ||
+        isOverlayVisible('introOverlay') || isDrawerOpen('toolDrawer') || isDrawerOpen('consoleDrawer') ||
+        isDrawerOpen('oauthDrawer') || isDrawerOpen('presetsDrawer') || isDrawerOpen('cliToolDrawer');
+      if (!isEditable && !anyModalOrDrawer && typeof stepCallDetail === 'function') {
+        e.preventDefault();
+        stepCallDetail(e.key === 'ArrowLeft' ? -1 : 1);
+      }
       return;
     }
     if (e.key !== 'Escape') return;
@@ -594,13 +618,13 @@ if (typeof document !== 'undefined') {
     if (isOverlayVisible('introOverlay')) { closeIntro(); return; }
     if (shownToolName) { hideToolHoverCard(); return; }
     if (isDrawerOpen('cliToolDrawer')) { closeCliToolDrawer(); return; }
-    if (isDrawerOpen('callDrawer')) { closeCallDetail(); return; }
     if (isDrawerOpen('toolDrawer')) { closeToolList(); return; }
     if (isDrawerOpen('consoleDrawer')) { closeConsoleDrawer(); return; }
     if (isDrawerOpen('oauthDrawer')) { closeOAuthDrawer(); return; }
     if (isDrawerOpen('presetsDrawer')) { closePresetsDrawer(); return; }
     if (openTunnelDropdown && typeof closeTunnelSettingsDropdown === 'function') { closeTunnelSettingsDropdown(); return; }
     if (wsSwitcherOpen && typeof closeWorkspaceSwitcher === 'function') { closeWorkspaceSwitcher(); return; }
+    if (callDetailOpen) { closeCallDetail(); return; }
   });
   document.addEventListener('mouseover', (e) => {
     const card = e.target.closest('#toolHoverCard');
@@ -941,7 +965,7 @@ if (typeof document !== 'undefined') {
     }
     const row = e.target.closest('#consoleViewport [data-console-call]');
     if (row) return openCallDetail(Number(row.dataset.consoleCall));
-    const expandBtn = e.target.closest('#callDrawerBody button[data-diff-expand]');
+    const expandBtn = e.target.closest('#callDetailBody button[data-diff-expand]');
     if (expandBtn) {
       const block = expandBtn.closest('.diff-block');
       if (block) block.querySelectorAll('.diff-lines-rest').forEach(el => { el.style.display = 'block'; });
@@ -949,7 +973,7 @@ if (typeof document !== 'undefined') {
       if (block && typeof syncSplitDiffRowHeights === 'function') syncSplitDiffRowHeights(block);
       return;
     }
-    const sepBtn = e.target.closest('#callDrawerBody button[data-diff-sep]');
+    const sepBtn = e.target.closest('#callDetailBody button[data-diff-sep]');
     if (sepBtn) {
       const block = sepBtn.closest('.diff-block');
       const sepId = sepBtn.dataset.sepId;
@@ -964,7 +988,7 @@ if (typeof document !== 'undefined') {
       }
       return;
     }
-    const wrapBtn = e.target.closest('#callDrawerBody button[data-diff-wrap]');
+    const wrapBtn = e.target.closest('#callDetailBody button[data-diff-wrap]');
     if (wrapBtn) {
       const block = wrapBtn.closest('.diff-block');
       if (block) {
@@ -975,19 +999,18 @@ if (typeof document !== 'undefined') {
       }
       return;
     }
-    const collapseBtn = e.target.closest('#callDrawerBody button[data-diff-collapse]');
+    const collapseBtn = e.target.closest('#callDetailBody button[data-diff-collapse]');
     if (collapseBtn) {
       const block = collapseBtn.closest('.diff-block');
       if (block) {
         const collapsed = block.classList.toggle('is-collapsed');
         collapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
         collapseBtn.title = collapsed ? 'Expand diff' : 'Collapse diff';
-        if (typeof syncCallDrawerAutoWideFromDom === 'function') syncCallDrawerAutoWideFromDom();
         if (!collapsed && typeof syncSplitDiffRowHeights === 'function') syncSplitDiffRowHeights(block);
       }
       return;
     }
-    const modeBtn = e.target.closest('#callDrawerBody button[data-diff-mode]');
+    const modeBtn = e.target.closest('#callDetailBody button[data-diff-mode]');
     if (modeBtn) {
       const block = modeBtn.closest('.diff-block');
       const uni = block && block.querySelector('.diff-unified');
@@ -1011,12 +1034,11 @@ if (typeof document !== 'undefined') {
             expBtn.style.display = 'none';
           }
         }
-        if (typeof syncCallDrawerAutoWideFromDom === 'function') syncCallDrawerAutoWideFromDom();
         if (typeof syncSplitDiffRowHeights === 'function') syncSplitDiffRowHeights(block);
       }
       return;
     }
-    const copyTextBtn = e.target.closest('#callDrawerBody button[data-copy-text]');
+    const copyTextBtn = e.target.closest('#callDetailBody button[data-copy-text]');
     if (copyTextBtn) {
       if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
         showToast('Copy failed — clipboard API unavailable.', 'err');
@@ -1029,7 +1051,7 @@ if (typeof document !== 'undefined') {
       });
       return;
     }
-    const copyTaBtn = e.target.closest('#callDrawerBody button[data-copy-textarea]');
+    const copyTaBtn = e.target.closest('#callDetailBody button[data-copy-textarea]');
     if (copyTaBtn) {
       const detail = copyTaBtn.closest('.detail-row, .tech-detail-block');
       const ta = detail && detail.querySelector('textarea');
@@ -1046,7 +1068,7 @@ if (typeof document !== 'undefined') {
       }
       return;
     }
-    const batchToggleBtn = e.target.closest('#callDrawerBody button[data-batch-toggle-all]');
+    const batchToggleBtn = e.target.closest('#callDetailBody button[data-batch-toggle-all]');
     if (batchToggleBtn) {
       const wrap = batchToggleBtn.closest('.batch-steps-wrap');
       if (wrap) {
@@ -1055,12 +1077,11 @@ if (typeof document !== 'undefined') {
           if (card.style.display === 'none') return;
           card.open = expand;
         });
-        if (typeof syncCallDrawerAutoWideFromDom === 'function') syncCallDrawerAutoWideFromDom();
         if (expand && typeof syncAllSplitDiffHeights === 'function') syncAllSplitDiffHeights();
       }
       return;
     }
-    const batchFilterBtn = e.target.closest('#callDrawerBody button[data-batch-filter]');
+    const batchFilterBtn = e.target.closest('#callDetailBody button[data-batch-filter]');
     if (batchFilterBtn) {
       const wrap = batchFilterBtn.closest('.batch-steps-wrap');
       if (wrap) {
@@ -1183,9 +1204,9 @@ if (typeof document !== 'undefined') {
   window.addEventListener('pagehide', () => stopDashboardEvents());
   window.addEventListener('beforeunload', () => stopDashboardEvents());
 
-  const callDrawerBodyEl = document.getElementById('callDrawerBody');
-  if (callDrawerBodyEl) {
-    callDrawerBodyEl.addEventListener('scroll', (e) => {
+  const callDetailBodyEl = document.getElementById('callDetailBody');
+  if (callDetailBodyEl) {
+    callDetailBodyEl.addEventListener('scroll', (e) => {
       const col = e.target;
       if (!col || !col.classList || !col.classList.contains('diff-split-col')) return;
       const split = col.parentElement;
@@ -1202,16 +1223,19 @@ if (typeof document !== 'undefined') {
         split._syncingScroll = false;
       }
     }, true);
-    callDrawerBodyEl.addEventListener('toggle', (e) => {
+    callDetailBodyEl.addEventListener('toggle', (e) => {
       const card = e.target;
       if (!card || !card.classList || !card.classList.contains('batch-step-card')) return;
-      if (typeof syncCallDrawerAutoWideFromDom === 'function') syncCallDrawerAutoWideFromDom();
       if (card.open && typeof syncSplitDiffRowHeights === 'function') {
         card.querySelectorAll('.diff-block').forEach(b => syncSplitDiffRowHeights(b));
       }
     }, true);
   }
-  if (typeof syncCallDrawerWidth === 'function') syncCallDrawerWidth();
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', () => {
+      if (callDetailOpen && typeof syncAllSplitDiffHeights === 'function') syncAllSplitDiffHeights();
+    });
+  }
   if (typeof initTheme === 'function') initTheme();
 
   applyViewStateToDom();

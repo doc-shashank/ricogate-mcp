@@ -186,7 +186,7 @@ function showToast(message, type, opts){
 }
 
 function syncBodyScrollLock(){
-  const anyDrawer = !!document.querySelector('#callDrawer.open, #toolDrawer.open, #consoleDrawer.open, #oauthDrawer.open, #presetsDrawer.open, #cliToolDrawer.open');
+  const anyDrawer = !!document.querySelector('#toolDrawer.open, #consoleDrawer.open, #oauthDrawer.open, #presetsDrawer.open, #cliToolDrawer.open');
   const anyModal = ['oauthApprovalOverlay', 'rotateTokenOverlay', 'revertModalOverlay', 'introOverlay', 'releaseNotesOverlay', 'tailscaleMissingOverlay', 'deleteWorkspaceOverlay', 'confirmModalOverlay'].some(id => {
     const el = document.getElementById(id);
     return el && el.style.display && el.style.display !== 'none';

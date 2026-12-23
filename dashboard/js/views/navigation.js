@@ -64,6 +64,7 @@ function applyViewStateToDom(){
   if (typeof document === 'undefined' || !document.body) return;
   document.body.dataset.view = currentView;
   document.body.classList.toggle('tab-profiles', currentView === 'workspace' && currentWorkspaceTab === 'profiles');
+  document.body.classList.toggle('tab-tool-calls', currentView === 'workspace' && currentWorkspaceTab === 'tool-calls');
   const landingEl = document.getElementById('landingView');
   const wsEl = document.getElementById('workspaceView');
   if (landingEl) landingEl.setAttribute('aria-hidden', currentView === 'landing' ? 'false' : 'true');
@@ -92,11 +93,13 @@ function applyViewStateToDom(){
     }
   }
   if (currentView === 'workspace' && currentWorkspaceTab === 'tool-calls' && typeof jobsPendingScrollToBottom !== 'undefined' && jobsPendingScrollToBottom) {
-    jobsPendingScrollToBottom = false;
-    if (typeof scrollJobsCardToBottom === 'function') {
-      scrollJobsCardToBottom();
-      if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => scrollJobsCardToBottom());
+    if (typeof currentToolCallsSection === 'undefined' || currentToolCallsSection === 'jobs') {
+      jobsPendingScrollToBottom = false;
+      if (typeof scrollJobsCardToBottom === 'function') {
+        scrollJobsCardToBottom();
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => scrollJobsCardToBottom());
+        }
       }
     }
   }

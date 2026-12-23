@@ -16,6 +16,7 @@ let currentView = 'landing'; // 'landing' | 'workspace'
 let currentLandingTab = 'links'; // 'links' | 'security' | 'server'
 let openTunnelDropdown = ''; // '' | 'cloudflare' | 'funnel'
 let currentWorkspaceTab = 'mcp'; // 'mcp' | 'tool-calls' | 'security' | 'profiles'
+let currentToolCallsSection = 'calls'; // 'calls' | 'sessions' | 'jobs' | 'transport'
 let isNewWorkspaceDraft = false;
 let draftWsName = '';
 let draftWsFolders = [];
@@ -47,13 +48,11 @@ let currentCallDetailData = null;
 let activeRevertModalCall = null;
 let activeDrawerPoll = null;
 let callDrawerOpenSeq = 0;
-let callDrawerWideManual = false;
-let callDrawerWideAuto = false;
-try {
-  if (typeof localStorage !== 'undefined') {
-    callDrawerWideManual = localStorage.getItem('rgmcp-call-drawer-wide') === '1';
-  }
-} catch {}
+let callDetailOpen = false;
+let callDetailReturnSection = 'calls';
+let callDetailKind = ''; // 'call' | 'live-call' | 'job' | 'repl'
+let callDetailTargetId = null;
+let callDetailSavedScrollTop = 0;
 let callsFilterMode = 'all';
 let callsSearchQuery = '';
 let jobsTableHydrated = false;
@@ -179,9 +178,8 @@ async function handleAuthSecretRotated(){
 
 function closeAllWorkspaceOverlays(){
   if (typeof document === 'undefined') return;
-  if (typeof closeCallDetail === 'function') {
-    const cd = document.getElementById('callDrawer');
-    if (cd && cd.classList.contains('open')) closeCallDetail();
+  if (typeof closeCallDetail === 'function' && callDetailOpen) {
+    closeCallDetail({ skipScrollRestore: true });
   }
   if (typeof closeToolList === 'function') {
     const td = document.getElementById('toolDrawer');
@@ -286,7 +284,13 @@ function resetTransientWorkspaceState(){
     setTxt('transportCount', '(0)');
     hideEl('jobsCard');
     hideEl('replCard');
-    hideEl('transportCard');
+    const tcJobsEmpty = document.getElementById('tcJobsEmpty');
+    if (tcJobsEmpty) tcJobsEmpty.style.display = 'block';
+    const jobsDot = document.getElementById('tcRailJobsDot');
+    if (jobsDot) jobsDot.classList.remove('is-visible');
+    const transportDot = document.getElementById('tcRailTransportDot');
+    if (transportDot) transportDot.classList.remove('is-visible');
+    if (typeof setToolCallsSection === 'function') setToolCallsSection('calls');
     hideEl('missingRootWarn');
     hideEl('jailWarn');
     hideEl('secretsWarn');
@@ -308,6 +312,10 @@ if (typeof window !== 'undefined') {
     set currentView(v) { currentView = v; },
     get currentWorkspaceTab() { return currentWorkspaceTab; },
     set currentWorkspaceTab(v) { currentWorkspaceTab = v; },
+    get currentToolCallsSection() { return currentToolCallsSection; },
+    set currentToolCallsSection(v) { currentToolCallsSection = v; },
+    get callDetailOpen() { return callDetailOpen; },
+    set callDetailOpen(v) { callDetailOpen = v; },
     get lastDashboard() { return lastDashboard; },
     set lastDashboard(v) { lastDashboard = v; },
     get isNewWorkspaceDraft() { return isNewWorkspaceDraft; },
