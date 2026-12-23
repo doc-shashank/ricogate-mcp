@@ -1,0 +1,192 @@
+'use strict';
+
+const { codedError } = require('../../security');
+const { countLineDiff } = require('../../../shared/line-diff');
+
+const MAX_EDIT_DIFF_CHARS = 16000;
+
+function lineSpanAt(text, index, length) {
+  const startLine = text.slice(0, index).split('\n').length;
+  const spanLines = text.slice(index, index + length).split('\n').length;
+  return { startLine, endLine: startLine + spanLines - 1 };
+}
+
+function findAllOccurrences(haystack, needle) {
+  const positions = [];
+  let idx = haystack.indexOf(needle);
+  while (idx >= 0) {
+    positions.push(idx);
+    idx = haystack.indexOf(needle, idx + needle.length);
+  }
+  return positions;
+}
+
+function findClosestRegion(normText, normOld) {
+  const fileLines = normText.split('\n');
+  const totalLines = fileLines.length;
+  if (!totalLines || (totalLines === 1 && fileLines[0] === '')) return null;
+  const oldLines = normOld.split('\n');
+  const isBoilerplate = (s) => !s || s.length < 4 || /^[{}\[\]();,]+$/.test(s);
+  const anchor = oldLines.map(l => l.trim()).find(l => !isBoilerplate(l));
+  if (!anchor) return null;
+
+  let matchIdx = fileLines.findIndex(l => l.trim() === anchor);
+  if (matchIdx < 0 && anchor.length >= 6) {
+    matchIdx = fileLines.findIndex(l => {
+      const t = l.trim();
+      return t.length >= 6 && (t.includes(anchor) || anchor.includes(t));
+    });
+  }
+  if (matchIdx < 0) return null;
+
+  const winSize = Math.min(totalLines, Math.max(Math.min(oldLines.length + 4, 14), 6));
+  const bestStart = Math.max(0, Math.min(totalLines - winSize, matchIdx - 2));
+  const startLine = bestStart + 1;
+  const endLine = Math.min(totalLines, bestStart + winSize);
+  const snippet = fileLines
+    .slice(bestStart, endLine)
+    .map((l, idx) => `  ${String(startLine + idx).padStart(4)} | ${l.length > 160 ? l.slice(0, 157) + '...' : l}`)
+    .join('\n');
+  return { startLine, endLine, snippet };
+}
+
+function buildDiffTextMeta(removedStr, insertedStr, occurrences = 1) {
+  const rem = String(removedStr ?? '');
+  const ins = String(insertedStr ?? '');
+  const diff = countLineDiff(rem, ins);
+  const mult = Math.max(1, Number(occurrences) || 1);
+  return {
+    removedText: rem.slice(0, MAX_EDIT_DIFF_CHARS),
+    insertedText: ins.slice(0, MAX_EDIT_DIFF_CHARS),
+    removedTruncated: rem.length > MAX_EDIT_DIFF_CHARS,
+    insertedTruncated: ins.length > MAX_EDIT_DIFF_CHARS,
+    addedLines: diff.addedLines * mult,
+    removedLines: diff.removedLines * mult
+  };
+}
+
+function detectMajorityCrlf(text) {
+  const crlfCount = (text.match(/\r\n/g) || []).length;
+  if (crlfCount === 0) return false;
+  const totalLf = (text.match(/\n/g) || []).length;
+  return crlfCount >= (totalLf - crlfCount);
+}
+
+function formatMultiMatchError(prefix, relPath, fileLines, matchStartLines) {
+  const maxSnippets = Math.min(matchStartLines.length, 5);
+  const blocks = [];
+  for (let i = 0; i < maxSnippets; i++) {
+    const ln = matchStartLines[i];
+    const from = Math.max(1, ln - 1);
+    const to = Math.min(fileLines.length, ln + 1);
+    const ctxLines = [];
+    for (let cur = from; cur <= to; cur++) {
+      const raw = fileLines[cur - 1] ?? '';
+      const clipped = raw.length > 140 ? raw.slice(0, 137) + '...' : raw;
+      const marker = cur === ln ? '>' : ' ';
+      ctxLines.push(`  ${marker} ${String(cur).padStart(4)}|${clipped}`);
+    }
+    blocks.push(`Match ${i + 1} (line ${ln}):\n${ctxLines.join('\n')}`);
+  }
+  const moreNote = matchStartLines.length > maxSnippets
+    ? `\n... (+${matchStartLines.length - maxSnippets} more matches)`
+    : '';
+  return `${prefix}old_text matched ${matchStartLines.length} times in ${relPath} (lines ${matchStartLines.join(', ')}). Include 2–3 surrounding lines so the match is unique, or pass replace_all: true.\n\n${blocks.join('\n\n')}${moreNote}`;
+}
+
+function applySingleEdit(text, o, n, replaceAll, prefix, relPath) {
+  const hadCrlf = detectMajorityCrlf(text);
+  const normText = text.replace(/\r\n/g, '\n');
+  const normOld = o.replace(/\r\n/g, '\n');
+  const normNew = n.replace(/\r\n/g, '\n');
+  const fileLines = normText.split('\n');
+  const positions = findAllOccurrences(normText, normOld);
+
+  if (positions.length > 0) {
+    if (!replaceAll && positions.length > 1) {
+      const lines = positions.map(pos => normText.slice(0, pos).split('\n').length);
+      throw codedError('EDIT_AMBIGUOUS', formatMultiMatchError(prefix, relPath, fileLines, lines));
+    }
+    const { startLine, endLine } = lineSpanAt(normText, positions[0], normOld.length);
+    let updated = replaceAll
+      ? normText.split(normOld).join(normNew)
+      : (normText.slice(0, positions[0]) + normNew + normText.slice(positions[0] + normOld.length));
+    if (hadCrlf) updated = updated.replace(/\n/g, '\r\n');
+    return {
+      text: updated,
+      info: {
+        startLine,
+        endLine,
+        oldLines: normOld.split('\n').length,
+        newLines: normNew.split('\n').length,
+        occurrences: positions.length,
+        ...buildDiffTextMeta(normOld, normNew, positions.length)
+      }
+    };
+  }
+
+  // Mismatch diagnostics
+  const newAlreadyNote = (() => {
+    const trimmedNew = normNew.trim();
+    if (!trimmedNew || (trimmedNew.length < 8 && !trimmedNew.includes('\n'))) return '';
+    const newPos = findAllOccurrences(normText, normNew);
+    if (!newPos.length) return '';
+    const spans = newPos.slice(0, 3).map(pos => {
+      const { startLine: s, endLine: e } = lineSpanAt(normText, pos, normNew.length);
+      return s === e ? `line ${s}` : `lines ${s}–${e}`;
+    });
+    return `\nNote: new_text already appears on disk at ${spans.join(', ')} — this edit may already be applied.`;
+  })();
+
+  const closest = findClosestRegion(normText, normOld);
+  if (closest) {
+    throw codedError(
+      'EDIT_NOT_FOUND',
+      `${prefix}old_text not found in ${relPath} (${fileLines.length} lines). Closest region on disk (lines ${closest.startLine}–${closest.endLine}):\n` +
+      `${closest.snippet}${newAlreadyNote}\n` +
+      `Hint: The file may have changed or never been written. Call read_files to inspect the current content, or retry edit_files using the exact lines above.`
+    );
+  }
+  throw codedError(
+    'EDIT_NOT_FOUND',
+    `${prefix}old_text not found in ${relPath} (${fileLines.length} lines).${newAlreadyNote}\n` +
+    `Hint: The file may have changed or never been written. Call read_files to inspect the current content before retrying edit_files.`
+  );
+}
+
+function applyFileEditBatch(origText, items, relPath, {
+  prefixOf = (idx) => (items.length > 1 ? `Edit #${idx + 1}: ` : '')
+} = {}) {
+  let text = origText;
+  const applied = [];
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i] || {};
+    const prefix = prefixOf(i);
+    const o = item.old_text;
+    const n = item.new_text;
+    if (typeof o !== 'string' || o.length === 0) {
+      throw codedError('VALIDATION_ERROR', `${prefix}old_text must be a non-empty string`);
+    }
+    if (typeof n !== 'string') {
+      throw codedError('VALIDATION_ERROR', `${prefix}new_text must be a string`);
+    }
+    const res = applySingleEdit(text, o, n, !!item.replace_all, prefix, relPath);
+    text = res.text;
+    applied.push(res.info);
+  }
+
+  return { text, applied };
+}
+
+module.exports = {
+  MAX_EDIT_DIFF_CHARS,
+  countLineDiff,
+  lineSpanAt,
+  findAllOccurrences,
+  findClosestRegion,
+  buildDiffTextMeta,
+  applySingleEdit,
+  applyFileEditBatch,
+  detectMajorityCrlf
+};

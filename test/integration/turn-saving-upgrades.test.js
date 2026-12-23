@@ -1,0 +1,313 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const { createTestRegistry, createTempDir, writeFiles } = require('../helpers/workspace');
+const { assertRejectsCode, assertWithinBudget } = require('../helpers/assertions');
+const { startTestServer } = require('../helpers/server');
+const { formatCallSummary } = require('../../server/tools');
+const { extractFileOutline, findOutlineSymbol } = require('../../server/tools/shared/fs-helpers');
+
+describe('agent-turn-saving tooling upgrades and bug fixes', () => {
+  it('findOutlineSymbol resolves Rust lifetimes and JS regexes cleanly using next-symbol bounds', () => {
+    const rsSrc = [
+      "pub fn borrow<'a>(input: &'a str) -> &'a str {",
+      "    let trimmed = input.trim();",
+      "    trimmed",
+      "}",
+      "",
+      "pub fn second() -> usize {",
+      "    42",
+      "}"
+    ].join('\n');
+    const rsOut = extractFileOutline(rsSrc, '/tmp/lib.rs', Infinity);
+    assert.equal(rsOut.entries.length, 2);
+    assert.equal(rsOut.entries[0].name, 'borrow');
+    assert.equal(rsOut.entries[0].startLine, 1);
+    assert.equal(rsOut.entries[1].name, 'second');
+    assert.equal(rsOut.entries[1].startLine, 6);
+    const rsFirst = findOutlineSymbol(rsSrc, '/tmp/lib.rs', 'borrow');
+    assert.equal(rsFirst.match.startLine, 1);
+    assert.equal(rsFirst.match.endLine, 4);
+    const rsSecond = findOutlineSymbol(rsSrc, '/tmp/lib.rs', 'second');
+    assert.equal(rsSecond.match.startLine, 6);
+    assert.equal(rsSecond.match.endLine, 8);
+
+    const jsSrc = [
+      'function parseQuote(s) {',
+      '  const m = s.match(/[\'"]/);',
+      '  return m ? m[0] : "";',
+      '}',
+      'function after() {',
+      '  return 1;',
+      '}'
+    ].join('\n');
+    const jsFirst = findOutlineSymbol(jsSrc, '/tmp/a.js', 'parseQuote');
+    assert.equal(jsFirst.match.name, 'parseQuote');
+    assert.equal(jsFirst.match.endLine, 4);
+    const jsSecond = findOutlineSymbol(jsSrc, '/tmp/a.js', 'after');
+    assert.equal(jsSecond.match.name, 'after');
+    assert.equal(jsSecond.match.startLine, 5);
+  });
+
+  it('background_job(status) defaults wait_ms to 10s when running and supports wait_ms: 0 for instant check', async (t) => {
+    const { registry } = createTestRegistry(t, { disableShell: false });
+    const fastExit = await registry.callToolDetailed('background_job', {
+      action: 'start',
+      command: `"${process.execPath}" -e "setTimeout(() => { console.log('WAIT_DEFAULT_DONE'); process.exit(0); }, 250)"`
+    });
+    const jobId = fastExit.meta.id;
+    assert.ok(jobId);
+
+    // Omitting wait_ms waits automatically and returns exited in a single call
+    const st = await registry.callToolDetailed('background_job', { action: 'status', id: jobId });
+    assert.equal(st.meta.status, 'exited');
+    assert.equal(st.meta.exitCode, 0);
+    assert.match(st.text, /WAIT_DEFAULT_DONE/);
+    assert.equal(typeof st.meta.waitedMs, 'number');
+
+    // Explicit wait_ms: 0 returns immediately on a long-running job
+    const slowJob = await registry.callToolDetailed('background_job', {
+      action: 'start',
+      command: `"${process.execPath}" -e "setTimeout(() => {}, 8000)"`
+    });
+    const t0 = Date.now();
+    const inst = await registry.callToolDetailed('background_job', {
+      action: 'status',
+      id: slowJob.meta.id,
+      wait_ms: 0
+    });
+    assert.ok(Date.now() - t0 < 2000, 'wait_ms: 0 should return immediately');
+    assert.equal(inst.meta.status, 'running');
+    assert.equal(inst.meta.waitedMs, undefined);
+    await registry.callTool('background_job', { action: 'stop', id: slowJob.meta.id });
+  });
+
+  it('read_files supports multi-slice ranges with default top-level path, mutual exclusion, and 60 KB budget', async (t) => {
+    const src = [
+      'function alpha() {',
+      '  return "ALPHA_VAL";',
+      '}',
+      '',
+      'function beta() {',
+      '  return "BETA_VAL";',
+      '}',
+      '',
+      'function gamma() {',
+      '  return "GAMMA_VAL";',
+      '}'
+    ].join('\n');
+    const { registry } = createTestRegistry(t, { files: { 'mod.js': src } });
+
+    const byRanges = await registry.callToolDetailed('read_files', {
+      path: 'mod.js',
+      ranges: [{ start_line: 1, end_line: 3 }, { symbol: 'gamma' }]
+    });
+    assert.equal(byRanges.isError, false);
+    assert.match(byRanges.text, /ALPHA_VAL/);
+    assert.match(byRanges.text, /GAMMA_VAL/);
+    assert.doesNotMatch(byRanges.text, /BETA_VAL/);
+    assert.equal(byRanges.meta.files.length, 2);
+
+    const bySymbols = await registry.callToolDetailed('read_files', {
+      path: 'mod.js',
+      ranges: [{ symbol: 'alpha' }, { symbol: 'beta' }]
+    });
+    assert.equal(bySymbols.isError, false);
+    assert.match(bySymbols.text, /ALPHA_VAL/);
+    assert.match(bySymbols.text, /BETA_VAL/);
+    assert.equal(bySymbols.meta.files.length, 2);
+
+    await assertRejectsCode(
+      () => registry.callTool('read_files', { path: 'mod.js', start_line: 1, ranges: [{ start_line: 1, end_line: 2 }] }),
+      'VALIDATION_ERROR'
+    );
+    await assertRejectsCode(
+      () => registry.callTool('read_files', { path: 'mod.js', paths: ['mod.js'] }),
+      'VALIDATION_ERROR'
+    );
+  });
+
+  it('file_outline supports query filtering past symbol 200 and Secret Guard enforcement', async (t) => {
+    const manyFns = [];
+    for (let i = 1; i <= 215; i++) {
+      manyFns.push(`function fn_${i}() { return ${i}; }`);
+    }
+    manyFns.push('function targetLateSymbol() { return "FOUND_LATE"; }');
+
+    const { registry } = createTestRegistry(t, {
+      files: {
+        'many.js': manyFns.join('\n'),
+        '.env': 'SECRET_KEY=topsecret\n'
+      }
+    });
+
+    // Single file query finds symbol #216 past the 200-symbol cap
+    const qSingle = await registry.callToolDetailed('file_outline', {
+      path: 'many.js',
+      query: 'targetLate'
+    });
+    assert.equal(qSingle.isError, false);
+    assert.match(qSingle.text, /targetLateSymbol/);
+    assert.equal(qSingle.meta.symbolCount, 1);
+
+    await assertRejectsCode(
+      () => registry.callTool('file_outline', { path: '.env' }),
+      'SECRET_GUARD'
+    );
+    await assertRejectsCode(
+      () => registry.callTool('file_outline', {}),
+      'VALIDATION_ERROR'
+    );
+  });
+
+  it('search_files supports context_lines up to 15 and meta.matchedPaths', async (t) => {
+    const lines = [];
+    for (let i = 1; i <= 12; i++) lines.push(`// header ${i}`);
+    lines.push('function computeInvoice(x) {');
+    lines.push('  const rate = 2;');
+    lines.push('  return x * rate + MAGIC_NEEDLE;');
+    lines.push('}');
+    for (let i = 1; i <= 12; i++) lines.push(`// footer ${i}`);
+
+    const { registry } = createTestRegistry(t, {
+      files: {
+        'billing.js': lines.join('\n') + '\n',
+        'other.js': 'const ref = MAGIC_NEEDLE;\n'
+      }
+    });
+
+    const ctxRes = await registry.callToolDetailed('search_files', {
+      query: 'MAGIC_NEEDLE',
+      context_lines: 12
+    });
+    assert.equal(ctxRes.isError, false);
+    assert.match(ctxRes.text, /header 3/);
+    assert.match(ctxRes.text, /footer 10/);
+    assert.ok(Array.isArray(ctxRes.meta.matchedPaths));
+    assert.ok(ctxRes.meta.matchedPaths.includes('billing.js'));
+
+    await assertRejectsCode(
+      () => registry.callTool('search_files', { query: 'MAGIC_NEEDLE', context_lines: 16 }),
+      'VALIDATION_ERROR'
+    );
+  });
+
+  it('project_summary supports subdirectory/@alias path and inline scripts', async (t) => {
+    const extraDir = createTempDir(t, 'emcp-sum-extra-');
+    writeFiles(extraDir, {
+      'package.json': JSON.stringify({
+        name: 'extra-pkg',
+        scripts: { build: 'tsc -b', test: 'node --test' }
+      }, null, 2),
+      'index.js': 'console.log(1);\n'
+    });
+
+    const { registry } = createTestRegistry(t, {
+      readOnly: true,
+      extraRoots: [{ alias: 'libs', path: extraDir, readOnly: true }],
+      files: {
+        'packages/web/package.json': JSON.stringify({
+          name: 'web-app',
+          scripts: { dev: 'vite', lint: 'eslint .' }
+        }, null, 2),
+        'packages/web/app.js': 'export const ok = true;\n'
+      }
+    });
+
+    const subSum = await registry.callToolDetailed('project_summary', { path: 'packages/web' });
+    assert.equal(subSum.isError, false);
+    assert.match(subSum.text, /scope: packages\/web/);
+    assert.match(subSum.text, /Scripts \(package\.json\):/);
+    assert.match(subSum.text, /- dev: vite/);
+
+    const aliasSum = await registry.callToolDetailed('project_summary', { path: '@libs' });
+    assert.equal(aliasSum.isError, false);
+    assert.match(aliasSum.text, /- build: tsc -b/);
+  });
+
+  it('edit_files preserves CRLF and applies multi-file edits atomically', async (t) => {
+    const crlfSrc = [
+      'function first() {',
+      '  return 1;',
+      '}',
+      '',
+      'function second() {',
+      '  return 1;',
+      '}'
+    ].join('\r\n') + '\r\n';
+
+    const { registry, dir: rootDir } = createTestRegistry(t, {
+      files: {
+        'dup.js': crlfSrc,
+        'good.js': 'const a = 1;\n',
+        'bad.js': 'const b = 2;\n'
+      }
+    });
+
+    // Context-disambiguated edit modifies ONLY second() and preserves CRLF
+    const realRes = await registry.callToolDetailed('edit_files', {
+      path: 'dup.js',
+      edits: [{ old_text: 'function second() {\n  return 1;\n}', new_text: 'function second() {\n  return 2;\n}' }]
+    });
+    assert.equal(realRes.isError, false);
+    const updatedDup = fs.readFileSync(path.join(rootDir, 'dup.js'), 'utf8');
+    assert.ok(updatedDup.includes('function first() {\r\n  return 1;\r\n}'));
+    assert.ok(updatedDup.includes('function second() {\r\n  return 2;\r\n}'));
+
+    // Multi-file batch fails atomically if any edit misses
+    await assertRejectsCode(
+      () => registry.callToolDetailed('edit_files', {
+        edits: [
+          { path: 'good.js', old_text: 'const a = 1;', new_text: 'const a = 10;' },
+          { path: 'bad.js', old_text: 'const DOES_NOT_EXIST = 999;', new_text: 'const x = 1;' }
+        ]
+      }),
+      'EDIT_NOT_FOUND'
+    );
+    assert.equal(fs.readFileSync(path.join(rootDir, 'good.js'), 'utf8'), 'const a = 1;\n');
+    assert.equal(fs.readFileSync(path.join(rootDir, 'bad.js'), 'utf8'), 'const b = 2;\n');
+  });
+
+  it('batch and batch_read reject removed run_if and from_step step properties via strict schema', async (t) => {
+    const { registry } = createTestRegistry(t, {
+      files: { 'src/one.js': 'function alphaPipe() { return "PIPE_TOKEN"; }\n' }
+    });
+
+    await assertRejectsCode(
+      () => registry.callTool('batch_read', {
+        calls: [
+          { id: 's1', tool: 'search_files', arguments: { query: 'PIPE_TOKEN', files_only: true } },
+          { id: 'r1', tool: 'read_files', from_step: 's1', max_paths: 5 }
+        ]
+      }),
+      'VALIDATION_ERROR'
+    );
+
+    await assertRejectsCode(
+      () => registry.callTool('batch', {
+        calls: [
+          { id: 'diag', tool: 'find_files', arguments: { pattern: '*.js' }, run_if: 'on_error' }
+        ]
+      }),
+      'VALIDATION_ERROR'
+    );
+  });
+
+  it('write_files formatSummary uses Wrote on overwrite and initialize reflects 20s detach guidance', async (t) => {
+    assert.equal(formatCallSummary('write_files', { files: [{ path: 'a.js' }] }, { files: [{ path: 'a.js', created: false, lines: 5 }] }), 'Wrote a.js +5');
+    assert.equal(formatCallSummary('write_files', { files: [{ path: 'a.js' }] }, { files: [{ path: 'a.js', created: true, lines: 5 }] }), 'Created a.js +5');
+
+    const app = await startTestServer(t, { files: { 'hello.txt': 'hi\n' } });
+    const init = await app.mcp('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } });
+    assert.equal(init.status, 200);
+    const instr = init.data?.result?.instructions || '';
+    assert.match(instr, /default 20s, max 25s/);
+    assert.match(instr, /wait_ms: 25000/);
+    assert.doesNotMatch(instr, /batch_search/);
+    assert.doesNotMatch(instr, /run_if|from_step/);
+  });
+});

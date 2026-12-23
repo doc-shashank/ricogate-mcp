@@ -1,0 +1,1223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Easy MCP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@600;700;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<meta name="easy-mcp-admin" content="__EASY_MCP_ADMIN__">
+<link rel="stylesheet" href="/dashboard/style.css">
+</head>
+<body data-view="landing">
+
+<!-- ======================================================================= -->
+<!-- VIEW 1: LANDING PAGE                                                    -->
+<!-- ======================================================================= -->
+<main id="onboardingStage" class="onboarding-stage">
+  <!-- View 1: Landing Page -->
+  <section id="landingView" class="stage-view is-active" aria-label="Easy MCP Landing">
+    <div id="landingDisconnectBanner" class="landing-disconnect-banner" role="alert" style="display:none;">
+      <span class="status-dot"></span>
+      <span>Server disconnected — retrying connection…</span>
+    </div>
+    <div class="landing-stack">
+      <div class="landing-shell">
+        <div class="landing-brand">
+          <div class="logo-mk">EASY MCP</div>
+          <p class="hero-subtitle">
+            One <span class="glow-text">MCP</span> endpoint for every web AI client.
+          </p>
+          <div class="landing-meta-bar" aria-label="Version and Project Links">
+            <span class="landing-version mono" id="landingVersionText">v__EASY_MCP_VERSION__</span>
+            <span class="landing-meta-sep" aria-hidden="true">|</span>
+            <a class="landing-meta-link" href="https://github.com/doc-shashank/easy-mcp" target="_blank" rel="noopener noreferrer" title="View Easy MCP on GitHub">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.16-.02-2.1-3.2.69-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
+              <span>GitHub</span>
+            </a>
+            <span class="landing-meta-sep" aria-hidden="true">|</span>
+            <button type="button" class="landing-meta-link landing-whats-new-btn" id="landingWhatsNewBtn" onclick="openReleaseNotesModal()">
+              <span>What's New</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="landing-sep" aria-hidden="true"></div>
+
+        <div class="landing-right-slot">
+          <div class="landing-panel" id="landingWorkspacesPanel">
+            <div class="landing-panel-head">
+              <span class="landing-panel-eyebrow landing-card-title">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                <span>Workspaces</span>
+              </span>
+              <button type="button" class="btn btn-primary landing-new-head-btn" id="landingNewWsBtn" onclick="openNewWorkspaceDashboard()">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>New</span>
+              </button>
+            </div>
+            <div id="landingWorkspaceList" class="landing-ws-list" role="list">
+              <div class="landing-ws-loading muted">Loading workspaces…</div>
+            </div>
+          </div>
+
+          <div id="landingStandbyPanel" class="landing-standby-panel" aria-hidden="true">
+            <h2 class="landing-standby-title">Server has stopped</h2>
+            <p class="landing-standby-sub">
+              Currently in standby mode.<br>
+              You can either close this window or restart server.
+            </p>
+            <button type="button" class="btn btn-primary landing-standby-start-btn" id="standbyStartServerBtn" onclick="startServerFromStandby(this)">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <span>Start Server</span>
+            </button>
+            <div id="standbyStatusMsg" class="landing-standby-msg"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lower Global Control Plane (Left Hover-Expand Rail + Global Content Panel) -->
+      <div class="landing-global-area" id="landingGlobalArea">
+        <nav class="landing-global-rail" aria-label="Global Server Management">
+          <button type="button" class="landing-rail-btn is-active" id="landingRailLinks" role="tab" aria-selected="true" aria-controls="landingPanelLinks" aria-label="MCP Link Management" title="MCP Link Management" onclick="setLandingGlobalTab('links')">
+            <span class="landing-rail-icon-wrap" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            </span>
+            <span class="landing-rail-expand">
+              <span class="landing-rail-expand-inner">
+                <span class="landing-rail-label">MCP Link Management</span>
+              </span>
+            </span>
+          </button>
+
+          <button type="button" class="landing-rail-btn" id="landingRailSecurity" role="tab" aria-selected="false" aria-controls="landingPanelSecurity" aria-label="Security" title="Security" onclick="setLandingGlobalTab('security')">
+            <span class="landing-rail-icon-wrap" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </span>
+            <span class="landing-rail-expand">
+              <span class="landing-rail-expand-inner">
+                <span class="landing-rail-label">Security</span>
+              </span>
+            </span>
+          </button>
+
+          <button type="button" class="landing-rail-btn" id="landingRailServer" role="tab" aria-selected="false" aria-controls="landingPanelServer" aria-label="Server" title="Server" onclick="setLandingGlobalTab('server')">
+            <span class="landing-rail-icon-wrap" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>
+            </span>
+            <span class="landing-rail-expand">
+              <span class="landing-rail-expand-inner">
+                <span class="landing-rail-label">Server</span>
+              </span>
+            </span>
+          </button>
+
+          <button type="button" class="landing-rail-btn landing-rail-console" id="landingRailConsole" aria-label="Open Console" title="Console" onclick="openConsoleDrawer()">
+            <span class="landing-rail-icon-wrap" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              <span class="console-err-dot" id="consoleErrDot"></span>
+            </span>
+            <span class="landing-rail-expand">
+              <span class="landing-rail-expand-inner">
+                <span class="landing-rail-label">Console</span>
+              </span>
+            </span>
+          </button>
+        </nav>
+
+        <div class="card landing-global-content" id="landingGlobalContent">
+          <!-- Panel 1: Global MCP Link Management (Cloudflare + Tailscale base URLs) -->
+          <section id="landingPanelLinks" class="landing-global-panel is-active" role="tabpanel" aria-labelledby="landingRailLinks">
+            <div class="landing-global-panel-head">
+              <span class="landing-panel-eyebrow landing-card-title">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                <span>MCP Link Management</span>
+              </span>
+            </div>
+
+            <div class="global-tunnels-stack">
+              <!-- Cloudflare Row -->
+              <div class="global-tunnel-row" id="globalCfRow">
+                <span class="global-tunnel-label">Cloudflare</span>
+                <div class="global-tunnel-controls">
+                  <input type="text" class="input-text global-tunnel-input" id="globalCfUrl" readonly value="(starting Cloudflare tunnel...)" aria-label="Cloudflare Tunnel URL">
+                  <button type="button" class="btn btn-icon global-tunnel-action" id="globalCfRetryBtn" aria-label="Refresh Cloudflare link" title="Refresh Cloudflare tunnel link" onclick="retryGlobalTunnel('cloudflare', this)">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                  </button>
+                  <button type="button" class="btn btn-icon global-tunnel-action" id="globalCfCopyBtn" aria-label="Copy Cloudflare link" title="Copy Cloudflare base URL" disabled onclick="copyGlobalTunnelUrl('cloudflare', this)">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                  <div class="tunnel-settings-anchor">
+                    <button type="button" class="btn btn-icon global-tunnel-action" id="globalCfSettingsBtn" aria-label="Cloudflare settings" title="Cloudflare settings" aria-haspopup="true" aria-expanded="false" onclick="toggleTunnelSettingsDropdown('cloudflare', event)">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    </button>
+                    <div class="tunnel-settings-dropdown" id="globalCfSettingsMenu" role="dialog" aria-label="Cloudflare Settings" aria-hidden="true" style="display:none;" onclick="event.stopPropagation()">
+                      <div class="tunnel-dd-head">Cloudflare Settings</div>
+                      <div class="tunnel-dd-row">
+                        <span class="tunnel-dd-label">Enable Tunnel</span>
+                        <label class="switch" style="transform:scale(0.84);transform-origin:right center;">
+                          <input type="checkbox" id="globalCfEnableTog" onchange="toggleGlobalTunnel('cloudflare', this.checked)">
+                          <span class="slider"></span>
+                        </label>
+                      </div>
+                      <div class="tunnel-dd-row tunnel-dd-col">
+                        <span class="tunnel-dd-label">CF Transport</span>
+                        <div class="pill-option-group" role="group" aria-label="Cloudflare Transport Protocol">
+                          <button type="button" id="cfProtoAuto" class="pill-option" onclick="setCloudflareProtocolGlobal('auto')" title="Use QUIC over UDP (lower latency, auto-falls back to HTTP/2 if UDP is blocked)">Auto (QUIC)</button>
+                          <button type="button" id="cfProtoHttp2" class="pill-option" onclick="setCloudflareProtocolGlobal('http2')" title="Force HTTP/2 over TCP port 443 for restrictive VPNs/firewalls">HTTP/2 (TCP)</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div id="globalCfErr" class="tun-error-line" style="display:none;"></div>
+              </div>
+
+              <!-- Tailscale Row -->
+              <div class="global-tunnel-row" id="globalTsRow">
+                <span class="global-tunnel-label">Tailscale</span>
+                <div class="global-tunnel-controls">
+                  <input type="text" class="input-text global-tunnel-input" id="globalTsUrl" readonly value="(disabled — enable in settings)" aria-label="Tailscale Funnel URL">
+                  <button type="button" class="btn btn-icon global-tunnel-action" id="globalTsRetryBtn" aria-label="Refresh Tailscale link" title="Refresh Tailscale Funnel link" onclick="retryGlobalTunnel('funnel', this)">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                  </button>
+                  <button type="button" class="btn btn-icon global-tunnel-action" id="globalTsCopyBtn" aria-label="Copy Tailscale link" title="Copy Tailscale base URL" disabled onclick="copyGlobalTunnelUrl('funnel', this)">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                  <a class="btn btn-icon global-tunnel-action global-tunnel-download" id="globalTsDownloadBtn" href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer" aria-label="Download Tailscale" title="Download Tailscale" style="display:none;">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  </a>
+                  <div class="tunnel-settings-anchor">
+                    <button type="button" class="btn btn-icon global-tunnel-action" id="globalTsSettingsBtn" aria-label="Tailscale settings" title="Tailscale settings" aria-haspopup="true" aria-expanded="false" onclick="toggleTunnelSettingsDropdown('funnel', event)">
+                      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    </button>
+                    <div class="tunnel-settings-dropdown" id="globalTsSettingsMenu" role="dialog" aria-label="Tailscale Settings" aria-hidden="true" style="display:none;" onclick="event.stopPropagation()">
+                      <div class="tunnel-dd-head">Tailscale Settings</div>
+                      <div class="tunnel-dd-row">
+                        <span class="tunnel-dd-label">Enable Funnel</span>
+                        <label class="switch" style="transform:scale(0.84);transform-origin:right center;">
+                          <input type="checkbox" id="globalTsEnableTog" onchange="toggleGlobalTunnel('funnel', this.checked)">
+                          <span class="slider"></span>
+                        </label>
+                      </div>
+                      <div class="tunnel-dd-row">
+                        <span class="tunnel-dd-label">CLI Status</span>
+                        <span id="globalTsSettingsStatus" class="tunnel-dd-status"></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div id="globalTsErr" class="tun-error-line" style="display:none;"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Panel 2: Global Security (Master Key & Cross-Workspace OAuth) -->
+          <section id="landingPanelSecurity" class="landing-global-panel" role="tabpanel" aria-labelledby="landingRailSecurity" hidden>
+            <div class="landing-global-panel-head">
+              <span class="landing-panel-eyebrow landing-card-title">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <span>Global Security</span>
+              </span>
+              <span id="globalTokenSource" style="display:none;"></span>
+            </div>
+
+            <div class="global-sec-grid">
+              <div class="global-sec-block">
+                <div class="global-sec-subhead">Master Token</div>
+                <div class="input-row token-input-row">
+                  <input type="text" class="input-text token-display-input is-masked" id="globalMasterToken" readonly autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" value="">
+                  <button class="btn btn-icon" type="button" id="globalMasterTokenToggleBtn" aria-label="Show master token" title="Show master token" aria-pressed="false" onclick="toggleMaskGlobalMasterToken(this)">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                  </button>
+                  <button class="btn btn-icon btn-danger-ghost" type="button" id="globalRotateMasterBtn" aria-label="Rotate Master Token" title="Rotate Master Token" onclick="openRotateModal(true)">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                  </button>
+                  <button class="btn btn-icon" type="button" id="globalCopyMasterBtn" aria-label="Copy master token" title="Copy master token" onclick="copyGlobalMasterToken(this)">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="global-sec-block">
+                <div class="global-sec-row-head">
+                  <div class="global-sec-oauth-meta">
+                    <div class="global-sec-subhead">OAuth Access (All Workspaces)</div>
+                    <div class="muted" id="globalOAuthSummary" style="font-size:11.5px;">0 approved clients across all workspaces</div>
+                  </div>
+                  <div class="global-sec-oauth-actions">
+                    <button type="button" class="btn" id="globalSeeAllOAuthBtn" style="padding:5px 11px;font-size:11.5px;flex-shrink:0;" onclick="openOAuthDrawer('', { scope: 'global' })">See All</button>
+                    <button type="button" class="btn btn-danger-ghost" id="globalRevokeAllOAuthBtn" style="padding:5px 11px;font-size:11.5px;flex-shrink:0;" onclick="revokeAllGlobalOAuth(this)">Revoke All Access</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Panel 3: Server Lifecycle -->
+          <section id="landingPanelServer" class="landing-global-panel" role="tabpanel" aria-labelledby="landingRailServer" hidden>
+            <div class="landing-global-panel-head">
+              <span class="landing-panel-eyebrow landing-card-title">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>
+                <span>Server</span>
+              </span>
+              <div class="global-server-meta mono muted">
+                <span id="globalServerMode" class="global-server-mode-pill" style="display:none;">Headless</span>
+                <span id="globalServerAddr">127.0.0.1</span>
+              </div>
+            </div>
+
+            <div class="global-server-actions">
+              <div class="global-server-opt">
+                <div class="global-server-opt-info">
+                  <div class="global-server-opt-title">Server Actions</div>
+                  <div class="global-server-opt-desc">Quick restart workspaces, reload the server process, or shut down Easy MCP.</div>
+                </div>
+                <div class="server-action-btns" role="group" aria-label="Server Actions">
+                  <button type="button" class="btn btn-icon server-action-btn" id="restartQuickBtn" aria-label="Quick Restart" data-tip="Quick Restart — Keep active tunnels and links alive. Clear sessions, call history, snapshots, jobs, and server logs across all workspaces." onclick="restartServer('soft')">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                  </button>
+                  <button type="button" class="btn btn-icon btn-danger-ghost server-action-btn" id="restartFullBtn" aria-label="Full Restart" data-tip="Full Restart — Reload the Easy MCP server process and code from disk. Cloudflare Quick Tunnel URLs will change for all workspaces." onclick="confirmFullRestart()">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 4 22 9.5 16.5 9.5"/><path d="M20.4 9.5A9 9 0 1 0 11 21"/><path d="M17.5 13.5 22 21.5h-9l4.5-8z" stroke-width="1.9"/><line x1="17.5" y1="16.5" x2="17.5" y2="18.3" stroke-width="1.9"/><line x1="17.5" y1="20" x2="17.51" y2="20" stroke-width="2.2"/></svg>
+                  </button>
+                  <button type="button" class="btn btn-icon btn-danger-ghost server-action-btn" id="shutdownServerBtn" aria-label="Shut Down Server" data-tip="Shut Down Server — Stop Easy MCP, close active tunnels and sessions, and exit the server process cleanly." onclick="confirmShutdownServer()">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div id="restartMsg" class="global-restart-msg"></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ======================================================================= -->
+<!-- VIEW 2: ACTIVE WORKSPACE DASHBOARD (Fades In)                           -->
+<!-- ======================================================================= -->
+<div id="workspaceView" class="workspace-view" aria-hidden="true">
+  <!-- Sticky Top Navigation Strip -->
+  <header id="wsTopbar" class="ws-topbar">
+    <div class="ws-topbar-inner">
+      <div class="ws-topbar-left">
+        <button type="button" id="topbarLogoBtn" class="topbar-logo-btn" onclick="showLandingView({ from: 'workspace' })" title="Return to Workspaces">
+          <svg class="topbar-back-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          <span class="logo-mk logo-mk-sm">EASY MCP</span>
+        </button>
+
+        <nav class="ws-nav" role="tablist" aria-label="Workspace Sections">
+          <button type="button" role="tab" id="navMcp" class="ws-nav-btn active" aria-selected="true" data-ws-tab="mcp" onclick="setWorkspaceTab('mcp')">
+            <span>MCP</span>
+            <span class="ws-nav-warn-icon" id="navMcpWarnIcon" aria-hidden="true" title="Workspace folder or tunnel requires attention">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </span>
+          </button>
+          <button type="button" role="tab" id="navToolCalls" class="ws-nav-btn" aria-selected="false" data-ws-tab="tool-calls" onclick="setWorkspaceTab('tool-calls')">
+            <span>Tool Calls</span>
+          </button>
+          <button type="button" role="tab" id="navSecurity" class="ws-nav-btn" aria-selected="false" data-ws-tab="security" onclick="setWorkspaceTab('security')">
+            <span>Security</span>
+            <span class="ws-nav-warn-icon" id="navSecurityShellWarn" aria-hidden="true" title="Shell execution is enabled">
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </span>
+          </button>
+          <button type="button" role="tab" id="navProfiles" class="ws-nav-btn" aria-selected="false" data-ws-tab="profiles" onclick="setWorkspaceTab('profiles')">
+            <span>Profiles</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="ws-topbar-right">
+        <div class="topbar-ws-switcher" id="topbarWsSwitcher">
+          <div class="topbar-ws-pill" id="topbarWsBadge">
+            <span class="status-dot"></span>
+            <button type="button" id="statusLine" class="topbar-ws-name" aria-haspopup="menu" aria-expanded="false" onclick="handleTopbarWorkspaceClick(event)" ondblclick="startInlineWorkspaceRename()">INITIALIZING...</button>
+            <svg class="topbar-ws-chevron" id="wsSwitcherChevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            <button type="button" id="wsInlineRenameBtn" class="topbar-ws-rename-btn" style="display:none;" aria-label="Rename workspace" title="Rename workspace" onclick="event.stopPropagation(); startInlineWorkspaceRename()">
+              <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            </button>
+            <input type="text" id="wsNameInput" class="topbar-ws-input" maxlength="40" style="display:none;" aria-label="Workspace Name" onkeydown="handleInlineWorkspaceRenameKey(event)" onblur="commitInlineWorkspaceRename()">
+            <span id="wsStatusFlags" class="topbar-ws-flags" style="display:none;"></span>
+          </div>
+          <div id="wsSwitcherMenu" class="ws-switcher-menu" role="menu" aria-label="Switch Workspace" aria-hidden="true" style="display:none;"></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="container ws-main">
+    <!-- Danger / warning banners -->
+    <div class="danger-alert warn-alert" id="missingRootWarn">
+      <div class="alert-text"><strong>⚠ WORKSPACE FOLDER MISSING:</strong> The primary folder for this workspace no longer exists or is unreachable. Pick a valid folder to resume tool calls.</div>
+      <button type="button" class="btn alert-btn" onclick="pickFolder(this)">Choose Folder</button>
+    </div>
+    <div class="danger-alert" id="jailWarn">
+      <div class="alert-text"><strong>⚠ CRITICAL SECURITY ALERT:</strong> Workspace jail is completely disabled (<kbd>--dangerously-skip-jail</kbd>). Connected AI clients have unrestrained read, write, and command execution access to the entire file system.</div>
+      <button type="button" class="btn btn-danger-ghost alert-btn" onclick="saveSetting('skipJail', false)">Re-enable Workspace Jail</button>
+    </div>
+    <div class="alert-collapse" id="shellWarnCollapse" aria-hidden="true">
+      <div class="alert-collapse-inner">
+        <div class="danger-alert warn-alert" id="shellWarn">
+          <div class="alert-text"><strong>⚠ SHELL EXECUTION IS ON:</strong> Connected AI clients can run arbitrary OS commands, bypassing Workspace Jail, Secret Guard, and Undo Snapshots. Turn Shell off when you are done running tests or builds.</div>
+          <button type="button" class="btn alert-btn" onclick="saveSetting('disableShell', true)">Turn Shell Off</button>
+        </div>
+      </div>
+    </div>
+    <div class="danger-alert warn-alert" id="secretsWarn">
+      <div class="alert-text"><strong>⚠ SECRET GUARD IS OFF:</strong> AI clients can read, search, and modify <code>.env</code> files, private keys, certificates, and credentials inside your workspace.</div>
+      <button type="button" class="btn alert-btn" onclick="saveSetting('protectSecrets', true)">Re-enable Secret Guard</button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- PAGE 0: MCP (Endpoint, Connectors, Workspace, Tunnel, Server)       -->
+    <!-- =================================================================== -->
+    <section id="pageMcp" class="ws-page is-active" role="tabpanel" aria-labelledby="navMcp">
+      <div class="grid">
+        <!-- New Workspace Draft Banner (visible only while creating a new workspace) -->
+        <div class="card span-full new-ws-draft-banner" id="newWsDraftBanner" style="display:none;">
+          <div class="new-ws-draft-head">
+            <div>
+              <h2>New Workspace</h2>
+              <p class="muted">Configure your workspace name, folders, tunnel exposure, and MCP link type below.</p>
+            </div>
+            <div class="new-ws-draft-head-actions">
+              <button type="button" class="btn" onclick="cancelNewWorkspaceDraft()">Cancel</button>
+              <button type="button" class="btn btn-primary" id="createWsSubmitBtn" onclick="submitNewWorkspaceDraft(this)">Create</button>
+            </div>
+          </div>
+          <div class="new-ws-name-field">
+            <label class="profile-field-label" for="newWsName">Workspace Name</label>
+            <input type="text" class="input-text" id="newWsName" maxlength="40" placeholder="e.g. Backend API, Frontend, Docs" oninput="syncDraftWsName(this.value)" onkeydown="if(event.key==='Enter') submitNewWorkspaceDraft(document.getElementById('createWsSubmitBtn'))">
+            <div id="newWsFormMsg" class="ws-modal-msg"></div>
+          </div>
+        </div>
+
+        <!-- Card: MCP Endpoint & Quick Connectors -->
+        <div class="card span-full endpoint-compact-card" id="mcpEndpointCard">
+          <div class="card-header">
+            <div class="card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              MCP Endpoint
+            </div>
+            <span style="font-size: 11px; color: var(--muted);" id="stUptime">⏱ Uptime: --</span>
+          </div>
+
+          <div class="input-row">
+            <input type="text" class="input-text" id="mcpUrl" readonly value="(establishing tunnel...)">
+            <button class="btn btn-primary" id="copyLinkBtn" onclick="copyEl('mcpUrl', this)" title="Copy the active endpoint link shown in the field">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              Copy Link
+            </button>
+          </div>
+
+          <div class="connectors-strip">
+            <!-- Claude Web / Plugins -->
+            <a class="connector-card" href="https://claude.ai/plugins" target="_blank" rel="noopener noreferrer" title="Add custom MCP connector to Claude">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#D97757"/><g transform="translate(2.6 2.6) scale(0.783)"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z" fill="#FFF"/></g></svg>
+              <div class="connector-info">
+                <span class="c-name">Claude Plugins</span>
+                <span class="c-step">Add › Add custom connector</span>
+              </div>
+            </a>
+
+            <!-- ChatGPT Plugins -->
+            <a class="connector-card" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer" title="Add custom MCP server to ChatGPT">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect width="24" height="24" rx="5" fill="#10A37F"/><g transform="translate(3.2 3.2) scale(0.733)"><path d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z" fill="#FFF"/></g></svg>
+              <div class="connector-info">
+                <span class="c-name">ChatGPT Plugins</span>
+                <span class="c-step">Add › Add custom MCP server</span>
+              </div>
+            </a>
+
+            <!-- Gemini Connectors -->
+            <a class="connector-card" href="https://gemini.google.com/customize/connectors" target="_blank" rel="noopener noreferrer" title="Add connector to Gemini">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><defs><clipPath id="geminiStarClip"><path d="M12 2.4C12 7.7 16.3 12 21.6 12C16.3 12 12 16.3 12 21.6C12 16.3 7.7 12 2.4 12C7.7 12 12 7.7 12 2.4Z"/></clipPath><radialGradient id="geminiRed" gradientUnits="userSpaceOnUse" cx="10.2" cy="5.2" r="9.4"><stop offset="0%" stop-color="#EA4335"/><stop offset="48%" stop-color="#EA4335" stop-opacity="0.92"/><stop offset="100%" stop-color="#EA4335" stop-opacity="0"/></radialGradient><radialGradient id="geminiYellow" gradientUnits="userSpaceOnUse" cx="4.8" cy="12.2" r="8.8"><stop offset="0%" stop-color="#FBBC04"/><stop offset="48%" stop-color="#FBBC04" stop-opacity="0.95"/><stop offset="100%" stop-color="#FBBC04" stop-opacity="0"/></radialGradient><radialGradient id="geminiGreen" gradientUnits="userSpaceOnUse" cx="10.5" cy="19.2" r="8.8"><stop offset="0%" stop-color="#34A853"/><stop offset="45%" stop-color="#34A853" stop-opacity="0.92"/><stop offset="100%" stop-color="#34A853" stop-opacity="0"/></radialGradient><radialGradient id="geminiBlue" gradientUnits="userSpaceOnUse" cx="18.6" cy="12" r="10.2"><stop offset="0%" stop-color="#4285F4"/><stop offset="50%" stop-color="#4285F4" stop-opacity="0.95"/><stop offset="100%" stop-color="#4285F4" stop-opacity="0"/></radialGradient></defs><rect width="24" height="24" rx="5" fill="#171A23"/><g clip-path="url(#geminiStarClip)"><rect width="24" height="24" fill="#4285F4"/><rect width="24" height="24" fill="url(#geminiRed)"/><rect width="24" height="24" fill="url(#geminiYellow)"/><rect width="24" height="24" fill="url(#geminiGreen)"/><rect width="24" height="24" fill="url(#geminiBlue)"/></g></svg>
+              <div class="connector-info">
+                <span class="c-name">Gemini Connectors</span>
+                <span class="c-step">Add connector</span>
+              </div>
+            </a>
+          </div>
+        </div>
+
+        <!-- Card: Workspace & Folders -->
+        <div class="card workspace-card">
+          <div class="card-header">
+            <div class="card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+              Workspace Folders
+            </div>
+          </div>
+
+          <div id="workspaceFoldersList" class="ws-folders-list" role="list" aria-label="Workspace Folders"></div>
+          <div id="msg"></div>
+          <div class="ws-folders-footer">
+            <button type="button" class="btn ws-add-folder-btn" id="addFolderBtn" onclick="addWorkspaceFolder(this)">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>Add Folder</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Card: Link & Tunnel Exposure -->
+        <div class="card mcp-controls-card">
+          <div class="card-header">
+            <div class="card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              Link &amp; Exposure
+            </div>
+          </div>
+
+          <div class="sec-control-stack">
+            <div class="sec-control-row">
+              <span class="sec-control-label">Link</span>
+              <div class="pill-option-group" role="group" aria-label="MCP Link Mode">
+                <button type="button" id="linkModeUrlOnly" class="pill-option" onclick="setLinkMode(false)" title="Copy bare /w/.../mcp URL — AI clients authenticate via OAuth 2.1 Yes/No approval on this dashboard">URL Only · OAuth 2.1</button>
+                <button type="button" id="linkModeWithToken" class="pill-option" onclick="setLinkMode(true)" title="Append workspace token to URL for instant access without OAuth">URL + Token · Instant</button>
+              </div>
+            </div>
+
+            <div class="sec-control-row">
+              <span class="sec-control-label">Tunnel</span>
+              <div class="pill-option-group" role="group" aria-label="Workspace Tunnel Exposure">
+                <button type="button" id="tunCloudflare" class="pill-option" onclick="setTunnel('cloudflare')">Cloudflare</button>
+                <button type="button" id="tunFunnel" class="pill-option" onclick="setTunnel('funnel')">Tailscale</button>
+                <button type="button" id="tunNone" class="pill-option" onclick="setTunnel('none')">Local Only</button>
+              </div>
+            </div>
+            <div id="tunErrorRow" class="tun-error-row" style="display:none;">
+              <span id="tunError" class="tun-error-line"></span>
+              <button type="button" class="btn" id="wsManageTunnelsBtn" style="padding:4px 9px;font-size:11px;display:none;" onclick="navigateToGlobalTunnelManagement()">Manage Tunnels</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p class="disclaimer">Logos identify connection destinations only. Claude is a trademark of Anthropic PBC; ChatGPT / OpenAI marks are trademarks of OpenAI OpCo, LLC; Gemini is a trademark of Google LLC.<br>Easy MCP is not affiliated with, endorsed by, sponsored by, or approved by Anthropic, OpenAI or Google.</p>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- PAGE 1: TOOL CALLS                                                  -->
+    <!-- =================================================================== -->
+    <section id="pageToolCalls" class="ws-page" role="tabpanel" aria-labelledby="navToolCalls" hidden>
+      <div class="grid">
+        <!-- Compact Telemetry Summary -->
+        <div class="card span-full telemetry-card" id="telemetryCard">
+          <div class="telemetry-row">
+            <div class="telemetry-col telemetry-clickable" id="callsCell" tabindex="0" role="button" title="Jump to Recent Tool Calls" onclick="scrollToCard('callsCard')">
+              <div class="telemetry-val" id="stCalls">0</div>
+              <div class="telemetry-lbl">Total Calls</div>
+            </div>
+            <div class="telemetry-col telemetry-clickable" id="errorsCell" tabindex="0" role="button" title="Filter Recent Tool Calls to Errors" onclick="jumpToErrorCalls()">
+              <div class="telemetry-val" id="stErrors">0</div>
+              <div class="telemetry-lbl">Errors Encountered</div>
+            </div>
+            <div class="telemetry-col telemetry-clickable" id="sessionsCell" tabindex="0" role="button" title="Jump to Active Sessions" onclick="scrollToCard('sessionsCard')">
+              <div class="telemetry-val" id="stSessions">0</div>
+              <div class="telemetry-lbl">Active Sessions</div>
+            </div>
+            <div class="telemetry-col telemetry-clickable" id="toolsCell" tabindex="0" role="button" title="View registered tools" onclick="openToolList()">
+              <div class="telemetry-val telemetry-icon-val" id="stTools" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+              </div>
+              <div class="telemetry-lbl">View Tools</div>
+            </div>
+            <div class="telemetry-col telemetry-clickable" id="profileCell" tabindex="0" role="button" title="Manage active profile" onclick="setWorkspaceTab('profiles')">
+              <div class="telemetry-val telemetry-profile-val" id="stActiveProfile">—</div>
+              <div class="telemetry-lbl">Active Profile</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card: Recent tool call history -->
+        <div class="card span-full" id="callsCard">
+          <div class="card-header calls-card-header">
+            <div class="card-title">Recent Tool Calls <span class="muted mono" id="callsCount">(0)</span></div>
+            <div class="calls-toolbar">
+              <div class="search-input-wrap">
+                <input type="search" id="callsSearch" class="calls-search" placeholder="Filter by file, tool, or error…" oninput="setCallsSearch(this.value)">
+                <button type="button" id="callsSearchClearBtn" class="search-clear-btn" aria-label="Clear filter" title="Clear filter" style="display:none;" onclick="clearCallsSearch()">
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+              <div class="calls-filters" id="callsFilters">
+                <button type="button" class="term-filter active" data-call-filter="all" onclick="setCallsFilter('all')">All</button>
+                <button type="button" class="term-filter" data-call-filter="writes" onclick="setCallsFilter('writes')">Writes</button>
+                <button type="button" class="term-filter" data-call-filter="errors" onclick="setCallsFilter('errors')">Errors</button>
+              </div>
+              <button type="button" class="btn" style="padding:4px 10px;font-size:11px;" onclick="exportCallHistory(this)" title="Export visible call history as Markdown">Export</button>
+            </div>
+          </div>
+          <div class="scroll-box scroll-no-x edge-scroll">
+            <table class="calls-table">
+              <colgroup>
+                <col style="width:52px">
+                <col>
+              </colgroup>
+              <thead><tr><th>#</th><th>Tools Called</th></tr></thead>
+              <tbody id="callsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Card: Active sessions + session event history -->
+        <div class="card span-full" id="sessionsCard">
+          <div class="card-header">
+            <div class="card-title">Active Sessions <span class="muted mono" id="sessionsCount">(0)</span><span style="font-size:11px;color:var(--muted);text-transform:none;letter-spacing:0;font-weight:400;">· auto-expires after 8h idle</span></div>
+            <div class="session-controls">
+              <label class="check-pill" title="Hide 0-call initialize handshakes and health probes">
+                <input type="checkbox" id="hideZeroCall" onchange="renderSessions(lastDashboard)">
+                Hide 0-call
+              </label>
+              <button class="btn" type="button" style="padding:4px 10px;font-size:11px;" onclick="clearSessions(this)">Clear</button>
+            </div>
+          </div>
+          <div class="scroll-box edge-scroll">
+            <table>
+              <thead><tr><th>Transport</th><th>Session</th><th>Created</th><th>Last activity</th><th>Calls</th></tr></thead>
+              <tbody id="sessionsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Card: Session Events -->
+        <div class="card span-full" id="sessionEventsCard">
+          <div class="card-header">
+            <div class="card-title">Session Events <span class="muted mono" id="sessionEventsCount">(0)</span></div>
+          </div>
+          <div id="sessionEvents" class="mono muted session-events-box"></div>
+        </div>
+
+        <!-- Card: Background Jobs (directly below Active Sessions, conditionally shown) -->
+        <div class="card span-full jobs-panel" id="jobsCard">
+          <div class="card-header">
+            <div class="card-title">Active Background Jobs <span class="muted mono" id="jobsCount">(0)</span></div>
+          </div>
+          <div class="scroll-box scroll-no-x edge-scroll">
+            <table class="jobs-table">
+              <colgroup>
+                <col style="width:82px">
+                <col>
+                <col style="width:128px">
+                <col style="width:94px">
+                <col style="width:124px">
+              </colgroup>
+              <thead><tr><th>Job</th><th>Command</th><th>Status</th><th>Started</th><th>Action</th></tr></thead>
+              <tbody id="jobsBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Card: Active CLI REPL Sessions (conditionally shown when a CLI Sandbox REPL is running) -->
+        <div class="card span-full jobs-panel" id="replCard">
+          <div class="card-header">
+            <div class="card-title">Active CLI REPL Sessions <span class="muted mono" id="replCount">(0)</span></div>
+          </div>
+          <div class="scroll-box scroll-no-x edge-scroll">
+            <table class="jobs-table">
+              <colgroup>
+                <col style="width:140px">
+                <col style="width:84px">
+                <col style="width:140px">
+                <col>
+                <col style="width:120px">
+              </colgroup>
+              <thead><tr><th>CLI</th><th>PID</th><th>State</th><th>Last Activity</th><th>Action</th></tr></thead>
+              <tbody id="replBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Card: Transport & HTTP errors -->
+        <div class="card span-full" id="transportCard" style="display:none;">
+          <div class="card-header">
+            <div class="card-title">Transport &amp; HTTP Errors <span class="muted mono" id="transportCount">(0)</span></div>
+            <div class="session-controls">
+              <span style="font-size:11px;color:var(--muted);">400 / 401 / 403 / 413 / aborted requests on MCP endpoints</span>
+              <button class="btn" type="button" style="padding:4px 10px;font-size:11px;" onclick="clearTransportErrors(this)">Clear</button>
+            </div>
+          </div>
+          <div class="scroll-box edge-scroll">
+            <table>
+              <thead><tr><th>Time</th><th>Status</th><th>Endpoint</th><th>Size</th><th>Details</th></tr></thead>
+              <tbody id="transportBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- PAGE 2: SECURITY (Policies, OAuth, Tokens)                          -->
+    <!-- =================================================================== -->
+    <section id="pageSecurity" class="ws-page" role="tabpanel" aria-labelledby="navSecurity" hidden>
+      <div class="security-page-grid">
+        <!-- Left Column: Security & Access Policies (Vertical) -->
+        <div class="card security-card">
+          <div class="card-header">
+            <div class="card-title">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              Security &amp; Access Policies
+            </div>
+          </div>
+
+          <div class="toggle-group">
+            <div class="toggle-item" id="readOnlyRow" data-tip="The AI can read and search files but cannot write, edit, delete, or run shell/preset commands. Good for code review and Q&amp;A sessions.">
+              <div class="toggle-meta">
+                <div class="t-title">Read-Only Mode <span class="pill info profile-override-pill" id="readOnlyProfileOverrideBadge" style="display:none;"></span></div>
+                <div class="t-desc">Prohibits all file writes, deletions, and command execution</div>
+              </div>
+              <label class="switch" id="readOnlySwitch">
+                <input type="checkbox" id="togReadOnly" onchange="toggleReadOnly(this.checked)">
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="toggle-item" id="disableShellRow" data-tip="Shell is off by default. The model reasons and searches on its own cloud VM; Easy MCP only syncs files. Turn shell on only for local test runs or builds — the model will ask when it needs it.">
+              <div class="toggle-meta">
+                <div class="t-title">Disable Shell Execution <span class="pill info profile-override-pill" id="shellProfileOverrideBadge" style="display:none;"></span></div>
+                <div class="t-desc">Shell is OFF by default. Turn shell on only when the model needs to run tests or a build on this machine.</div>
+              </div>
+              <label class="switch" id="disableShellSwitch">
+                <input type="checkbox" id="togDisableShell" onchange="toggleDisableShell(this.checked)">
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="toggle-item" data-tip="Removes the workspace jail: the AI can reach the whole filesystem instead of just the workspace folders. Only for isolated VMs or a VPS. Dangerous on your main machine.">
+              <div class="toggle-meta">
+                <div class="t-title" style="color: var(--err);">⚠ Disable Workspace Jail</div>
+                <div class="t-desc">Allows AI to access the entire filesystem instead of just the workspace folders. <strong>Dangerous.</strong></div>
+              </div>
+              <label class="switch danger">
+                <input type="checkbox" id="togSkipJail" onchange="toggleJail(this.checked)">
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="toggle-item" data-tip="Blocks the AI from reading, outlining, searching, or editing sensitive files (.env, private keys, certificates, credentials) while still allowing safe templates like .env.example and *.pub.">
+              <div class="toggle-meta">
+                <div class="t-title">Protect Secrets (<code>.env</code>, keys)</div>
+                <div class="t-desc">Blocks access to <code>.env</code>, private keys (<code>.pem</code>/<code>.key</code>), and credential files</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="togProtectSecrets" onchange="toggleProtectSecrets(this.checked)">
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="toggle-item" data-tip="Human-allowlisted commands for run_preset (e.g. npm test, pytest, cargo test). Executed with shell: false even while arbitrary Shell is OFF. Stored in ~/.easy-mcp/config.json.">
+              <div class="toggle-meta">
+                <div class="t-title">Allowlisted Presets (<code>run_preset</code>)</div>
+                <div class="t-desc" id="presetsSummary">0 configured · runs allowlisted commands without a shell</div>
+              </div>
+              <button type="button" class="btn" style="padding:6px 11px;font-size:11.5px;flex-shrink:0;margin-left:14px;" onclick="openPresetsDrawer()">Manage Presets</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Active Workspace Token (Top) + OAuth Access (Bottom) -->
+        <div class="security-right-col">
+          <!-- Card: Active Token -->
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+                <span id="secActiveTokenHeading">Active Workspace Token</span>
+              </div>
+              <span id="secTokenSource" style="display:none;"></span>
+            </div>
+
+            <div class="input-row token-input-row">
+              <input type="text" class="input-text token-display-input is-masked" id="secMasterToken" readonly autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" value="">
+              <button class="btn btn-icon" type="button" id="secMasterTokenToggleBtn" aria-label="Show token" title="Show token" aria-pressed="false" data-revealed="false" onclick="toggleMaskMasterToken(this)">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+              </button>
+              <button class="btn btn-icon btn-danger-ghost" type="button" id="secRotateTokenBtn" aria-label="Rotate Token" title="Rotate Token" onclick="openRotateModal()">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              </button>
+              <button class="btn btn-icon" type="button" id="secCopyTokenBtn" aria-label="Copy token" title="Copy token" onclick="copyMasterToken(this)">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Card: OAuth Access -->
+          <div class="card oauth-card">
+            <div class="card-header">
+              <div class="card-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                OAuth Access
+              </div>
+              <button class="btn btn-danger-ghost" type="button" id="revokeOAuthBtn" style="padding:5px 10px; font-size:11px; flex-shrink:0;" onclick="revokeOAuth(this)">Revoke Workspace Access</button>
+            </div>
+
+            <div class="toggle-item" style="padding-top:0;border-bottom:none;">
+              <div class="toggle-meta">
+                <div class="t-title">Approved Clients</div>
+                <div class="t-desc" id="oauthSummary">0 Approved Clients</div>
+              </div>
+              <button type="button" class="btn" id="wsSeeAllOAuthBtn" style="padding:5px 11px;font-size:11.5px;flex-shrink:0;margin-left:14px;" onclick="openOAuthDrawer('', { scope: 'workspace' })">See All</button>
+            </div>
+
+            <div class="oauth-lifetimes-footer">
+              <div class="sec-inline-divider"></div>
+              <div class="sec-title"><span>Token Lifetimes</span></div>
+              <div class="lifetime-grid">
+                <div class="lifetime-tile">
+                  <span class="lifetime-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+                  </span>
+                  <div class="lifetime-name">Workspace</div>
+                  <div class="lifetime-sub">Persists until rotated</div>
+                </div>
+                <div class="lifetime-tile">
+                  <span class="lifetime-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                  </span>
+                  <div class="lifetime-name">OAuth Access</div>
+                  <div class="lifetime-sub">24 hours</div>
+                </div>
+                <div class="lifetime-tile">
+                  <span class="lifetime-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+                  </span>
+                  <div class="lifetime-name">OAuth Refresh</div>
+                  <div class="lifetime-sub">Persists until revoked</div>
+                </div>
+                <div class="lifetime-tile">
+                  <span class="lifetime-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                  </span>
+                  <div class="lifetime-name">SSE Session</div>
+                  <div class="lifetime-sub">Ephemeral per stream</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- PAGE 3: PROFILES (Master-Detail: Left Selector + Right Config)      -->
+    <!-- =================================================================== -->
+    <section id="pageProfiles" class="ws-page" role="tabpanel" aria-labelledby="navProfiles" hidden>
+      <div class="profiles-page-grid" id="profilesPageGrid">
+        <!-- Left Column: Built In / Custom Switch + Vertical Profile Selector -->
+        <div class="profiles-sidebar-col">
+          <div class="profiles-scope-switch tun-group" id="profilesScopeSwitch" role="tablist" aria-label="Profile Category">
+            <button type="button" role="tab" id="profTabBuiltIn" class="tun-btn active" aria-selected="true" data-profiles-scope="builtin" onclick="setProfilesSelectorScope('builtin')">Built In</button>
+            <button type="button" role="tab" id="profTabCustom" class="tun-btn" aria-selected="false" data-profiles-scope="custom" onclick="setProfilesSelectorScope('custom')">Custom</button>
+          </div>
+          <div class="card profiles-available-card" id="profilesAvailableCard">
+            <div class="sec-title profiles-available-head">
+              <span id="profilesSelectorTitle">Built In</span>
+              <span class="mono muted" id="profilesMetaCount" style="font-size:11px;font-weight:500;">0</span>
+            </div>
+            <div class="profiles-selector-scroll-wrap" id="profilesListWrap">
+              <div id="profilesList" class="profile-selector-list" role="listbox" aria-label="Available Profiles"></div>
+            </div>
+            <div class="profiles-selector-foot" id="profilesSelectorFoot" style="display:none;">
+              <button type="button" class="btn btn-primary profiles-new-btn" id="newProfileBtn" onclick="openNewProfilePanel()">+ New Profile</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Card: Profile Configuration / Creator -->
+        <div class="card profiles-pane-editor" id="profileDetailPane">
+          <div class="profile-detail-head">
+            <div class="profile-detail-head-row">
+              <div style="min-width:0;flex:1;">
+                <h2 id="profileDetailHeading">Select a Profile</h2>
+                <div class="profile-editor-meta-row">
+                  <span class="mono muted" id="profileEditorIdTag"></span>
+                  <span id="profileEditorBadges" class="profile-editor-badges"></span>
+                </div>
+              </div>
+              <div class="profile-detail-head-actions">
+                <button type="button" class="btn btn-activate" id="profActivateBtn" style="padding:6px 12px;font-size:12px;display:none;" onclick="activateSelectedProfile(this)">Activate</button>
+                <button type="button" class="btn btn-primary" id="profModifyBtn" style="padding:6px 14px;font-size:12px;display:none;" onclick="startForkBuiltInProfile()">Modify</button>
+                <button type="button" class="btn" id="profCancelForkBtn" style="padding:6px 12px;font-size:12px;display:none;" onclick="cancelForkBuiltInProfile()">Cancel</button>
+                <span class="prof-save-group" id="profSaveGroup" style="display:none;">
+                  <button type="button" class="btn btn-primary" id="profSaveBtn" style="padding:6px 14px;font-size:12px;display:none;" onclick="saveProfileEditor(this)">Save</button>
+                  <button type="button" class="btn btn-icon-sm prof-discard-btn is-slot-hidden" id="profDiscardBtn" style="display:none;" aria-label="Discard unsaved changes" aria-hidden="true" tabindex="-1" disabled title="Discard unsaved changes and restore saved profile" onclick="discardCurrentProfileDraft()">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                  </button>
+                </span>
+                <button type="button" class="btn btn-icon-sm" id="profDuplicateBtn" style="display:none;" aria-label="Duplicate profile" title="Duplicate this custom profile" onclick="duplicateSelectedCustomProfile()">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </button>
+                <button type="button" class="btn btn-icon-sm btn-danger-ghost" id="profDeleteBtn" style="display:none;" aria-label="Delete profile" title="Delete this custom profile" onclick="deleteSelectedProfile(this)">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="profile-detail-scroll-wrap" id="profileDetailScrollWrap">
+            <div class="profile-detail-content" id="profileDetailContent">
+              <div id="profileDetailEmpty" class="profile-detail-empty">
+              <p class="muted">Select a profile on the left to inspect or configure its details, tool policies, language settings, or CLI sandbox entries.</p>
+            </div>
+
+            <div id="newProfileCreator" class="key-form" style="display:none;">
+              <div>
+                <div class="profile-field-head">
+                  <label class="profile-field-label" for="newProfileNameInput" style="margin-bottom:0;">Name</label>
+                  <span class="mono muted" id="newProfileNameCount" style="font-size:10.5px;">0/30</span>
+                </div>
+                <input type="text" class="input-text" id="newProfileNameInput" maxlength="30" placeholder="Profile name (e.g. Review Only, Unity C#)">
+              </div>
+              <div>
+                <div class="profile-field-head">
+                  <label class="profile-field-label" for="newProfileDescInput" style="margin-bottom:0;">Description</label>
+                  <span class="mono muted" id="newProfileDescCount" style="font-size:10.5px;">0/150</span>
+                </div>
+                <textarea class="input-text profile-desc-textarea" id="newProfileDescInput" maxlength="150" rows="3" placeholder="Describe when to use this profile"></textarea>
+              </div>
+              <div>
+                <label class="profile-field-label" for="newProfileKindSelect">Profile Type</label>
+                <select class="input-text profile-select" id="newProfileKindSelect" style="width:100%;">
+                  <option value="standard">Standard</option>
+                  <option value="csharp">C# / .NET</option>
+                  <option value="rust">Rust / Cargo</option>
+                  <option value="node">Node.js / TS</option>
+                  <option value="python">Python</option>
+                  <option value="cli_restricted">CLI Sandbox</option>
+                  <option value="custom">Blank Custom (Empty Allowlist)</option>
+                </select>
+              </div>
+              <div class="key-form-foot">
+                <span class="muted" style="font-size:11px;">Stored in <code>~/.easy-mcp/profiles.json</code></span>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn" style="padding:5px 10px;font-size:11px;" onclick="closeProfileDetailDrawer()">Cancel</button>
+                  <button type="button" class="btn btn-primary" style="padding:5px 12px;font-size:11px;" onclick="createNewProfileFromTemplate(this)">Create</button>
+                </div>
+              </div>
+            </div>
+
+              <div id="profileEditorSection" style="display:none;">
+                <div id="profileEditorBody"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- First-visit intro -->
+<div id="introOverlay" role="dialog" aria-modal="true" onclick="if(event.target===this) closeIntro()">
+  <div id="introCard">
+    <h2>Welcome to Easy MCP</h2>
+    <p>Easy MCP connects your local project folders to web AI clients through the <strong>built-in MCP connector</strong> of Gemini, Claude or ChatGPT — the standard, official way those clients talk to tools. <strong>No wrapper, no proxy, no browser automation, no cookies, no login scraping.</strong> You chat in the web AI yourself; the model calls these tools through its own connector.</p>
+    <p>What the tools do is replace manual hand operations: reading a file, editing code, listing a folder — the same things you would copy-paste by hand, automated.</p>
+    <p>All reasoning and web search happen on the model's cloud infrastructure. <strong>Nothing runs on this machine unless you grant it:</strong> file access is jailed to your workspace folder, and shell is off by default — it is almost only needed to run tests, and the model will ask when it does.</p>
+    <p>Keep your MCP link private — it is the key to this workspace.</p>
+    <button class="btn" onclick="closeIntro()" style="margin-top:6px;padding:9px 22px;">Got it</button>
+  </div>
+</div>
+
+<script src="/dashboard/app.js" defer></script>
+
+<!-- Global Slide-Out Drawers (Tool Detail, Tool List, Console, OAuth Clients, Presets) -->
+<div id="callDrawerOverlay" onclick="closeCallDetail()"></div>
+<aside id="callDrawer" aria-hidden="true">
+  <div class="call-drawer-head">
+    <div class="call-drawer-top">
+      <div id="callDrawerTitle" class="call-drawer-title"></div>
+      <div class="call-drawer-top-actions">
+        <span id="callDrawerHeadActions" class="call-drawer-head-actions"></span>
+        <button class="btn call-drawer-wide-btn" id="callDrawerWideBtn" type="button" onclick="toggleCallDrawerWide()" title="Toggle wide drawer view" aria-pressed="false">Wide</button>
+        <button class="btn" type="button" onclick="closeCallDetail()">Close</button>
+      </div>
+    </div>
+    <div id="callDrawerHeaderMeta"></div>
+  </div>
+  <div id="callDrawerBody"></div>
+</aside>
+
+<div id="toolDrawerOverlay" onclick="closeToolList()"></div>
+<aside id="toolDrawer" aria-hidden="true">
+  <div class="drawer-head">
+    <h2>Registered Tools</h2>
+    <button class="btn" type="button" onclick="closeToolList()">Close</button>
+  </div>
+  <div class="tool-drawer-controls">
+    <div class="search-input-wrap tool-drawer-search-wrap">
+      <input type="search" id="toolSearchInput" class="calls-search tool-drawer-search" placeholder="Filter tools by name, category, or description…" oninput="setToolDrawerSearch(this.value)">
+      <button type="button" id="toolSearchClearBtn" class="search-clear-btn" aria-label="Clear tool filter" title="Clear filter" style="display:none;" onclick="clearToolDrawerSearch()">
+        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <label class="check-pill" style="font-size:11px;flex-shrink:0;" title="Hide tools blocked by the active profile or hidden by current dashboard policies">
+      <input type="checkbox" id="toolHideLockedCb" onchange="setToolDrawerHideLocked(this.checked)">
+      <span>Hide Blocked / Hidden</span>
+    </label>
+  </div>
+  <div id="toolDrawerBody"></div>
+</aside>
+<div id="toolHoverCard" aria-hidden="true"></div>
+
+<div id="consoleDrawerOverlay" onclick="closeConsoleDrawer()"></div>
+<aside id="consoleDrawer" aria-hidden="true">
+  <div class="drawer-head" style="margin-bottom:12px;">
+    <h2 style="font-family:'JetBrains Mono',monospace;display:flex;align-items:center;gap:8px;color:#f5f0eb;">
+      <span style="color:var(--gold);">&gt;_</span> Easy MCP Console
+    </h2>
+    <div style="display:flex;gap:6px;">
+      <button class="btn" type="button" style="padding:6px 10px;font-size:11px;" onclick="copyConsoleLog(this)">Copy</button>
+      <button class="btn btn-danger-ghost" type="button" style="padding:6px 10px;font-size:11px;" onclick="clearConsoleLog(this)">Clear</button>
+      <button class="btn" type="button" style="padding:6px 10px;font-size:11px;" onclick="closeConsoleDrawer()">Close</button>
+    </div>
+  </div>
+  <div class="term-toolbar">
+    <div class="term-filters" id="consoleFilters">
+      <button type="button" class="term-filter active" data-cfilter="all" onclick="setConsoleFilter('all')">All</button>
+      <button type="button" class="term-filter" data-cfilter="tool" onclick="setConsoleFilter('tool')">Tool Calls</button>
+      <button type="button" class="term-filter" data-cfilter="server" onclick="setConsoleFilter('server')">Server / Tunnel</button>
+      <button type="button" class="term-filter" data-cfilter="error" onclick="setConsoleFilter('error')">Errors</button>
+    </div>
+    <label class="check-pill" style="color:#a79a8c;">
+      <input type="checkbox" id="consoleAutoScroll" checked>
+      Follow tail
+    </label>
+  </div>
+  <div class="term-viewport" id="consoleViewport">
+    <div class="muted">Waiting for server &amp; tool activity…</div>
+  </div>
+  <div class="term-live-slot" id="consoleLiveSlot" style="display:none;"></div>
+  <div class="term-foot">
+    <span id="consoleMeta">0 lines</span>
+    <span>Click any tool line for full arguments &amp; diff</span>
+  </div>
+</aside>
+
+<div id="oauthDrawerOverlay" onclick="closeOAuthDrawer()"></div>
+<aside id="oauthDrawer" aria-hidden="true">
+  <div class="drawer-head">
+    <h2>Approved OAuth Clients</h2>
+    <div style="display:flex;gap:6px;">
+      <button class="btn btn-danger-ghost" type="button" id="oauthDrawerRevokeBtn" style="padding:6px 10px;font-size:11px;" onclick="revokeOAuthFromDrawer(this)">Revoke All</button>
+      <button class="btn" type="button" onclick="closeOAuthDrawer()">Close</button>
+    </div>
+  </div>
+  <div id="oauthDrawerBody"></div>
+</aside>
+
+<div id="presetsDrawerOverlay" onclick="closePresetsDrawer()"></div>
+<aside id="presetsDrawer" aria-hidden="true">
+  <div class="drawer-head">
+    <h2>Allowlisted Presets (<code>run_preset</code>)</h2>
+    <button class="btn" type="button" onclick="closePresetsDrawer()">Close</button>
+  </div>
+  <p class="muted" style="font-size:12px;line-height:1.5;margin-bottom:14px;">
+    Presets let the AI run specific commands with <code>shell: false</code> even while arbitrary Shell is OFF. Stored exclusively in <code>~/.easy-mcp/config.json</code> outside your project folder.
+  </p>
+
+  <div class="sec-section">
+    <div class="sec-title">
+      <span>Configured Presets</span>
+      <span class="mono muted" id="presetsDrawerMeta">0 active</span>
+    </div>
+    <div id="presetsList" class="preset-list"></div>
+    <div id="presetTestResult" style="display:none;"></div>
+  </div>
+
+  <div class="sec-section">
+    <div class="sec-title">
+      <span id="presetFormTitle">Add Preset</span>
+      <button type="button" class="btn" id="presetCancelEditBtn" style="display:none;padding:3px 9px;font-size:11px;" onclick="resetPresetForm()">Cancel Edit</button>
+    </div>
+    <div class="key-form" id="presetForm">
+      <div class="preset-form-row">
+        <input type="text" class="input-text" id="presetNameInput" maxlength="64" placeholder="Preset name (e.g. test, lint, build)">
+        <div class="tun-group" title="Where this preset is active">
+          <button type="button" id="presetScopeWorkspace" class="tun-btn active" onclick="setPresetFormScope('workspace')">This Workspace</button>
+          <button type="button" id="presetScopeGlobal" class="tun-btn" onclick="setPresetFormScope('global')">Global</button>
+        </div>
+      </div>
+      <input type="text" class="input-text" id="presetCmdInput" placeholder="Command (e.g. npm test or node --test)" oninput="updatePresetPreview()" onkeydown="if(event.key==='Enter'){event.preventDefault();savePresetForm(document.getElementById('presetSaveBtn'));}">
+      <div id="presetPreview" class="preset-preview"></div>
+      <div class="preset-form-row">
+        <input type="text" class="input-text" id="presetDescInput" maxlength="200" placeholder="Description for AI (optional, e.g. Run unit test suite)">
+        <input type="text" class="input-text" id="presetCwdInput" maxlength="300" list="presetCwdRootsList" placeholder="Working folder (optional, e.g. packages/web or @alias)" title="Relative folder inside primary root or mounted @alias root. Leave empty for primary root.">
+        <datalist id="presetCwdRootsList"></datalist>
+      </div>
+      <div class="preset-options-row">
+        <label class="check-pill" style="font-size:11.5px;color:var(--text);">
+          <input type="checkbox" id="presetReadOnlyCb">
+          <span>Safe for Read-Only Mode <span class="muted">(e.g. lint, typecheck — still requires <code>mcp:shell</code> scope)</span></span>
+        </label>
+      </div>
+      <div id="presetShellWarnBox" class="modal-warn preset-shell-warn" style="display:none;">
+        <div><strong>Shell Interpreter Detected:</strong> Running <code id="presetShellBinName">shell</code> can bypass <code>shell: false</code> restrictions.</div>
+        <label class="check-pill" style="margin-top:6px;font-size:11.5px;color:var(--text);">
+          <input type="checkbox" id="presetAllowShellCb">
+          <span>I understand and explicitly allow this shell binary in this preset</span>
+        </label>
+      </div>
+      <div class="key-form-foot">
+        <span class="muted" style="font-size:11px;">Parsed as argv array (no <code>&amp;&amp;</code>, <code>|</code>, <code>;</code>)</span>
+        <button type="button" class="btn btn-primary" id="presetSaveBtn" style="padding:8px 16px;font-size:12px;" onclick="savePresetForm(this)">Save Preset</button>
+      </div>
+      <div id="presetFormMsg"></div>
+    </div>
+  </div>
+
+  <div class="sec-section">
+    <div class="sec-title">
+      <span>Suggested from Project</span>
+      <button type="button" class="btn" style="padding:3px 9px;font-size:11px;" onclick="loadPresetSuggestions()">Refresh</button>
+    </div>
+    <div id="presetSuggestions" class="preset-sugg-list"><div class="muted" style="font-size:11.5px;">Scanning project manifests…</div></div>
+  </div>
+</aside>
+
+<div id="cliToolDrawerOverlay" onclick="closeCliToolDrawer()"></div>
+<aside id="cliToolDrawer" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="cliToolDrawerTitle">
+  <div class="cli-drawer-top-blur" aria-hidden="true"></div>
+  <div class="cli-drawer-float-head">
+    <h2 id="cliToolDrawerTitle">Add CLI Tool</h2>
+    <div class="cli-drawer-head-actions">
+      <button type="button" class="btn" style="padding:6px 12px;font-size:12px;" onclick="closeCliToolDrawer()">Cancel</button>
+      <button type="button" class="btn btn-primary" id="cliToolSaveBtn" style="padding:6px 14px;font-size:12px;" onclick="applyCliToolFormToDraft()">Save</button>
+    </div>
+  </div>
+  <div class="cli-drawer-scroll" id="cliToolDrawerBody"></div>
+</aside>
+
+<!-- Global Modals -->
+<div id="oauthApprovalOverlay" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <h2>Approve MCP Client Access?</h2>
+    <p>An AI client is requesting access to Easy MCP server. Please confirm the details and that the verification code matches the one on your browser tab.</p>
+    <div class="verify-code-box">
+      <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);">Verification Code</div>
+      <div class="verify-code-val" id="oauthPopCode">------</div>
+    </div>
+    <div style="background:var(--input-bg);border:1px solid var(--border);border-radius:9px;padding:10px 12px;font-size:12px;margin-bottom:10px;word-break:break-all;">
+      <div><strong>Client:</strong> <span id="oauthPopClient">—</span></div>
+      <div style="margin-top:4px;"><strong>Requested Scope:</strong> <code id="oauthPopScope">—</code></div>
+      <div style="margin-top:4px;"><strong>Redirect Host:</strong> <code id="oauthPopHost">—</code></div>
+      <div style="margin-top:4px;"><strong>Callback URI:</strong> <code id="oauthPopUri">—</code></div>
+    </div>
+    <div class="modal-warn" id="oauthPopLoopback" style="display:none;">
+      <strong>Localhost callback:</strong> Only approve if you just started this login yourself on this machine.
+    </div>
+    <div id="oauthPopTimer" class="mono muted" style="font-size:11px;margin-bottom:12px;"></div>
+    <div style="display:flex;gap:10px;">
+      <button type="button" class="btn" id="oauthPopNo" style="flex:1;" onclick="decideOAuth('deny', this)">No — Deny</button>
+      <button type="button" class="btn btn-primary" id="oauthPopYes" style="flex:1;" onclick="decideOAuth('approve', this)">Yes — Approve Access</button>
+    </div>
+  </div>
+</div>
+
+<div id="rotateTokenOverlay" role="dialog" aria-modal="true" onclick="if(event.target===this) closeRotateModal()">
+  <div class="modal-card">
+    <h2 id="rotateModalTitle" style="color:var(--err);">Rotate Master Token?</h2>
+    <div class="modal-warn" id="rotateModalWarn">
+      <strong>Warning:</strong> Rotating immediately replaces your active Master Token. All existing <strong>Tailscale Funnel</strong> and <strong>Cloudflare</strong> direct token links (<code>/mcp/&lt;token&gt;</code>) will stop working and require updating.
+    </div>
+    <label class="check-pill" id="rotSeverRow" style="color:var(--text);font-size:12px;align-items:flex-start;margin-bottom:14px;">
+      <input type="checkbox" id="rotSeverAll" checked style="margin-top:2px;">
+      <span>Sever all active connections &amp; revoke all OAuth clients/tokens (all connected Tailscale &amp; Cloudflare clients must re-login)</span>
+    </label>
+    <div id="rotateModalMsg" style="font-size:12px;color:var(--err);margin-bottom:8px;"></div>
+    <div style="display:flex;gap:10px;">
+      <button type="button" class="btn" style="flex:1;" onclick="closeRotateModal()">Cancel</button>
+      <button type="button" class="btn btn-danger-ghost" id="rotateModalConfirmBtn" style="flex:1;background:rgba(239,68,68,.16);" onclick="confirmRotateToken(this)">Rotate Master Token Now</button>
+    </div>
+  </div>
+</div>
+
+<div id="releaseNotesOverlay" onclick="if(event.target===this) closeReleaseNotesModal()">
+  <div class="modal-card release-notes-card" id="releaseNotesModal" role="dialog" aria-modal="true" aria-labelledby="releaseNotesTitle">
+    <div class="release-notes-head">
+      <div>
+        <h2 id="releaseNotesTitle">What's New · v__EASY_MCP_VERSION__</h2>
+        <div class="mono muted" id="releaseNotesSubtitle" style="font-size:11px;">Release Notes</div>
+      </div>
+      <button type="button" class="btn" style="padding:6px 12px;font-size:12px;" onclick="closeReleaseNotesModal()">Close</button>
+    </div>
+    <div id="releaseNotesBody" class="release-notes-body">
+      <div class="muted" style="font-size:12.5px;">Loading release notes…</div>
+    </div>
+    <div class="release-notes-foot">
+      <a class="landing-meta-link" id="releaseNotesGithubLink" href="https://github.com/doc-shashank/easy-mcp/releases" target="_blank" rel="noopener noreferrer">
+        <span>View on GitHub Releases ↗</span>
+      </a>
+    </div>
+  </div>
+</div>
+
+<div id="revertModalOverlay" role="dialog" aria-modal="true" onclick="if(event.target===this) closeRevertModal()">
+  <div class="modal-card revert-modal-card">
+    <h2 id="revertModalTitle">Revert File Changes</h2>
+    <p id="revertModalDesc">Select which file changes from this tool call to roll back.</p>
+    <div id="revertModalAtomicNote" class="revert-atomic-note" style="display:none;"></div>
+    <div id="revertModalSelectRow" class="revert-select-bar" style="display:none;">
+      <span class="muted mono" id="revertModalSelCount" style="font-size:11px;"></span>
+      <div style="display:flex;gap:6px;">
+        <button type="button" class="btn" style="padding:3px 8px;font-size:10.5px;" onclick="setAllRevertCheckboxes(true)">Select All</button>
+        <button type="button" class="btn" style="padding:3px 8px;font-size:10.5px;" onclick="setAllRevertCheckboxes(false)">Clear</button>
+      </div>
+    </div>
+    <div id="revertModalList" class="revert-entry-list"></div>
+    <div id="revertModalConflict" class="modal-warn" style="display:none;margin-top:10px;"></div>
+    <div id="revertModalError" style="font-size:12px;color:var(--err);margin-top:8px;"></div>
+    <div style="display:flex;gap:10px;margin-top:14px;">
+      <button type="button" class="btn" style="flex:1;" onclick="closeRevertModal()">Cancel</button>
+      <button type="button" class="btn btn-danger-ghost" id="revertModalConfirmBtn" style="flex:1;background:rgba(239,68,68,.16);" onclick="submitRevertModal(false, this)">Revert Selected</button>
+      <button type="button" class="btn btn-danger-ghost" id="revertModalForceBtn" style="flex:1;display:none;background:rgba(239,68,68,.24);" onclick="submitRevertModal(true, this)">Force Revert</button>
+    </div>
+  </div>
+</div>
+
+<div id="tailscaleMissingOverlay" onclick="if(event.target===this) closeTailscaleMissingModal()">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="tailscaleMissingTitle">
+    <h2 id="tailscaleMissingTitle">Tailscale Is Not Installed</h2>
+    <div class="modal-warn">
+      <strong>Tailscale CLI not found:</strong> Easy MCP needs the Tailscale app and <code>tailscale</code> CLI installed on this machine to expose a persistent Funnel URL.
+    </div>
+    <p>Your current tunnel mode was kept active so your endpoint wasn't interrupted. Install Tailscale, sign in, and enable Funnel — or continue using <strong>Cloudflare</strong> or <strong>Local Only</strong>.</p>
+    <div style="display:flex;gap:10px;margin-top:14px;">
+      <button type="button" class="btn" style="flex:1;" onclick="closeTailscaleMissingModal()">Close</button>
+      <a class="btn btn-primary" id="tailscaleDownloadLink" href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer" style="flex:1;justify-content:center;text-decoration:none;">Download Tailscale ↗</a>
+    </div>
+  </div>
+</div>
+
+<div id="deleteWorkspaceOverlay" onclick="if(event.target===this) closeDeleteWorkspaceModal()">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="deleteWsModalTitle">
+    <h2 id="deleteWsModalTitle" style="color:var(--err);">Delete Workspace?</h2>
+    <p id="deleteWsTargetMeta"></p>
+    <div class="modal-warn" id="deleteWsModalWarn"></div>
+    <div id="deleteWsModalMsg" class="ws-modal-msg"></div>
+    <div style="display:flex;gap:10px;margin-top:14px;">
+      <button type="button" class="btn" style="flex:1;" onclick="closeDeleteWorkspaceModal()">Cancel</button>
+      <button type="button" class="btn btn-danger-ghost" id="deleteWsConfirmBtn" style="flex:1;background:rgba(239,68,68,.16);" onclick="confirmDeleteOrResetWorkspace(this)">Delete Workspace</button>
+    </div>
+  </div>
+</div>
+
+<div id="confirmModalOverlay" onclick="if(event.target===this) resolveConfirmModal(false)">
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <h2 id="confirmModalTitle">Confirm Action</h2>
+    <p id="confirmModalBody"></p>
+    <div id="confirmModalWarn" class="modal-warn" style="display:none;"></div>
+    <div style="display:flex;gap:10px;margin-top:14px;">
+      <button type="button" class="btn" id="confirmModalCancelBtn" style="flex:1;" onclick="resolveConfirmModal(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" id="confirmModalConfirmBtn" style="flex:1;" onclick="resolveConfirmModal(true)">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
+</body>
+</html>
