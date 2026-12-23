@@ -1,0 +1,663 @@
+'use strict';
+
+const { ScopeError, NO_ACTIVE_FOLDER_ERROR, codedError } = require('../security');
+const { normalizePresetSpec } = require('../presets');
+const { scopeAllowsShell } = require('../auth/scopes');
+const { createCliRunner } = require('./shared/cli-runner');
+
+const { stripAnsi, sliceCommandOutput, redactProjectRoot } = require('./shared/output');
+const { validateSchemaValue } = require('./shared/validation');
+const { countLineDiff, findClosestRegion } = require('./shared/edit-engine');
+const { createFsHelpers } = require('./shared/fs-helpers');
+const {
+  MIN_DETACH_AFTER_MS,
+  MAX_DETACH_AFTER_MS,
+  DEFAULT_DETACH_AFTER_MS,
+  clampDetachAfterMs,
+  createProcessRunner
+} = require('./shared/runner');
+const { deriveToolMetadata } = require('./shared/metadata');
+const { createPromptsAndResources } = require('./prompts-resources');
+
+// Core tool modules
+const fileReadMod = require('./core/file-read');
+const fileWriteMod = require('./core/file-write');
+const fileEditMod = require('./core/file-edit');
+const searchMod = require('./core/search');
+const shellMod = require('./core/shell');
+const projectMod = require('./core/project');
+const gitMod = require('./core/git');
+const webMod = require('./core/web');
+const cliMod = require('./core/cli');
+const batchMod = require('./core/batch');
+
+// Language profile tool modules
+const dotnetMod = require('./profiles/dotnet');
+const cargoMod = require('./profiles/cargo');
+const nodeMod = require('./profiles/node');
+const pythonMod = require('./profiles/python');
+
+// Preserve exact deterministic tool order
+const byName = new Map();
+for (const mod of [
+  fileReadMod, fileWriteMod, fileEditMod, searchMod, shellMod, projectMod,
+  gitMod, webMod, cliMod, batchMod,
+  dotnetMod, cargoMod, nodeMod, pythonMod
+]) {
+  for (const spec of mod.tools) {
+    byName.set(spec.name, spec);
+  }
+}
+
+const ORDERED_TOOL_NAMES = [
+  'read_files', 'file_outline',
+  'write_files', 'edit_files',
+  'list_directory', 'search_files',
+  'delete_file', 'move_file', 'find_files',
+  'execute_command', 'background_job', 'git', 'project_summary',
+  'fetch_url', 'run_preset', 'set_project',
+  'dotnet_build', 'dotnet_test', 'dotnet_format', 'dotnet_project',
+  'cargo_check', 'cargo_build', 'cargo_test', 'cargo_lint',
+  'node_script', 'node_test', 'node_typecheck',
+  'python_test', 'python_lint', 'python_typecheck',
+  'batch', 'batch_read', 'available_paths', 'execute'
+];
+
+const ALL_TOOL_SPECS = ORDERED_TOOL_NAMES.map(name => {
+  const spec = byName.get(name);
+  if (!spec) throw new Error(`Missing tool spec: ${name}`);
+  return spec;
+});
+
+const {
+  TOOL_CATEGORIES,
+  SHELL_EXEC_TOOLS,
+  PROFILE_EXEC_TOOLS,
+  SHELL_READ_TOOLS,
+  READ_ONLY_TOOLS,
+  DESTRUCTIVE_TOOLS,
+  IDEMPOTENT_TOOLS,
+  FRIENDLY_TOOL_NAMES,
+  TOOL_SUMMARIES,
+  isToolAllowedByScope,
+  requiredScopeForTool,
+  formatCallSummary,
+  formatCallSummaryTokens,
+  compactToolMeta
+} = deriveToolMetadata(ALL_TOOL_SPECS);
+
+function createToolRegistry({
+  pathGuard,
+  snapshots,
+  getProjectRoot,
+  getExtraRoots = () => [],
+  setProjectAsync,
+  isReadOnly,
+  isPrimaryReadOnly = () => false,
+  hasWritableExtraRoot = () => false,
+  isDisableShell,
+  isSkipJail,
+  isProtectSecrets,
+  getDisabledTools,
+  getActiveProfile = () => null,
+  loadPresets,
+  redactSecrets = (s) => String(s ?? ''),
+  onLog = () => {},
+  onCallStarted,
+  onBatchProgress: onBatchProgressHook = null,
+  onCallCompleted,
+  onJobsChanged,
+  onJobActivity = null,
+  onReplStateChanged = () => {},
+  cliRunner: externalCliRunner = null,
+  now = Date.now,
+  sleep = null,
+  subcallMinIntervalMs = null,
+  fetchUrl = null,
+  nextCallId
+}) {
+  const DEFAULT_FALLBACK_PROFILE = {
+    id: 'default',
+    name: 'Default',
+    kind: 'standard',
+    builtIn: true,
+    shellPolicy: 'inherit',
+    readOnlyOverride: 'inherit',
+    toolPolicy: { mode: 'all_except_disabled', tools: [] }
+  };
+
+  function resolveActiveProfile() {
+    try {
+      const p = typeof getActiveProfile === 'function' ? getActiveProfile() : null;
+      if (p && typeof p === 'object') return p;
+    } catch {}
+    return DEFAULT_FALLBACK_PROFILE;
+  }
+
+  function getEffectivePolicy(profile = resolveActiveProfile()) {
+    const allRootsReadOnly = isPrimaryReadOnly() && !hasWritableExtraRoot();
+    const effReadOnly = isReadOnly() || allRootsReadOnly || profile.readOnlyOverride === 'force_read_only';
+    const effDisableShell = isDisableShell() || profile.shellPolicy === 'disabled';
+    return { profile, effReadOnly, effDisableShell };
+  }
+
+  function isToolBlockedByProfile(tool, profile = resolveActiveProfile()) {
+    if (Array.isArray(tool.profileKinds) && !tool.profileKinds.includes(profile.kind)) {
+      return 'kind_mismatch';
+    }
+    if (profile.toolPolicy && profile.toolPolicy.mode === 'allowlist') {
+      const allowed = Array.isArray(profile.toolPolicy.tools) ? profile.toolPolicy.tools : [];
+      if (!allowed.includes(tool.name)) return 'not_in_allowlist';
+    }
+    return null;
+  }
+
+  const fsHelpers = createFsHelpers({
+    pathGuard,
+    getProjectRoot,
+    getExtraRoots,
+    isProtectSecrets,
+    snapshots
+  });
+
+  let cliRunner = null;
+
+  const runner = createProcessRunner({
+    pathGuard,
+    getProjectRoot,
+    loadPresets,
+    redactSecrets,
+    onLog,
+    onJobsChanged,
+    onJobActivity,
+    getCliRunner: () => cliRunner,
+    now
+  });
+
+  cliRunner = externalCliRunner || createCliRunner({
+    getProjectRoot,
+    resolveWin32PresetSpawn: runner.resolveWin32PresetSpawn,
+    promoteChildToJob: runner.promoteChildToJob,
+    killJob: runner.killJob,
+    pruneFinishedJobs: runner.pruneFinishedJobs,
+    redactSecrets,
+    stripAnsi,
+    sliceCommandOutput,
+    onLog,
+    onReplStateChanged
+  });
+
+  let TOOLS = [];
+
+  function permittedProfileExecTools(profile = resolveActiveProfile()) {
+    const disabledTools = getDisabledTools();
+    return TOOLS
+      .filter(t => t.profileExec && !isToolBlockedByProfile(t, profile) && !disabledTools.has(t.name))
+      .map(t => t.name);
+  }
+
+  function getVisiblePresetEntries(effReadOnly) {
+    const rawMap = loadPresets() || {};
+    const out = [];
+    for (const [name, raw] of Object.entries(rawMap)) {
+      const spec = normalizePresetSpec(raw);
+      if (!spec.argv.length) continue;
+      if (effReadOnly && !spec.readOnly) continue;
+      out.push({ name, ...spec });
+    }
+    return out;
+  }
+
+  function formatPresetsListForDescription(entries) {
+    if (!entries.length) return '';
+    const parts = [];
+    let totalLen = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const tags = [];
+      if (e.readOnly) tags.push('read-only');
+      if (e.cwd) tags.push(`cwd: ${e.cwd}`);
+      const tagStr = tags.length ? ` [${tags.join(', ')}]` : '';
+      const descStr = e.description ? ` (${e.description.slice(0, 80)})` : '';
+      const item = `${e.name}${tagStr}${descStr}`;
+      if (totalLen + item.length > 900 && parts.length > 0) {
+        parts.push(`+${entries.length - i} more`);
+        break;
+      }
+      parts.push(item);
+      totalLen += item.length + 2;
+    }
+    return parts.join(', ');
+  }
+
+  function validateToolInvocation(name, toolArgs, authCtx = null, opts = {}) {
+    const argFieldPrefix = opts.argFieldPrefix || 'arguments';
+    const tool = TOOLS.find(t => t.name === name);
+    if (!tool) throw codedError('UNKNOWN_TOOL', `Unknown tool: ${name}`);
+    if (opts.disallowBatch && tool.batchTool) {
+      throw codedError('NESTED_BATCH', 'Nested batch calls are not allowed');
+    }
+    if (authCtx && authCtx.scopes && !isToolAllowedByScope(tool, authCtx.scopes)) {
+      const reqScope = requiredScopeForTool(tool);
+      throw new ScopeError(
+        reqScope,
+        `Insufficient OAuth scope for tool "${name}" (requires "${reqScope}", token has "${authCtx.scope || 'none'}")`
+      );
+    }
+    const activeRoot = getProjectRoot();
+    if (!activeRoot || !String(activeRoot).trim()) {
+      throw codedError('NO_ACTIVE_FOLDER', NO_ACTIVE_FOLDER_ERROR);
+    }
+    const { profile, effReadOnly, effDisableShell } = getEffectivePolicy();
+    const skipJail = isSkipJail();
+    const profileBlockReason = isToolBlockedByProfile(tool, profile);
+    if (profileBlockReason) {
+      const execAlt = tool.suggestProfileExecAlternatives ? permittedProfileExecTools(profile) : [];
+      const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
+      throw codedError('PROFILE_BLOCKED', `Tool "${name}" is not enabled in the active profile "${profile.name}".${hint}`);
+    }
+    if (getDisabledTools().has(name)) throw codedError('TOOL_DISABLED', `Tool "${name}" is currently disabled in the Easy MCP dashboard`);
+    if (typeof tool.checkPreSchemaPolicy === 'function') {
+      tool.checkPreSchemaPolicy({ profile, effReadOnly, effDisableShell, skipJail, authCtx });
+    }
+    const normalizedArgs = toolArgs === undefined ? {} : toolArgs;
+    const preValidateForReadOnly = typeof tool.isReadOnlyCall === 'function';
+    if (preValidateForReadOnly) {
+      validateSchemaValue(normalizedArgs, tool.inputSchema, argFieldPrefix);
+    }
+    const buildReadOnlyErr = () => {
+      const roPresets = getVisiblePresetEntries(true).map(p => p.name);
+      const hint = roPresets.length
+        ? ` Read-only presets available via run_preset: ${roPresets.slice(0, 6).join(', ')}.`
+        : ' Turn off Read-Only Mode in the Easy MCP dashboard to allow writes or commands.';
+      if (profile.readOnlyOverride === 'force_read_only' && !isReadOnly()) {
+        return codedError('READ_ONLY', `Active profile "${profile.name}" enforces Read-Only mode (file writes and command execution are blocked).${hint}`);
+      }
+      return codedError('READ_ONLY', `Server is read-only (file writes and command execution are blocked).${hint}`);
+    };
+    if (effReadOnly && (tool.write || tool.shell || tool.preset || tool.profileExec)) {
+      const allowInReadOnly = typeof tool.isReadOnlyCall === 'function' && !!tool.isReadOnlyCall(normalizedArgs, { loadPresets });
+      if (!allowInReadOnly) {
+        throw buildReadOnlyErr();
+      }
+    }
+    if (effDisableShell && tool.shell) {
+      if (profile.shellPolicy === 'disabled') {
+        const execAlt = permittedProfileExecTools(profile);
+        const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
+        throw codedError('PROFILE_BLOCKED', `Tool "${name}" is disabled by the active profile "${profile.name}".${hint}`);
+      }
+      throw codedError('SHELL_DISABLED', 'Shell is off (the default). If you need to run tests or a build, ask the user to turn on Shell in the Easy MCP dashboard.');
+    }
+    if (!preValidateForReadOnly) {
+      validateSchemaValue(normalizedArgs, tool.inputSchema, argFieldPrefix);
+    }
+    if (typeof tool.checkPolicy === 'function') {
+      tool.checkPolicy(normalizedArgs, {
+        profile,
+        effReadOnly,
+        effDisableShell,
+        skipJail,
+        authCtx,
+        buildReadOnlyErr,
+        permittedProfileExecTools
+      });
+    }
+    return { tool, normalizedArgs };
+  }
+
+  async function runSingleToolCore(tool, normalizedArgs, subCtx, projectRoot, canonicalRoot) {
+    const raw = await tool.run(normalizedArgs, subCtx);
+    if (tool.write || tool.clearDedupOnRun) {
+      runner.clearCommandDedupCache();
+    }
+    const isRich = raw && typeof raw === 'object' && typeof raw.text === 'string';
+    const rawText = isRich ? raw.text : String(raw);
+    const meta = isRich ? (raw.meta || null) : null;
+    const isError = !!(isRich && raw.isError);
+    const extraRootsForRedact = fsHelpers.getExtraRootsForRedaction();
+
+    // Centralized output guardrail: secret redaction, host-path redaction, and UTF-16 surrogate safety
+    const keepRoot = !isError && !!tool.keepProjectRoot;
+    let text = redactSecrets(rawText);
+    if (!keepRoot && projectRoot) {
+      text = redactProjectRoot(text, projectRoot, canonicalRoot, extraRootsForRedact);
+    }
+    text = text.replace(/[\uD800-\uDBFF]$/, '');
+
+    const error = isError
+      ? redactSecrets(redactProjectRoot(raw.error || text, projectRoot, canonicalRoot, extraRootsForRedact))
+      : '';
+    return { text, meta, isError, error };
+  }
+
+  const deps = {
+    pathGuard,
+    snapshots,
+    getProjectRoot,
+    getExtraRoots,
+    setProjectAsync,
+    isReadOnly,
+    isDisableShell,
+    isSkipJail,
+    isProtectSecrets,
+    getDisabledTools,
+    loadPresets,
+    redactSecrets,
+    onLog,
+    onBatchProgressHook,
+    onReplStateChanged,
+    resolveActiveProfile,
+    getEffectivePolicy,
+    isToolBlockedByProfile,
+    permittedProfileExecTools,
+    fs: fsHelpers,
+    runner,
+    cliRunner,
+    READ_ONLY_TOOLS,
+    isToolAllowedByScope,
+    requiredScopeForTool,
+    formatCallSummary,
+    getTools: () => TOOLS,
+    validateToolInvocation,
+    runSingleToolCore,
+    now,
+    sleep,
+    subcallMinIntervalMs,
+    fetchUrl
+  };
+
+  TOOLS = ALL_TOOL_SPECS.map(spec => ({
+    ...spec,
+    run: (args, ctx) => spec.run(args, ctx, deps)
+  }));
+
+  function toolSummaryOf(t) {
+    if (TOOL_SUMMARIES[t.name]) return TOOL_SUMMARIES[t.name];
+    const first = String(t.description || '').split(/(?<=\.)\s+/)[0] || '';
+    return first.length > 110 ? first.slice(0, 107) + '…' : first;
+  }
+
+  function toolParamsOf(t) {
+    const props = t.inputSchema && t.inputSchema.properties;
+    if (!props || typeof props !== 'object') return [];
+    const reqSet = new Set(Array.isArray(t.inputSchema.required) ? t.inputSchema.required : []);
+    return Object.entries(props).map(([name, spec]) => ({
+      name,
+      type: (spec && spec.type) ? String(spec.type) : 'any',
+      required: reqSet.has(name),
+      description: (spec && spec.description) ? String(spec.description) : ''
+    }));
+  }
+
+  function isProfileExecBlockedByReadOnly(t) {
+    return !!(t.profileExec && typeof t.isReadOnlyCall !== 'function');
+  }
+
+  function hasDetachableToolsActive(profile, visiblePresets, disabledTools, effReadOnly = false) {
+    if (visiblePresets.length > 0) {
+      const presetTool = TOOLS.find(x => x.name === 'run_preset');
+      if (presetTool && !isToolBlockedByProfile(presetTool, profile) && !disabledTools.has('run_preset')) {
+        return true;
+      }
+    }
+    if (effReadOnly) {
+      return TOOLS.some(x => x.profileExec && typeof x.isReadOnlyCall === 'function' && !isToolBlockedByProfile(x, profile) && !disabledTools.has(x.name));
+    }
+    return TOOLS.some(x => x.profileExec && !isToolBlockedByProfile(x, profile) && !disabledTools.has(x.name));
+  }
+
+  function isToolPolicyHidden(t, policyCtx) {
+    if (policyCtx.effReadOnly && (t.write || t.shell || isProfileExecBlockedByReadOnly(t))) return true;
+    if (policyCtx.effReadOnly && t.preset && policyCtx.visiblePresets.length === 0) return true;
+    if (policyCtx.effDisableShell && t.shell) return true;
+    if (typeof t.isPolicyHidden === 'function' && t.isPolicyHidden(policyCtx)) return true;
+    return false;
+  }
+
+  function isToolVisibleInProfile(t, { profile, effReadOnly, effDisableShell, disabledTools, skipJail, visiblePresets, scopes }) {
+    if (isToolBlockedByProfile(t, profile)) return false;
+    const hasDetachable = hasDetachableToolsActive(profile, visiblePresets, disabledTools, effReadOnly);
+    if (isToolPolicyHidden(t, { effReadOnly, effDisableShell, skipJail, visiblePresets, activeJobsCount: runner.jobs.size, hasDetachable })) {
+      return false;
+    }
+    if (disabledTools.has(t.name)) return false;
+    if (scopes && !isToolAllowedByScope(t, scopes)) return false;
+    return true;
+  }
+
+  function getToolVisibility(t) {
+    const { profile, effReadOnly, effDisableShell } = getEffectivePolicy();
+    const visiblePresets = getVisiblePresetEntries(effReadOnly);
+    const profileReason = isToolBlockedByProfile(t, profile);
+    const profileShellBlocked = !profileReason && profile.shellPolicy === 'disabled' && !!t.shell;
+    const profileReadOnlyBlocked = !profileReason && profile.readOnlyOverride === 'force_read_only' && (!!(t.write || t.shell || isProfileExecBlockedByReadOnly(t)) || (!!t.preset && visiblePresets.length === 0));
+    const profileBlocked = !!(profileReason || profileShellBlocked || profileReadOnlyBlocked);
+    const skipJail = isSkipJail();
+    const disabledTools = getDisabledTools();
+    const hasDetachable = hasDetachableToolsActive(profile, visiblePresets, disabledTools, effReadOnly);
+    const policyHidden = !profileBlocked && isToolPolicyHidden(t, {
+      effReadOnly,
+      effDisableShell,
+      skipJail,
+      visiblePresets,
+      activeJobsCount: runner.jobs.size,
+      hasDetachable
+    });
+    return {
+      profileBlocked,
+      profileBlockReason: profileReason || (profileShellBlocked ? 'profile_shell_disabled' : (profileReadOnlyBlocked ? 'profile_read_only' : null)),
+      policyHidden,
+      effReadOnly,
+      effDisableShell
+    };
+  }
+
+  function enforceStrictObjectSchema(schema) {
+    if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return schema;
+    const out = { ...schema };
+    if (out.type === 'object' && out.properties && typeof out.properties === 'object') {
+      if (out.additionalProperties === undefined) out.additionalProperties = false;
+      const nextProps = {};
+      for (const [k, v] of Object.entries(out.properties)) {
+        nextProps[k] = enforceStrictObjectSchema(v);
+      }
+      out.properties = nextProps;
+    }
+    if (out.items && typeof out.items === 'object') {
+      out.items = enforceStrictObjectSchema(out.items);
+    }
+    if (Array.isArray(out.oneOf)) {
+      out.oneOf = out.oneOf.map(enforceStrictObjectSchema);
+    }
+    return out;
+  }
+
+  function toolList(authCtx = null) {
+    const disabledTools = getDisabledTools();
+    const skipJail = isSkipJail();
+    const { profile, effReadOnly, effDisableShell } = getEffectivePolicy();
+    const visiblePresets = getVisiblePresetEntries(effReadOnly);
+    const scopes = authCtx && authCtx.scopes ? authCtx.scopes : null;
+    return TOOLS.filter(t => isToolVisibleInProfile(t, {
+      profile,
+      effReadOnly,
+      effDisableShell,
+      disabledTools,
+      skipJail,
+      visiblePresets,
+      scopes
+    })).map(t => ({
+      name: t.name,
+      title: FRIENDLY_TOOL_NAMES[t.name] || t.name,
+      description: typeof t.formatDescription === 'function'
+        ? t.formatDescription(t.description, { visiblePresets, formatPresetsListForDescription })
+        : t.description,
+      inputSchema: enforceStrictObjectSchema(t.inputSchema),
+      annotations: t.annotations ? { ...t.annotations } : (
+        READ_ONLY_TOOLS.has(t.name)
+          ? { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: t.name === 'fetch_url' }
+          : {
+              readOnlyHint: false,
+              destructiveHint: DESTRUCTIVE_TOOLS.has(t.name),
+              idempotentHint: IDEMPOTENT_TOOLS.has(t.name),
+              openWorldHint: false
+            }
+      )
+    }));
+  }
+
+  async function callToolDetailed(name, toolArgs, sessionId, source, userAgent, authCtx = null, opts = {}) {
+    const t0 = Date.now();
+    const id = nextCallId();
+    const ts = new Date().toISOString();
+    let argsFull = '';
+    try { argsFull = JSON.stringify(toolArgs ?? {}).slice(0, 20000); } catch { argsFull = String(toolArgs).slice(0, 20000); }
+    const argsPreview = argsFull.slice(0, 400);
+    const liveEntry = {
+      id,
+      ts,
+      startedAt: t0,
+      tool: String(name || '(unknown)'),
+      summary: formatCallSummary(name, toolArgs, null),
+      summaryTokens: formatCallSummaryTokens(name, toolArgs, null),
+      args: argsPreview,
+      argsFull,
+      liveLog: '',
+      detachedJobId: null,
+      totalSteps: null,
+      liveSteps: null,
+      sessionId: sessionId ? String(sessionId).slice(0, 8) : '',
+      source: source || 'MCP',
+      ua: String(userAgent || '').slice(0, 200)
+    };
+    onCallStarted(liveEntry);
+    const projectRoot = getProjectRoot() || '';
+    const canonicalRoot = projectRoot ? pathGuard.realpathOrAncestor(projectRoot) : '';
+    try {
+      const { tool, normalizedArgs } = validateToolInvocation(name, toolArgs, authCtx, { argFieldPrefix: 'arguments' });
+      const allowShellScope = !authCtx || !authCtx.scopes || scopeAllowsShell(authCtx.scopes);
+      const MAX_LIVE_LOG_CHARS = 100000;
+      const appendLiveOutput = (chunk) => {
+        if (!chunk) return;
+        const s = String(chunk);
+        if (!s) return;
+        liveEntry.liveLog += s;
+        if (liveEntry.liveLog.length > MAX_LIVE_LOG_CHARS) {
+          liveEntry.liveLog = liveEntry.liveLog.slice(-MAX_LIVE_LOG_CHARS);
+        }
+      };
+      const onDetachedJob = (jobId) => {
+        if (jobId) liveEntry.detachedJobId = jobId;
+      };
+      const onBatchProgress = (info) => {
+        if (!info || typeof info !== 'object') return;
+        if (info.totalSteps != null) liveEntry.totalSteps = info.totalSteps;
+        if (Array.isArray(info.liveSteps)) liveEntry.liveSteps = info.liveSteps;
+        if (typeof onBatchProgressHook === 'function') {
+          try { onBatchProgressHook(liveEntry); } catch {}
+        }
+      };
+      const ctx = {
+        callId: id,
+        sessionId: sessionId || '',
+        authCtx,
+        signal: opts?.signal || null,
+        allowShellScope,
+        appendLiveOutput,
+        onDetachedJob,
+        onBatchProgress,
+        recordSnapshot: (entries, unavailableReason) => snapshots.recordCallSnapshot(id, name, entries, unavailableReason)
+      };
+      const { text, meta, isError, error } = await runSingleToolCore(tool, normalizedArgs, ctx, projectRoot, canonicalRoot);
+      onCallCompleted(name, !isError, Date.now() - t0, { id, ts, startedAt: t0, args: normalizedArgs, meta, result: text, error, sessionId, source, userAgent });
+      return { text, meta, isError, error };
+    } catch (err) {
+      const safeMsg = redactProjectRoot(err && err.message ? err.message : String(err), projectRoot, canonicalRoot, fsHelpers.getExtraRootsForRedaction());
+      onCallCompleted(name, false, Date.now() - t0, { id, ts, startedAt: t0, args: toolArgs, error: safeMsg, sessionId, source, userAgent });
+      if (err instanceof ScopeError) throw err;
+      const wrapped = new Error(safeMsg);
+      if (err && typeof err === 'object') {
+        if (err.code) wrapped.code = err.code;
+        if (err.statusCode !== undefined) wrapped.statusCode = err.statusCode;
+        if (err.conflict !== undefined) wrapped.conflict = err.conflict;
+        if (err.field !== undefined) wrapped.field = err.field;
+      }
+      throw wrapped;
+    }
+  }
+
+  async function callTool(name, toolArgs, sessionId, source, userAgent, authCtx = null) {
+    const res = await callToolDetailed(name, toolArgs, sessionId, source, userAgent, authCtx);
+    return res.text;
+  }
+
+  const promptsResources = createPromptsAndResources({
+    getProjectRoot,
+    getExtraRoots,
+    pathGuard,
+    isProtectSecrets,
+    loadPresets,
+    resolveActiveProfile,
+    fsHelpers,
+    runner,
+    getTools: () => TOOLS
+  });
+
+  return {
+    TOOLS,
+    jobs: runner.jobs,
+    cliRunner,
+    getJobLog: runner.getJobLog,
+    pruneFinishedJobs: runner.pruneFinishedJobs,
+    killJob: runner.killJob,
+    stopAllJobs: runner.stopAllJobs,
+    resetJobs: runner.resetJobs,
+    clearCommandDedupCache: runner.clearCommandDedupCache,
+    runPresetDirect: runner.runPresetArgv,
+    buildDotnetArgv: dotnetMod.buildDotnetArgv,
+    resolveDotnetTarget: (rawTarget, profile, opts) => dotnetMod.resolveDotnetTarget(pathGuard, rawTarget, profile, opts),
+    buildCargoArgv: cargoMod.buildCargoArgv,
+    buildNodeArgv: nodeMod.buildNodeArgv,
+    buildPythonArgv: pythonMod.buildPythonArgv,
+    getToolVisibility,
+    getEffectivePolicy,
+    toolSummaryOf,
+    toolParamsOf,
+    toolList,
+    listPrompts: promptsResources.listPrompts,
+    getPrompt: promptsResources.getPrompt,
+    listResources: promptsResources.listResources,
+    listResourceTemplates: promptsResources.listResourceTemplates,
+    readResource: promptsResources.readResource,
+    callTool,
+    callToolDetailed
+  };
+}
+
+module.exports = {
+  MIN_DETACH_AFTER_MS,
+  MAX_DETACH_AFTER_MS,
+  DEFAULT_DETACH_AFTER_MS,
+  clampDetachAfterMs,
+  SHELL_EXEC_TOOLS,
+  PROFILE_EXEC_TOOLS,
+  SHELL_READ_TOOLS,
+  READ_ONLY_TOOLS,
+  TOOL_CATEGORIES,
+  FRIENDLY_TOOL_NAMES,
+  TOOL_SUMMARIES,
+  countLineDiff,
+  stripAnsi,
+  sliceCommandOutput,
+  findClosestRegion,
+  validateSchemaValue,
+  isToolAllowedByScope,
+  requiredScopeForTool,
+  findSensitiveGitPaths: gitMod.findSensitiveGitPaths,
+  redactSensitiveDiffOutput: gitMod.redactSensitiveDiffOutput,
+  formatCallSummary,
+  formatCallSummaryTokens,
+  compactToolMeta,
+  createToolRegistry
+};
