@@ -317,7 +317,7 @@ describe('dashboard pure UI helper functions', () => {
       'tcStageArea', 'tcRail', 'tcRailCalls', 'tcRailStats', 'tcRailSessions', 'tcRailJobs', 'tcRailTransport', 'tcRailJobsDot', 'tcRailTransportDot',
       'tcStageContent', 'tcPanelCalls', 'tcPanelStats', 'tcPanelSessions', 'tcPanelJobs', 'tcPanelTransport', 'tcJobsEmpty',
       'shellWarnCollapse', 'shellWarn',
-      'callDetailView', 'callDetailBackBtn', 'callDetailBackLabel', 'callDetailTitle', 'callDetailHeadActions',
+      'callsCard', 'callsFeedView', 'callDetailView', 'callDetailBackBtn', 'callDetailBackLabel', 'callDetailTitle', 'callDetailHeadActions',
       'callDetailNav', 'callDetailPrevBtn', 'callDetailNextBtn', 'callDetailNavPos', 'callDetailHeaderMeta', 'callDetailBody',
       'toolDrawer', 'toolDrawerBody', 'toolSearchInput', 'toolSearchClearBtn', 'toolHideLockedCb', 'callsSearchClearBtn',
       'cliToolDrawer', 'cliToolDrawerOverlay', 'cliToolDrawerTitle', 'cliToolDrawerBody',

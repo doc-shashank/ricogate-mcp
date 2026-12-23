@@ -1218,14 +1218,18 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     t.after(() => app.destroy());
     await app.flush();
 
-    // Open call #501 in default Unified mode -> in-stage detail view opens, expand btn visible for 400-op block
+    // Open call #501 in default Unified mode -> same #callsCard morphs to detail view, expand btn visible for 400-op block
     await app.eval('openCallDetail(501)');
     await app.flush();
+    const callsCard = app.document.getElementById('callsCard');
+    const feedView = app.document.getElementById('callsFeedView');
     const detailView = app.document.getElementById('callDetailView');
     const body = app.document.getElementById('callDetailBody');
+    assert.equal(callsCard.classList.contains('is-detail'), true);
+    assert.equal(feedView.hidden, true);
     assert.equal(detailView.classList.contains('is-active'), true);
     assert.equal(detailView.hidden, false);
-    assert.equal(app.document.getElementById('tcPanelCalls').hidden, true);
+    assert.equal(app.document.getElementById('tcPanelCalls').hidden, false);
     const blocks = body.querySelectorAll('.diff-block');
     assert.equal(blocks.length, 2);
     const firstExpBtn = blocks[0].querySelector('button[data-diff-expand]');
@@ -1267,8 +1271,10 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.ok(errHtml.indexOf('old_text not found') < errHtml.indexOf('Attempted Diff'), 'Error must render above collapsed Attempted Diff');
     assert.match(errHtml, /diff-block is-unapplied is-collapsed/);
 
-    // Closing detail returns to Calls panel in-stage
+    // Closing detail returns same #callsCard to Calls feed view
     app.eval('closeCallDetail()');
+    assert.equal(callsCard.classList.contains('is-detail'), false);
+    assert.equal(feedView.hidden, false);
     assert.equal(detailView.classList.contains('is-active'), false);
     assert.equal(detailView.hidden, true);
     assert.equal(app.document.getElementById('tcPanelCalls').hidden, false);
@@ -1607,12 +1613,16 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     app.eval("setToolCallsSection('transport')");
     assert.equal(app.document.getElementById('tcPanelTransport').hidden, false);
 
-    // Back to calls, set scrollTop, drill into call #803
+    // Back to calls: verify feed renders non-tabular call-row divs (no table), set scrollTop, drill into call #803 in same #callsCard
     app.eval("setToolCallsSection('calls'); document.querySelector('#callsCard .scroll-box').scrollTop = 145;");
+    assert.equal(app.document.getElementById('callsCard').querySelector('table'), null, 'Calls feed should not use a table');
+    assert.equal(app.document.getElementById('callsBody').querySelectorAll('.call-row[data-call-id]').length, 3);
     await app.eval('openCallDetail(803)');
     await app.flush();
+    assert.equal(app.document.getElementById('callsCard').classList.contains('is-detail'), true);
+    assert.equal(app.document.getElementById('callsFeedView').hidden, true);
     assert.equal(app.document.getElementById('callDetailView').hidden, false);
-    assert.equal(app.document.getElementById('tcPanelCalls').hidden, true);
+    assert.equal(app.document.getElementById('tcPanelCalls').hidden, false);
     assert.equal(app.document.getElementById('callDetailBackLabel').textContent, 'Calls');
     assert.equal(app.document.getElementById('callDetailNav').style.display, 'inline-flex');
     assert.equal(app.document.getElementById('callDetailNavPos').textContent, '1 / 3');
@@ -1625,8 +1635,10 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(app.document.getElementById('callDetailNavPos').textContent, '2 / 3');
     assert.match(app.document.getElementById('callDetailHeaderMeta').innerHTML, /#802/);
 
-    // Escape closes detail view and restores scrollTop
+    // Escape closes detail view inside same #callsCard and restores scrollTop
     app.document.dispatchEvent({ type: 'keydown', key: 'Escape', target: app.document.body, preventDefault() {} });
+    assert.equal(app.document.getElementById('callsCard').classList.contains('is-detail'), false);
+    assert.equal(app.document.getElementById('callsFeedView').hidden, false);
     assert.equal(app.document.getElementById('callDetailView').hidden, true);
     assert.equal(app.document.getElementById('tcPanelCalls').hidden, false);
     assert.equal(app.document.querySelector('#callsCard .scroll-box').scrollTop, 145);
