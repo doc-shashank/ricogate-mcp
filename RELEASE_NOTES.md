@@ -11,6 +11,11 @@
   - Isolated state directory (`~/.ricogate-mcp`) and environment variable namespace (`RICOGATE_MCP_*`).
   - Dedicated default local dashboard port `2107` (`http://127.0.0.1:2107/`), allowing Ricogate MCP and Easy MCP to run simultaneously without port or config collisions.
   - Dedicated headers (`X-Ricogate-Mcp-Admin`, `x-ricogate-mcp-token`), OAuth token prefixes (`rgmcp_at_` / `rgmcp_rt_`), and MCP resource URIs (`ricogatemcp://workspace/*`).
+- **Custom Branding & 5-Theme Dashboard Rotator:**
+  - Dedicated `RICOGATE` wordmark across the landing page and workspace topbar with adaptive SVG favicons.
+  - Landing-page **Theme** button below Console cycling through **Original**, **Olive Green**, **Purple**, **Blue**, and **Yellow** — 4 bespoke dark-mode themes with distinct typography, surfaces, scrollbars, and OAuth consent styling, persisted in `localStorage`.
+- **CLI Ergonomics:**
+  - Added `--help` / `-h` (plus `help` subcommand) and `--version` / `-v` flags to `ricogate-mcp.js`.
 - **Licensing & attribution:**
   - Licensed under the **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** with copyright notice for Shashank Agrahari (`doc-shashank`) and preserved MIT attribution for upstream Easy MCP portions in `NOTICE`.
 

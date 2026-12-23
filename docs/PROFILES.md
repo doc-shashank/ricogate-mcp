@@ -20,9 +20,10 @@ Supports a 3-mode execution engine:
 
 ## Local Dashboard (`http://127.0.0.1:2107/`)
 
-- **Workspace Tab Strip & Extra Folder Mounts** — Create isolated workspaces (`/w/ws_<id>/mcp`) with independent folder jails, profiles, security settings, and tokens; attach unrelated extra folders (`@alias/path`, optional per-root Read-Only); dynamic browser tab titles (`Ricogate MCP · <workspace> [:<port>]`) and cross-tab OAuth consent popups.
-- **Connection & Tunnel Controls** — Copyable MCP URL (OAuth 2.1 vs Instant Token) and live Cloudflare/Tailscale switching (one Funnel routes all workspaces).
-- **Workspace & Native Folder Picker** — Switch active projects on the fly via recent workspaces or the OS folder dialog.
-- **Profiles Drawer** — Switch, create, duplicate, pin, or reset profiles, configure ecosystem settings, and view live REPL logs.
-- **Real-Time Tool Feed & Granular Revert** — SSE-pushed live rows, inline Unified/Split diffs, 1-click Undo/Revert (including per-file revert modal for multi-file batches), and Markdown audit export.
+- **Landing Page, Workspaces & Extra Folder Mounts** — Manage isolated workspaces (`/w/ws_<id>/mcp`) with independent folder jails, profiles, security settings, and tokens; attach unrelated extra folders (`@alias/path`, optional per-root Read-Only); switch workspaces quickly from the top bar with dynamic browser tab titles (`Ricogate MCP · <workspace> [:<port>]`) and cross-tab OAuth consent popups.
+- **5 Built-in Themes** — Rotate between **Original**, **Olive Green**, **Purple**, **Blue**, and **Yellow** directly from the landing page rail (below Console), each with its own dark-mode surface palette, typography, and adaptive favicon.
+- **Connection & Tunnel Controls** — Copyable MCP URL (OAuth 2.1 vs Instant Token) and simultaneous Cloudflare/Tailscale management from the global control plane.
+- **Workspace & Native Folder Picker** — Add or switch project folders on the fly via the OS folder dialog.
+- **Profiles Tab** — Switch, modify (fork), create, duplicate, pin, or delete custom profiles, configure ecosystem settings, and manage allowlisted CLI Sandbox tools with live REPL logs.
+- **Real-Time Tool Feed & Granular Revert** — SSE-pushed live rows, inline Unified/Split diffs with intraline highlights, live step-by-step batch progress, 1-click Undo/Revert (including per-file revert modal for multi-file batches), and Markdown audit export.
 - **Live Console, Sessions, Errors & Jobs** — Filterable log drawer, active session list, transport error log, and clickable background job viewer.

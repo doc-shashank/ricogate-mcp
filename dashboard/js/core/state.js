@@ -1,8 +1,16 @@
 const ADMIN = (typeof document !== 'undefined' && document.querySelector('meta[name="ricogate-mcp-admin"]')?.content) || '';
 
 const VALID_WORKSPACE_TABS = new Set(['mcp', 'tool-calls', 'security', 'profiles']);
+const DASHBOARD_THEMES = [
+  { id: 'original', name: 'Original', swatch: '#f59e0b' },
+  { id: 'olive', name: 'Olive Green', swatch: '#a3b856' },
+  { id: 'purple', name: 'Purple', swatch: '#b682ff' },
+  { id: 'blue', name: 'Blue', swatch: '#4da6ff' },
+  { id: 'yellow', name: 'Yellow', swatch: '#f7cf1d' }
+];
 
-// Navigation & workspace draft state
+// Navigation, theme & workspace draft state
+let currentTheme = 'original';
 let selectedWorkspaceId = 'default';
 let currentView = 'landing'; // 'landing' | 'workspace'
 let currentLandingTab = 'links'; // 'links' | 'security' | 'server'
@@ -292,6 +300,8 @@ function resetTransientWorkspaceState(){
 if (typeof window !== 'undefined') {
   const rgmcp = window.RICOGATE_MCP || {};
   rgmcp.state = {
+    get currentTheme() { return currentTheme; },
+    set currentTheme(v) { currentTheme = v; },
     get selectedWorkspaceId() { return selectedWorkspaceId; },
     set selectedWorkspaceId(v) { selectedWorkspaceId = v; },
     get currentView() { return currentView; },

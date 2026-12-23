@@ -269,7 +269,7 @@ describe('master key rotation API and control-plane lifecycle endpoints (in-proc
     const standby = createStandbyServer({
       port: 0,
       adminSecret: 'a'.repeat(64),
-      version: '3.0.0-test',
+      version: '1.0.0-test',
       ricogateMcpHome: createTempDir(t, 'rgmcp-standby-home-'),
       projectRoot: createTempDir(t, 'rgmcp-standby-work-'),
       readOnly: true,

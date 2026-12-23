@@ -60,7 +60,7 @@
 - **Tool Call Profiles:** Ready-made, safe tool sets for **C# / .NET**, **Rust**, **Node.js / TypeScript**, **Python**, and a **CLI Sandbox**. Switch between them at any time.
 - **Presets:** Save commands you trust (like `npm test`) so the AI can run them without full Shell access.
 - **Background jobs:** Slow commands keep running in the background instead of timing out.
-- **Live dashboard:** Watch every tool call as it happens, see diffs of each change, undo with one click, and check the server console.
+- **Live dashboard & 5 themes:** Watch every tool call as it happens, see diffs of each change, undo with one click, check the server console, and rotate between 5 dashboard themes (**Original**, **Olive Green**, **Purple**, **Blue**, and **Yellow**) directly from the landing page.
 - **Headless mode:** Run in the background and stop automatically when you close the dashboard.
 - **Secure sign-in:** OAuth 2.1 approval popups, per-workspace tokens, and one-click access revocation.
 

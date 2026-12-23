@@ -66,7 +66,15 @@ if (typeof module !== 'undefined' && module.exports && typeof require === 'funct
     'renderReleaseNotesMarkdown',
     'stableStringify',
     'generateCustomProfileId',
-    'maskTokenDisplay'
+    'maskTokenDisplay',
+    'DASHBOARD_THEMES',
+    'normalizeThemeId',
+    'getThemeMeta',
+    'getNextThemeId',
+    'buildFaviconDataUrl',
+    'applyTheme',
+    'rotateTheme',
+    'initTheme'
   ];
 
   const combined = resolveDashboardScriptEntries()

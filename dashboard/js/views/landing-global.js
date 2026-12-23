@@ -485,3 +485,83 @@ function navigateToGlobalTunnelManagement(){
   showLandingView({ from: 'workspace' });
   setLandingGlobalTab('links');
 }
+
+function normalizeThemeId(id){
+  const norm = String(id || '').trim().toLowerCase();
+  return DASHBOARD_THEMES.some(t => t.id === norm) ? norm : 'original';
+}
+
+function getThemeMeta(id){
+  const norm = normalizeThemeId(id);
+  return DASHBOARD_THEMES.find(t => t.id === norm) || DASHBOARD_THEMES[0];
+}
+
+function getNextThemeId(id){
+  const norm = normalizeThemeId(id);
+  const idx = DASHBOARD_THEMES.findIndex(t => t.id === norm);
+  return DASHBOARD_THEMES[(idx + 1) % DASHBOARD_THEMES.length].id;
+}
+
+function buildFaviconDataUrl(accentHex){
+  const safeHex = /^#[0-9a-f]{6}$/i.test(String(accentHex || '')) ? String(accentHex) : '#f59e0b';
+  const enc = encodeURIComponent(safeHex);
+  return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='" + enc + "' stroke-opacity='0.7' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='" + enc + "'/%3E%3C/svg%3E";
+}
+
+function applyTheme(themeId, opts = {}){
+  const meta = getThemeMeta(themeId);
+  currentTheme = meta.id;
+  if (opts.persist !== false) {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem('rgmcp-theme', meta.id);
+    } catch (e) {}
+  }
+  if (typeof document !== 'undefined') {
+    if (document.documentElement && typeof document.documentElement.setAttribute === 'function') {
+      document.documentElement.setAttribute('data-theme', meta.id);
+    }
+    const fav = document.getElementById('appFavicon');
+    if (fav && typeof fav.setAttribute === 'function') {
+      fav.setAttribute('href', buildFaviconDataUrl(meta.swatch));
+    }
+    const btn = document.getElementById('landingRailTheme');
+    const lbl = document.getElementById('landingThemeLabel');
+    const dot = document.getElementById('landingThemeSwatch');
+    const nextMeta = getThemeMeta(getNextThemeId(meta.id));
+    if (lbl) lbl.textContent = 'Theme · ' + meta.name;
+    if (dot && dot.style) dot.style.background = meta.swatch;
+    if (btn) {
+      const tip = 'Theme: ' + meta.name + ' (click for ' + nextMeta.name + ')';
+      btn.setAttribute('aria-label', tip);
+      btn.title = tip;
+      if (btn.dataset) btn.dataset.theme = meta.id;
+    }
+  }
+  return meta;
+}
+
+function rotateTheme(){
+  const nextId = getNextThemeId(currentTheme);
+  const meta = applyTheme(nextId, { persist: true });
+  if (typeof document !== 'undefined') {
+    const btn = document.getElementById('landingRailTheme');
+    if (btn && btn.classList) {
+      btn.classList.remove('is-rotating');
+      if (typeof btn.offsetWidth === 'number') void btn.offsetWidth;
+      btn.classList.add('is-rotating');
+      setTimeout(() => { btn.classList.remove('is-rotating'); }, 320);
+    }
+  }
+  return meta;
+}
+
+function initTheme(){
+  let saved = 'original';
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem('rgmcp-theme');
+      if (stored) saved = stored;
+    }
+  } catch (e) {}
+  return applyTheme(saved, { persist: false });
+}
