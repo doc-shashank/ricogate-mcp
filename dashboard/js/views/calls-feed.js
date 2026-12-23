@@ -198,6 +198,7 @@ function withCallWsQuery(url, wsId){
 
 const TOOL_CALLS_SECTIONS = [
   ['calls', 'tcRailCalls', 'tcPanelCalls', 'Calls'],
+  ['stats', 'tcRailStats', 'tcPanelStats', 'Stats'],
   ['sessions', 'tcRailSessions', 'tcPanelSessions', 'Sessions'],
   ['jobs', 'tcRailJobs', 'tcPanelJobs', 'Jobs & REPLs'],
   ['transport', 'tcRailTransport', 'tcPanelTransport', 'Transport']

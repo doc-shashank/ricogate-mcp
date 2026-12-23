@@ -2050,9 +2050,6 @@
   }
 
   /* Tool Calls Page — Hover-Expand Rail + Focused Content Stage & In-Stage Drill-Down */
-  body[data-view="workspace"].tab-tool-calls .container.ws-main {
-    max-width: 1280px;
-  }
   .tc-page-stack {
     display: flex;
     flex-direction: column;
@@ -2062,7 +2059,7 @@
     position: relative;
     width: 100%;
     display: grid;
-    grid-template-columns: 42px minmax(0, 1fr);
+    grid-template-columns: 36px minmax(0, 1fr);
     gap: 14px;
     align-items: start;
   }
@@ -2070,24 +2067,6 @@
     position: sticky;
     top: 76px;
     z-index: 30;
-    align-items: flex-start;
-  }
-  .tc-rail .landing-rail-btn {
-    flex-direction: row;
-  }
-  .tc-rail .landing-rail-btn:hover,
-  .tc-rail .landing-rail-btn:focus-visible {
-    padding: 0 13px 0 10px;
-  }
-  .tc-rail .landing-rail-expand {
-    margin-left: 0;
-    margin-right: 0;
-    transition: grid-template-columns 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease, margin-left 0.22s ease;
-  }
-  .tc-rail .landing-rail-btn:hover .landing-rail-expand,
-  .tc-rail .landing-rail-btn:focus-visible .landing-rail-expand {
-    margin-left: 8px;
-    margin-right: 0;
   }
   .tc-rail .landing-rail-btn.is-quiet:not(.is-active):not(:hover):not(:focus-visible) {
     opacity: 0.56;
@@ -2136,7 +2115,7 @@
   }
   #callsCard .scroll-box,
   #transportCard .scroll-box {
-    max-height: clamp(320px, calc(100vh - 290px), 760px);
+    max-height: clamp(360px, calc(100vh - 200px), 820px);
   }
   #sessionsCard .scroll-box,
   #jobsCard .scroll-box,

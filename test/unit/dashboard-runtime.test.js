@@ -1588,9 +1588,15 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(app.document.getElementById('tcRailTransportDot').classList.contains('is-visible'), true);
     assert.equal(app.document.getElementById('tcRailTransport').classList.contains('is-quiet'), false);
 
-    // Switch rail sections
+    // Switch rail sections (including dedicated Stats panel)
+    app.eval("setToolCallsSection('stats')");
+    assert.equal(app.document.getElementById('tcPanelStats').hidden, false);
+    assert.equal(app.document.getElementById('tcPanelCalls').hidden, true);
+    assert.equal(app.document.getElementById('tcRailStats').classList.contains('is-active'), true);
+
     app.eval("setToolCallsSection('sessions')");
     assert.equal(app.document.getElementById('tcPanelSessions').hidden, false);
+    assert.equal(app.document.getElementById('tcPanelStats').hidden, true);
     assert.equal(app.document.getElementById('tcPanelCalls').hidden, true);
     assert.equal(app.document.getElementById('tcRailSessions').classList.contains('is-active'), true);
 
