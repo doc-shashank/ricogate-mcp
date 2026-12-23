@@ -85,7 +85,7 @@ describe('search_files and find_files integration', () => {
 
   it('searches across git submodules while enforcing Secret Guard inside submodules', async (t) => {
     if (!requireCapability(t, 'gitSubmodule')) return;
-    const subSrc = createTempDir(t, 'emcp-subsrc-');
+    const subSrc = createTempDir(t, 'rgmcp-subsrc-');
     const subGit = createGitHelper(t, subSrc);
     subGit('init');
     subGit('config', 'user.email', 'test@example.com');
@@ -166,7 +166,7 @@ describe('search_files and find_files integration', () => {
   });
 
   it('throws SECRET_GUARD on search_files(.ssh), omits secrets from project_summary, and preserves @alias/ file_pattern and context_lines parity', async (t) => {
-    const extraDir = createTempDir(t, 'emcp-srch-extra-');
+    const extraDir = createTempDir(t, 'rgmcp-srch-extra-');
     writeFiles(extraDir, {
       'src/util.js': 'const ALPHA = 1;\n',
       'other/readme.txt': 'ALPHA text\n'

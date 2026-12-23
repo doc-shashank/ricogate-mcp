@@ -33,7 +33,7 @@ describe('validateRootAlias', () => {
 
 describe('createPathGuard', () => {
   it('resolves @alias and canonical extra-root paths, preserves @scope folders, and blocks escapes/missing roots', (t) => {
-    const base = createTempDir(t, 'emcp-pg-');
+    const base = createTempDir(t, 'rgmcp-pg-');
     const primary = path.join(base, 'primary');
     const specs = path.join(base, 'specs');
     const outside = path.join(base, 'outside');
@@ -99,7 +99,7 @@ describe('createPathGuard', () => {
   });
 
   it('fails closed when primaryRoot is unset or missing on disk', (t) => {
-    const base = createTempDir(t, 'emcp-pg-missing-');
+    const base = createTempDir(t, 'rgmcp-pg-missing-');
     const missingPrimary = path.join(base, 'deleted');
     const liveExtra = path.join(base, 'live');
     writeFiles(base, { 'parent-secret.txt': 'TOP_SECRET\n' });
@@ -128,7 +128,7 @@ describe('createPathGuard', () => {
 
   it('rejects file symlink escapes inside a mounted extra root', (t) => {
     if (!requireCapability(t, 'fileSymlink')) return;
-    const base = createTempDir(t, 'emcp-pg-sym-');
+    const base = createTempDir(t, 'rgmcp-pg-sym-');
     const primary = path.join(base, 'primary');
     const specs = path.join(base, 'specs');
     const outside = path.join(base, 'outside');
@@ -150,7 +150,7 @@ describe('createPathGuard', () => {
 
   it('detects directory symlink/junction aliasing to a secret directory', (t) => {
     if (!requireCapability(t, 'dirSymlink')) return;
-    const dir = createTempDir(t, 'emcp-pg-junc-');
+    const dir = createTempDir(t, 'rgmcp-pg-junc-');
     writeFiles(dir, { '.ssh/id_rsa': 'PRIVATE\n' });
     fs.symlinkSync(path.join(dir, '.ssh'), path.join(dir, 'public_alias'), process.platform === 'win32' ? 'junction' : 'dir');
 
@@ -171,7 +171,7 @@ describe('createPathGuard', () => {
       t.skip('Windows NTFS path guard is win32-only');
       return;
     }
-    const dir = createTempDir(t, 'emcp-pg-win32-');
+    const dir = createTempDir(t, 'rgmcp-pg-win32-');
     writeFiles(dir, { 'ok.txt': 'ok\n' });
     const guard = createPathGuard({
       getProjectRoot: () => dir,
@@ -189,7 +189,7 @@ describe('createPathGuard', () => {
 
   it('blocks writes through dangling symlinks pointing outside the workspace root', (t) => {
     if (!requireCapability(t, 'fileSymlink')) return;
-    const base = createTempDir(t, 'emcp-pg-dangle-');
+    const base = createTempDir(t, 'rgmcp-pg-dangle-');
     const primary = path.join(base, 'primary');
     const outside = path.join(base, 'outside');
     fs.mkdirSync(primary, { recursive: true });

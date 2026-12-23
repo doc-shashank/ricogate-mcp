@@ -121,7 +121,7 @@ async function restartServer(mode){
 async function confirmFullRestart(){
   const yes = await openConfirmModal({
     title: 'Full Server Restart?',
-    body: 'Full restart reloads the Easy MCP server process and code from disk.',
+    body: 'Full restart reloads the Ricogate MCP server process and code from disk.',
     warning: 'Your Cloudflare tunnel URL will change, so existing AI connector links and this dashboard tab may need to be reopened.',
     confirmLabel: 'Full Restart',
     variant: 'danger'
@@ -132,9 +132,9 @@ async function confirmFullRestart(){
 
 async function confirmShutdownServer(){
   const yes = await openConfirmModal({
-    title: 'Shut Down Easy MCP?',
-    body: 'This will stop the Easy MCP server process, close active tunnels, and disconnect all MCP clients.',
-    warning: 'You can still restart Easy MCP from this tab while it stays open, or close the tab to exit completely.',
+    title: 'Shut Down Ricogate MCP?',
+    body: 'This will stop the Ricogate MCP server process, close active tunnels, and disconnect all MCP clients.',
+    warning: 'You can still restart Ricogate MCP from this tab while it stays open, or close the tab to exit completely.',
     confirmLabel: 'Shut Down',
     variant: 'danger'
   });
@@ -193,7 +193,7 @@ async function startServerFromStandby(btn){
   const startBtn = btn || document.getElementById('standbyStartServerBtn');
   const msgEl = document.getElementById('standbyStatusMsg');
   if (startBtn) startBtn.disabled = true;
-  if (msgEl) msgEl.textContent = 'Starting Easy MCP server…';
+  if (msgEl) msgEl.textContent = 'Starting Ricogate MCP server…';
   try {
     const res = await apiFetch('/api/start', { method: 'POST', json: {} });
     const d = await res.json().catch(() => ({}));
@@ -207,8 +207,8 @@ async function startServerFromStandby(btn){
         const probe = await fetch('/', { cache: 'no-store' });
         if (probe.ok) {
           const html = await probe.text();
-          if (!html.includes('name="easy-mcp-standby"')) {
-            if (msgEl) msgEl.textContent = 'Easy MCP is back online — reloading…';
+          if (!html.includes('name="ricogate-mcp-standby"')) {
+            if (msgEl) msgEl.textContent = 'Ricogate MCP is back online — reloading…';
             setTimeout(() => location.reload(), 200);
             return;
           }
@@ -216,7 +216,7 @@ async function startServerFromStandby(btn){
       } catch {}
       await new Promise(r => setTimeout(r, 500));
     }
-    if (msgEl) msgEl.textContent = 'Server did not respond in time. Try launching Easy MCP from your terminal or shortcut.';
+    if (msgEl) msgEl.textContent = 'Server did not respond in time. Try launching Ricogate MCP from your terminal or shortcut.';
     if (startBtn) startBtn.disabled = false;
     standbyStartingServer = false;
   } catch (e) {
@@ -230,7 +230,7 @@ async function shutdownServer(){
   if (restartPending) return;
   restartPending = true;
   setServerActionButtonsDisabled(true);
-  restartNote('Shutting down Easy MCP server…');
+  restartNote('Shutting down Ricogate MCP server…');
   try {
     const res = await apiFetch('/api/shutdown', { method: 'POST', json: {} });
     const d = await res.json().catch(() => ({}));

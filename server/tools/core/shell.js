@@ -126,7 +126,7 @@ const tools = [
             const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
             throw codedError('PROFILE_BLOCKED', `Tool "background_job" action "start" is disabled by the active profile "${profile.name}".${hint}`);
           }
-          throw codedError('SHELL_DISABLED', 'Shell is off (the default). If you need to run tests or a build, ask the user to turn on Shell in the Easy MCP dashboard.');
+          throw codedError('SHELL_DISABLED', 'Shell is off (the default). If you need to run tests or a build, ask the user to turn on Shell in the Ricogate MCP dashboard.');
         }
       },
 
@@ -277,7 +277,7 @@ const tools = [
 
       friendlyName: "Run Allowlisted Preset",
 
-      summary: "Run a human-allowlisted preset command from ~/.easy-mcp/config.json.",
+      summary: "Run a human-allowlisted preset command from ~/.ricogate-mcp/config.json.",
 
       annotations: {"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false},
 
@@ -288,7 +288,7 @@ const tools = [
 
       },
       category: 'Shell',
-      description: 'Run a human-allowlisted preset command from ~/.easy-mcp/config.json (shell: false). Mandatory auto-detach: presets running past detach_after_ms (default 20s, max 25s) detach to background_job — poll background_job(action: "status", id) instead of re-running. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
+      description: 'Run a human-allowlisted preset command from ~/.ricogate-mcp/config.json (shell: false). Mandatory auto-detach: presets running past detach_after_ms (default 20s, max 25s) detach to background_job — poll background_job(action: "status", id) instead of re-running. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
       inputSchema: {
         type: 'object',
         properties: {

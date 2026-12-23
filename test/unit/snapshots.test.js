@@ -16,7 +16,7 @@ const { createTempDir, writeFiles } = require('../helpers/workspace');
 const { assertRejectsCode } = require('../helpers/assertions');
 
 function makeStore(t, files = {}) {
-  const dir = createTempDir(t, 'emcp-snap-');
+  const dir = createTempDir(t, 'rgmcp-snap-');
   writeFiles(dir, files);
   let activeRoot = dir;
   const logs = [];
@@ -75,7 +75,7 @@ describe('snapshot store unit behavior', () => {
   });
 
   it('rejects missing, unavailable, double-reverted, root-mismatched, and invalid entryIndices reverts', async (t) => {
-    const otherDir = createTempDir(t, 'emcp-snap-other-');
+    const otherDir = createTempDir(t, 'rgmcp-snap-other-');
     const { dir, store, setRoot } = makeStore(t, { 'f1.txt': 'after-1\n', 'f2.txt': 'after-2\n' });
     const abs1 = path.join(dir, 'f1.txt');
     const abs2 = path.join(dir, 'f2.txt');

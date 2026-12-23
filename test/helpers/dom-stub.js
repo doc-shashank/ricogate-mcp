@@ -418,13 +418,13 @@ function parseDashboardHtml(htmlPath = path.join(DASHBOARD_DIR, 'index.html')) {
  */
 function loadDashboardApp({
   adminSecret = 'test-admin-secret-1234',
-  initialUrl = 'http://127.0.0.1:9494/',
+  initialUrl = 'http://127.0.0.1:2107/',
   storage = {},
   fetchHandler = null
 } = {}) {
   const rawHtml = fs.readFileSync(path.join(DASHBOARD_DIR, 'index.html'), 'utf8')
-    .replace(/__EASY_MCP_ADMIN__/g, adminSecret)
-    .replace(/__EASY_MCP_VERSION__/g, '3.0.0-alpha.4');
+    .replace(/__RICOGATE_MCP_ADMIN__/g, adminSecret)
+    .replace(/__RICOGATE_MCP_VERSION__/g, '3.0.0-alpha.4');
   const scriptEntries = resolveDashboardScriptEntries().map(entry => ({
     filename: entry.filePath,
     source: fs.readFileSync(entry.filePath, 'utf8')
@@ -438,7 +438,7 @@ function loadDashboardApp({
   const document = {
     _byId: new Map(),
     hidden: false,
-    title: 'Easy MCP',
+    title: 'Ricogate MCP',
     activeElement: null,
     documentElement: null,
     body: null,
@@ -463,11 +463,11 @@ function loadDashboardApp({
   document.body = document.querySelector('body') || new FakeElement('body', document);
 
   const metaAdmin = new FakeElement('meta', document);
-  metaAdmin.setAttribute('name', 'easy-mcp-admin');
+  metaAdmin.setAttribute('name', 'ricogate-mcp-admin');
   metaAdmin.setAttribute('content', adminSecret);
   document.head.appendChild(metaAdmin);
 
-  const lsMap = new Map(Object.entries({ 'emcp-intro-seen': '1', ...storage }));
+  const lsMap = new Map(Object.entries({ 'rgmcp-intro-seen': '1', ...storage }));
   const localStorage = {
     getItem: (k) => (lsMap.has(String(k)) ? lsMap.get(String(k)) : null),
     setItem: (k, v) => { lsMap.set(String(k), String(v)); },

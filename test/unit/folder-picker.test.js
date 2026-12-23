@@ -21,7 +21,7 @@ function makeMockChild() {
 
 describe('folder-picker unit behavior', () => {
   it('resolvePickerInitialDir returns directory as-is, parent dir for files, and homedir fallback for missing paths', (t) => {
-    const dir = createTempDir(t, 'emcp-pick-');
+    const dir = createTempDir(t, 'rgmcp-pick-');
     const file = path.join(dir, 'sample.txt');
     fs.writeFileSync(file, 'hi');
 

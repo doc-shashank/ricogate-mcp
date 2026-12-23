@@ -65,7 +65,7 @@ function parseTransportRoute(pathname) {
 function bearerOf(req, url) {
   const header = req.headers.authorization || '';
   return header.startsWith('Bearer ') ? header.slice(7)
-    : (req.headers['x-easy-mcp-token'] || url.searchParams.get('token') || req._pathToken || '');
+    : (req.headers['x-ricogate-mcp-token'] || url.searchParams.get('token') || req._pathToken || '');
 }
 
 function createMcpRouter({
@@ -262,7 +262,7 @@ function createMcpRouter({
           } else if (presetNames.length) {
             policyNotes.push(`Arbitrary shell is OFF; use run_preset (${presetNames.join(', ')}) for allowlisted commands`);
           } else {
-            policyNotes.push('Arbitrary shell is OFF (ask the user to enable Shell in the Easy MCP dashboard if command execution is needed)');
+            policyNotes.push('Arbitrary shell is OFF (ask the user to enable Shell in the Ricogate MCP dashboard if command execution is needed)');
           }
         }
         const exposedTools = ws.toolRegistry.toolList(authCtx);
@@ -286,7 +286,7 @@ function createMcpRouter({
           : null;
         const folderInstruction = ws.projectRoot
           ? `Active project workspace: ${ws.projectRoot}`
-          : 'No active folder is currently set for this workspace; if the user asks to work on files or run tools, instruct them to add an active folder in the Easy MCP dashboard first';
+          : 'No active folder is currently set for this workspace; if the user asks to work on files or run tools, instruct them to add an active folder in the Ricogate MCP dashboard first';
         const instructions = [
           ws.isDefault ? null : `Workspace: ${ws.name}`,
           folderInstruction,
@@ -301,7 +301,7 @@ function createMcpRouter({
             prompts: { listChanged: true },
             resources: { subscribe: false, listChanged: true }
           },
-          serverInfo: { name: 'Easy MCP', version },
+          serverInfo: { name: 'Ricogate MCP', version },
           instructions
         });
       }
@@ -732,7 +732,7 @@ function createMcpRouter({
         const exposed = activeWs.toolRegistry.toolList(req._auth);
         sendJson(res, 200, {
           status: 'online',
-          service: 'Easy MCP',
+          service: 'Ricogate MCP',
           workspaceId: activeWs.id,
           workspaceName: activeWs.name,
           protocolVersion: '2025-03-26',

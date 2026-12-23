@@ -30,7 +30,7 @@ function toSecretExcludes(sensitivePaths) {
 function secretGuardError(relPath) {
   return codedError(
     'SECRET_GUARD',
-    `Access to sensitive file "${relPath}" is blocked by Secret Guard. Ask the user to disable "Protect Secrets" in the Easy MCP dashboard if needed.`
+    `Access to sensitive file "${relPath}" is blocked by Secret Guard. Ask the user to disable "Protect Secrets" in the Ricogate MCP dashboard if needed.`
   );
 }
 

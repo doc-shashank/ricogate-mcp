@@ -1,6 +1,6 @@
-# Easy MCP — Tool Authoring Guide
+# Ricogate MCP — Tool Authoring Guide
 
-Standard reference for **humans and LLM agents** adding or modifying tools in Easy MCP.
+Standard reference for **humans and LLM agents** adding or modifying tools in Ricogate MCP.
 
 ---
 

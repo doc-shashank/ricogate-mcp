@@ -105,7 +105,7 @@ describe('tool registry metadata invariants', () => {
     }
   });
 
-  it('readResource("easymcp://workspace/summary") and oversized snapshot paths succeed without runtime errors', async (t) => {
+  it('readResource("ricogatemcp://workspace/summary") and oversized snapshot paths succeed without runtime errors', async (t) => {
     const { registry } = createTestRegistry(t, {
       files: {
         'hello.txt': 'hello\n',
@@ -117,7 +117,7 @@ describe('tool registry metadata invariants', () => {
       }
     });
 
-    const summary = await registry.readResource('easymcp://workspace/summary');
+    const summary = await registry.readResource('ricogatemcp://workspace/summary');
     assert.equal(summary.contents.length, 1);
     assert.ok(summary.contents[0].text.length > 0);
 

@@ -18,14 +18,14 @@ function sampleDashboardPayload(overrides = {}) {
       { id: 'default', name: 'Default', isDefault: true, projectRoot: 'C:\\Work\\demo-app', foldersCount: 1, tunnelMode: 'none', activeSessions: 0, pendingOAuthCount: 0 },
       { id: 'ws_112233', name: 'Beta App', isDefault: false, projectRoot: 'C:\\Work\\beta', foldersCount: 1, tunnelMode: 'none', activeSessions: 0, pendingOAuthCount: 0 }
     ],
-    localPort: 9494,
+    localPort: 2107,
     tunnelMode: 'none',
     workspaceTunnelMode: 'none',
     activeTunnels: [],
     tunnelExposed: false,
     includeTokenInLink: false,
-    localMcpBaseUrl: 'http://127.0.0.1:9494/mcp',
-    localMcpUrl: 'http://127.0.0.1:9494/mcp/tok123',
+    localMcpBaseUrl: 'http://127.0.0.1:2107/mcp',
+    localMcpUrl: 'http://127.0.0.1:2107/mcp/tok123',
     mcpBaseUrl: null,
     mcpUrl: null,
     startedAt: new Date(Date.now() - 10_000).toISOString(),
@@ -90,7 +90,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     // Verify /api/events used header authentication (never EventSource query token)
     const evReq = app.fetchCalls.find(c => c.url.startsWith('/api/events'));
     assert.ok(evReq, 'Expected fetch(/api/events) SSE connection');
-    assert.equal(evReq.headers['X-Easy-Mcp-Admin'], 'vm-secret-999');
+    assert.equal(evReq.headers['X-Ricogate-Mcp-Admin'], 'vm-secret-999');
 
     // Push an SSE dirty event and verify dashboard refreshes DOM state
     const sse = app.getSseController();
@@ -199,7 +199,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
       fetchHandler: (url) => {
         if (url.startsWith('/api/dashboard')) return { status: 200, json: sampleDashboardPayload() };
         if (url === '/api/release-notes') {
-          return { status: 200, json: { version: '3.0.0-alpha.4', githubUrl: 'https://github.com/doc-shashank/easy-mcp', markdown: '# Notes\n- **Fast** <script>evil()</script>' } };
+          return { status: 200, json: { version: '3.0.0-alpha.4', githubUrl: 'https://github.com/doc-shashank/ricogate-mcp', markdown: '# Notes\n- **Fast** <script>evil()</script>' } };
         }
         return { status: 200, json: {} };
       }
@@ -957,7 +957,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.flush();
 
     // Bug #8: Landing page title omits workspace name
-    assert.equal(app.document.title, 'Easy MCP [9494]');
+    assert.equal(app.document.title, 'Ricogate MCP [2107]');
 
     // Enter workspace, check Read-Only profile lock (#39), folder @alias & Read-Only pills (#14)
     app.eval("enterWorkspaceView('default', 'mcp')");
@@ -999,7 +999,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(app.document.getElementById('tunErrorRow').style.display, 'none', 'Tunnel error row hidden in Draft mode');
     assert.equal(app.document.getElementById('navMcpWarnIcon').classList.contains('is-visible'), false);
     assert.match(app.location.search, /draft=new/);
-    assert.equal(app.document.title, 'Easy MCP · New Workspace [9494]');
+    assert.equal(app.document.title, 'Ricogate MCP · New Workspace [2107]');
     // Incoming OAuth popup still renders while in Draft mode
     currentDash = {
       ...currentDash,

@@ -27,7 +27,7 @@ function makeMockProc(pid = 4242) {
 }
 
 function makeTunnelHarness(t, opts = {}) {
-  const homeDir = createTempDir(t, 'emcp-tun-unit-');
+  const homeDir = createTempDir(t, 'rgmcp-tun-unit-');
   const pidFile = path.join(homeDir, 'server.pid');
   let config = { ...(opts.config || {}) };
   const logs = [];
@@ -35,9 +35,9 @@ function makeTunnelHarness(t, opts = {}) {
   let token = 'persistent_token_123456';
 
   const mgr = createTunnelManager({
-    easyMcpHome: homeDir,
+    ricogateMcpHome: homeDir,
     pidFile,
-    port: 9494,
+    port: 2107,
     loadConfig: () => config,
     saveConfig: (patch) => { config = { ...config, ...patch }; },
     getProjectRoot: () => homeDir,
@@ -106,11 +106,11 @@ describe('createTunnelManager lifecycle', () => {
       return proc;
     };
 
-    const { mgr, pidFile } = makeTunnelHarness(t, { spawnFn, env: { EASY_MCP_TUNNEL: 'cloudflare' } });
+    const { mgr, pidFile } = makeTunnelHarness(t, { spawnFn, env: { RICOGATE_MCP_TUNNEL: 'cloudflare' } });
     await mgr.startTunnel('cloudflare');
 
     assert.equal(spawned.length, 1);
-    assert.deepEqual(spawned[0].args, ['tunnel', '--url', 'http://127.0.0.1:9494']);
+    assert.deepEqual(spawned[0].args, ['tunnel', '--url', 'http://127.0.0.1:2107']);
     assert.ok(fs.existsSync(pidFile));
     const pidRec = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
     assert.equal(pidRec.tunnelPid, 5000);
@@ -148,7 +148,7 @@ describe('createTunnelManager lifecycle', () => {
       return cb(new Error('unexpected call'));
     };
 
-    const { mgr, getConfig } = makeTunnelHarness(t, { execFileFn, env: { EASY_MCP_TUNNEL: 'funnel' } });
+    const { mgr, getConfig } = makeTunnelHarness(t, { execFileFn, env: { RICOGATE_MCP_TUNNEL: 'funnel' } });
     await mgr.startTunnel('funnel');
 
     assert.equal(mgr.getPublicUrl('funnel'), 'https://mybox.tailnet.ts.net');
@@ -161,7 +161,7 @@ describe('createTunnelManager lifecycle', () => {
 
   it('reports error state cleanly when Tailscale CLI is unavailable', async (t) => {
     const execFileFn = (_file, _args, _opts, cb) => cb(Object.assign(new Error('spawn tailscale ENOENT'), { code: 'ENOENT' }), '', '');
-    const { mgr } = makeTunnelHarness(t, { execFileFn, env: { EASY_MCP_TUNNEL: 'none' } });
+    const { mgr } = makeTunnelHarness(t, { execFileFn, env: { RICOGATE_MCP_TUNNEL: 'none' } });
 
     await mgr.startTunnel('funnel');
     const st = mgr.getProviderState('funnel');
@@ -174,19 +174,19 @@ describe('createTunnelManager lifecycle', () => {
   });
 
   it('findSystemTailscale ignores binaries inside projectRoot and accepts safe PATH binaries', (t) => {
-    const safeBinDir = createTempDir(t, 'emcp-ts-safepath-');
-    const projDir = createTempDir(t, 'emcp-ts-proj-');
+    const safeBinDir = createTempDir(t, 'rgmcp-ts-safepath-');
+    const projDir = createTempDir(t, 'rgmcp-ts-proj-');
     const exeName = process.platform === 'win32' ? 'tailscale.exe' : 'tailscale';
     const safeBin = path.join(safeBinDir, exeName);
     const hijackBin = path.join(projDir, exeName);
     fs.writeFileSync(safeBin, 'stub');
     fs.writeFileSync(hijackBin, 'stub');
 
-    const homeDir = createTempDir(t, 'emcp-ts-home-');
+    const homeDir = createTempDir(t, 'rgmcp-ts-home-');
     const mgr = createTunnelManager({
-      easyMcpHome: homeDir,
+      ricogateMcpHome: homeDir,
       pidFile: path.join(homeDir, 'server.pid'),
-      port: 9494,
+      port: 2107,
       loadConfig: () => ({}),
       saveConfig: () => {},
       getProjectRoot: () => projDir,
@@ -196,7 +196,7 @@ describe('createTunnelManager lifecycle', () => {
       pushServerLog: () => {},
       origConsoleWarn: () => {},
       origConsoleError: () => {},
-      env: { EASY_MCP_TUNNEL: 'none', PATH: `${projDir}${path.delimiter}${safeBinDir}` }
+      env: { RICOGATE_MCP_TUNNEL: 'none', PATH: `${projDir}${path.delimiter}${safeBinDir}` }
     });
     t.after(() => mgr.stopTunnel());
 
@@ -235,8 +235,8 @@ describe('createTunnelManager lifecycle', () => {
   });
 
   it('findSystemCloudflared ignores binaries inside projectRoot and accepts safe PATH binaries', (t) => {
-    const safeBinDir = createTempDir(t, 'emcp-cf-safepath-');
-    const projDir = createTempDir(t, 'emcp-cf-proj-');
+    const safeBinDir = createTempDir(t, 'rgmcp-cf-safepath-');
+    const projDir = createTempDir(t, 'rgmcp-cf-proj-');
     const exeName = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
     const stubPayload = Buffer.alloc(120 * 1024, 0x41);
 
@@ -246,11 +246,11 @@ describe('createTunnelManager lifecycle', () => {
     fs.writeFileSync(hijackBin, stubPayload);
 
     const probed = [];
-    const homeDir = createTempDir(t, 'emcp-cf-home-');
+    const homeDir = createTempDir(t, 'rgmcp-cf-home-');
     const mgr = createTunnelManager({
-      easyMcpHome: homeDir,
+      ricogateMcpHome: homeDir,
       pidFile: path.join(homeDir, 'server.pid'),
-      port: 9494,
+      port: 2107,
       loadConfig: () => ({}),
       saveConfig: () => {},
       getProjectRoot: () => projDir,
@@ -264,7 +264,7 @@ describe('createTunnelManager lifecycle', () => {
         probed.push(bin);
         return { status: 0 };
       },
-      env: { EASY_MCP_TUNNEL: 'none', PATH: `${projDir}${path.delimiter}${safeBinDir}` }
+      env: { RICOGATE_MCP_TUNNEL: 'none', PATH: `${projDir}${path.delimiter}${safeBinDir}` }
     });
     t.after(() => mgr.stopTunnel());
 
@@ -292,7 +292,7 @@ describe('createTunnelManager lifecycle', () => {
     const { mgr, logs, getToken, getConfig } = makeTunnelHarness(t, {
       spawnFn,
       execFileFn,
-      env: { EASY_MCP_TUNNEL: 'none' }
+      env: { RICOGATE_MCP_TUNNEL: 'none' }
     });
 
     await mgr.startProvider('cloudflare');
@@ -332,7 +332,7 @@ describe('createTunnelManager lifecycle', () => {
       return cb(null, '', '');
     };
 
-    const { mgr } = makeTunnelHarness(t, { execFileFn, env: { EASY_MCP_TUNNEL: 'none' } });
+    const { mgr } = makeTunnelHarness(t, { execFileFn, env: { RICOGATE_MCP_TUNNEL: 'none' } });
     await mgr.startTunnel('funnel');
 
     const st = mgr.getProviderState('funnel');
@@ -348,7 +348,7 @@ describe('createTunnelManager lifecycle', () => {
     // 1. ensureCloudflaredFn rejection fails closed
     const { mgr: mgrFail } = makeTunnelHarness(t, {
       ensureCloudflaredFn: async () => { throw new Error('download failed'); },
-      env: { EASY_MCP_TUNNEL: 'none' }
+      env: { RICOGATE_MCP_TUNNEL: 'none' }
     });
     await assert.rejects(() => mgrFail.startProvider('cloudflare'), /download failed/);
     assert.equal(mgrFail.getProviderState('cloudflare').active, false);
@@ -357,7 +357,7 @@ describe('createTunnelManager lifecycle', () => {
     let proc1;
     const { mgr: mgrErr } = makeTunnelHarness(t, {
       spawnFn: () => { proc1 = makeMockProc(7001); return proc1; },
-      env: { EASY_MCP_TUNNEL: 'none' }
+      env: { RICOGATE_MCP_TUNNEL: 'none' }
     });
     await mgrErr.startProvider('cloudflare');
     assert.equal(mgrErr.getProviderState('cloudflare').active, true);
@@ -369,7 +369,7 @@ describe('createTunnelManager lifecycle', () => {
     let proc2;
     const { mgr: mgrExit } = makeTunnelHarness(t, {
       spawnFn: () => { proc2 = makeMockProc(7002); return proc2; },
-      env: { EASY_MCP_TUNNEL: 'none' }
+      env: { RICOGATE_MCP_TUNNEL: 'none' }
     });
     await mgrExit.startProvider('cloudflare');
     proc2.stderr.emit('data', 'https://live-drop-test.trycloudflare.com\n');
@@ -385,7 +385,7 @@ describe('createTunnelManager lifecycle', () => {
     let proc1;
     const { mgr } = makeTunnelHarness(t, {
       spawnFn: () => { proc1 = makeMockProc(7101); return proc1; },
-      env: { EASY_MCP_TUNNEL: 'none' }
+      env: { RICOGATE_MCP_TUNNEL: 'none' }
     });
     await mgr.startProvider('cloudflare');
 
@@ -407,7 +407,7 @@ describe('createTunnelManager lifecycle', () => {
     let proc2;
     const { mgr: mgr2 } = makeTunnelHarness(t, {
       spawnFn: () => { proc2 = makeMockProc(7102); return proc2; },
-      env: { EASY_MCP_TUNNEL: 'none' }
+      env: { RICOGATE_MCP_TUNNEL: 'none' }
     });
     await mgr2.startProvider('cloudflare');
     // Live DNS/network startup warning surfaces before URL acquisition, then clears once ready
@@ -417,7 +417,7 @@ describe('createTunnelManager lifecycle', () => {
     proc2.stderr.emit('data', 'WRN failed to sufficiently increase receive buffer size (see quic-go/wiki/UDP-Buffer-Sizes)\n');
     proc2.stderr.emit('data', 'INF | https://clean-drop-test.trycloudflare.com |\n');
     assert.equal(mgr2.getProviderState('cloudflare').error, '');
-    proc2.stderr.emit('data', 'ERR Unable to reach the origin service: dial tcp 127.0.0.1:9494: connect: connection refused\n');
+    proc2.stderr.emit('data', 'ERR Unable to reach the origin service: dial tcp 127.0.0.1:2107: connect: connection refused\n');
     assert.equal(mgr2.getProviderState('cloudflare').severity, 'error');
     proc2.stderr.emit('data', 'INF Registered tunnel connection connIndex=0\n');
     assert.equal(mgr2.getProviderState('cloudflare').error, '');

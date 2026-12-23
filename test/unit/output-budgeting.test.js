@@ -50,7 +50,7 @@ describe('output budgeting and redaction helpers', () => {
   });
 
   it('redactProjectRoot redacts both primary and mounted extra root host paths to @alias', (t) => {
-    const base = createTempDir(t, 'emcp-redact-');
+    const base = createTempDir(t, 'rgmcp-redact-');
     const primary = path.join(base, 'primary');
     const extra = path.join(base, 'extra');
     fs.mkdirSync(primary, { recursive: true });

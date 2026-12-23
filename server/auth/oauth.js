@@ -99,7 +99,7 @@ function generateVerifyCode() {
 }
 
 function createOAuthManager({
-  easyMcpHome,
+  ricogateMcpHome,
   port,
   getPort,
   getMasterToken,
@@ -123,8 +123,8 @@ function createOAuthManager({
     }
     return typeof getPublicUrl === 'function' ? (getPublicUrl() || '') : '';
   };
-  const oauthClientsFile = path.join(easyMcpHome, 'oauth-clients.json');
-  const oauthTokensFile = path.join(easyMcpHome, 'oauth-tokens.json');
+  const oauthClientsFile = path.join(ricogateMcpHome, 'oauth-clients.json');
+  const oauthTokensFile = path.join(ricogateMcpHome, 'oauth-tokens.json');
 
   function loadOAuthStore(file) {
     try { return new Map(Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))); }
@@ -275,11 +275,11 @@ function createOAuthManager({
     const isWorkspaceScoped = !!oauthPrefix;
     const tokenLabel = isWorkspaceScoped ? 'Workspace Token' : 'Master Token';
     const tokenHelpHtml = isWorkspaceScoped
-      ? 'Paste this workspace\'s instant token (from the <strong>Copy Workspace Token</strong> button in your Easy MCP dashboard):'
-      : 'Paste your Easy MCP master token (from the Security sidepanel or <code>~/.easy-mcp/token</code>):';
-    const tokenPlaceholder = isWorkspaceScoped ? 'Paste workspace token' : 'Paste Easy MCP master token';
+      ? 'Paste this workspace\'s instant token (from the <strong>Copy Workspace Token</strong> button in your Ricogate MCP dashboard):'
+      : 'Paste your Ricogate MCP master token (from the Security sidepanel or <code>~/.ricogate-mcp/token</code>):';
+    const tokenPlaceholder = isWorkspaceScoped ? 'Paste workspace token' : 'Paste Ricogate MCP master token';
     const nonce = crypto.randomBytes(16).toString('base64');
-    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize Easy MCP</title>
+    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize Ricogate MCP</title>
 <style>body{font-family:system-ui,-apple-system,sans-serif;background:#0d0c0a;color:#f5f0eb;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px}
 .box{max-width:480px;width:100%;background:#151311;border:1px solid #29241f;border-radius:14px;padding:24px;box-sizing:border-box}
 h1{font-size:18px;margin:0 0 12px}p{font-size:13px;color:#96897b;line-height:1.5;margin:0 0 12px}code{color:#f59e0b;word-break:break-all;font-family:monospace}
@@ -299,7 +299,7 @@ input[type=password]{width:100%;box-sizing:border-box;padding:10px 12px;border-r
 <body><div class="box">
 <h1>Authorize MCP Client</h1>
 ${workspaceName ? `<div class="ws-badge">Workspace: ${escapeHtml(workspaceName)}</div>` : ''}
-<p><strong>${escapeHtml(displayName)}</strong> is requesting access to your Easy MCP server. Verify the destination and scope below before approving:</p>
+<p><strong>${escapeHtml(displayName)}</strong> is requesting access to your Ricogate MCP server. Verify the destination and scope below before approving:</p>
 <div class="meta">
 <div><strong>Client Name:</strong> <code>${escapeHtml(displayName)}</code></div>
 <div><strong>Client ID:</strong> <code>${escapeHtml(clientId)}</code></div>
@@ -311,10 +311,10 @@ ${clientUri ? `<div><strong>Client URI:</strong> <code>${escapeHtml(clientUri)}<
 ${isLoopback ? '<div class="warn"><strong>Localhost callback:</strong> This client redirects to a local loopback address. Only approve if you just started this authorization yourself on this machine.</div>' : ''}
 ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
 <div class="dash-wait">
-<div class="dash-wait-title">Confirm in your local Easy MCP Dashboard</div>
+<div class="dash-wait-title">Confirm in your local Ricogate MCP Dashboard</div>
 <p style="margin:0 0 4px;">Match this verification code in the popup on <code>http://127.0.0.1:${resolvePort()}/</code> and click <strong>Yes</strong>:</p>
 <div class="verify-code">${escapeHtml(verifyCode || '------')}</div>
-<div class="dash-status" id="authStatus">Waiting for Yes / No confirmation in your Easy MCP dashboard…</div>
+<div class="dash-status" id="authStatus">Waiting for Yes / No confirmation in your Ricogate MCP dashboard…</div>
 <noscript><p class="warn" style="margin-top:10px;">JavaScript is disabled. After confirming in the dashboard, <a style="color:#f59e0b" href="${oauthPrefix}/oauth/authorize/complete?req_id=${encodeURIComponent(reqId)}">click here to continue</a>.</p></noscript>
 </div>
 <details${showFallbackOpen ? ' open' : ''}>
@@ -615,7 +615,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
       const publicUrl = resolvePublicUrl(req, wsId);
       return publicUrl || `http://${req.headers.host || '127.0.0.1:' + resolvePort()}`;
     };
-    const baseResourceName = version ? `Easy MCP v${version}` : 'Easy MCP';
+    const baseResourceName = version ? `Ricogate MCP v${version}` : 'Ricogate MCP';
 
     const sendAuthServerMeta = (base, issuerBase, oauthPrefix) => {
       sendJson(res, 200, {
@@ -890,8 +890,8 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
             redirectUri: pending.redirectUri,
             scope: pending.scope || 'mcp',
             error: oauthPrefix
-              ? 'Invalid workspace token. Copy the workspace token from your Easy MCP dashboard and try again.'
-              : 'Invalid Easy MCP token. Copy the master token from the Security sidepanel and try again.',
+              ? 'Invalid workspace token. Copy the workspace token from your Ricogate MCP dashboard and try again.'
+              : 'Invalid Ricogate MCP token. Copy the master token from the Security sidepanel and try again.',
             showFallbackOpen: true,
             oauthPrefix,
             workspaceName: (wsInfo && wsInfo.name) ? String(wsInfo.name) : (pending.workspaceName || '')
@@ -1021,7 +1021,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
           priorAccess.sort((a, b) => a[1] - b[1]);
           for (const [h] of priorAccess.slice(0, priorAccess.length - 1)) oauthTokens.delete(h);
         }
-        const access = 'emcp_at_' + crypto.randomBytes(32).toString('hex');
+        const access = 'rgmcp_at_' + crypto.randomBytes(32).toString('hex');
         oauthTokens.set(sha256hex(access), {
           type: 'access',
           workspaceId: effWs,
@@ -1032,7 +1032,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
         });
         let refresh = keepRefresh;
         if (!refresh) {
-          refresh = 'emcp_rt_' + crypto.randomBytes(32).toString('hex');
+          refresh = 'rgmcp_rt_' + crypto.randomBytes(32).toString('hex');
           oauthTokens.set(sha256hex(refresh), {
             type: 'refresh',
             workspaceId: effWs,

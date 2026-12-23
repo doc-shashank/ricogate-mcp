@@ -160,7 +160,7 @@ function fetchUrl(url, hops = 0, maxDownloadBytes = 500000, totalTimeoutMs = 300
         return cb(null, validatedAddrs[0].address, validatedAddrs[0].family);
       };
       const req = httpsGetFn(cleanUrl, {
-        headers: { 'User-Agent': 'easy-mcp' },
+        headers: { 'User-Agent': 'ricogate-mcp' },
         timeout: Math.min(20000, Math.max(1, effectiveDeadline - nowFn())),
         lookup: pinnedLookup,
         autoSelectFamily: true

@@ -168,7 +168,7 @@ describe('shell execution, rate limiting, deduplication, and background jobs', (
   });
 
   it('supports set_project only when jail is off and handles run_preset dedup, force bypass, and auto-detach', async (t) => {
-    const nextDir = createTempDir(t, 'emcp-setproj-next-');
+    const nextDir = createTempDir(t, 'rgmcp-setproj-next-');
     const { state, registry } = createTestRegistry(t, {
       disableShell: true,
       skipJail: false,

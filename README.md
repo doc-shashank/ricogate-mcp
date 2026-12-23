@@ -1,14 +1,14 @@
-# Easy MCP
-
-> [!IMPORTANT]
-> **v3.0.0 is the last feature release of Easy MCP.** From now on, Easy MCP will only receive bug fixes. All new features will be developed in **[Ricogate MCP](https://github.com/doc-shashank/ricogate-mcp)**.
+# Ricogate MCP
 
 **Your web AI, working on your files. Nothing else.**
+
+> [!NOTE]
+> **Ricogate MCP** supersedes **[Easy MCP](https://github.com/doc-shashank/easy-mcp)** (`v3.0.0`) as the home for all new feature development. It uses its own isolated configuration directory (`~/.ricogate-mcp`), `RICOGATE_MCP_*` environment variables, and default port `2107` so both servers can run side-by-side without conflicts.
 
 - Connects a folder on your computer to **Claude**, **ChatGPT**, or **Gemini** on the web using the Model Context Protocol (MCP).
 - Uses each AI's official custom MCP connector. No browser automation, wrappers, or account logins.
 - Zero external dependencies. Just Node.js 18 or newer.
-- Includes a local dashboard at `http://127.0.0.1:9494/` that only you can open.
+- Includes a local dashboard at `http://127.0.0.1:2107/` that only you can open.
 
 ## Safe by Default
 
@@ -17,22 +17,21 @@
 - **Shell is off.** The AI can't run arbitrary commands unless you turn it on.
 - **Undo is built in.** Every file change can be reverted from the dashboard.
 
-> **Warning:** Easy MCP has no built-in sandbox. If you turn Shell on, commands run directly on your computer. Use **Tool Call Profiles** or **Presets** instead whenever you can.
+> **Warning:** Ricogate MCP has no built-in sandbox. If you turn Shell on, commands run directly on your computer. Use **Tool Call Profiles** or **Presets** instead whenever you can.
 
 ---
 
 ## Quickstart
 
-1. **Start Easy MCP** on your project folder (requires Node.js 18+):
+1. **Start Ricogate MCP** on your project folder (requires Node.js 18+):
 
    ```bash
-   npx -y https://github.com/doc-shashank/easy-mcp/archive/refs/tags/v3.0.0.tar.gz /path/to/your/project
+   npx -y https://github.com/doc-shashank/ricogate-mcp/archive/refs/tags/v1.0.0.tar.gz /path/to/your/project
    ```
 
    - Leave out the folder path to pick one from the dashboard instead.
-   - Or clone this repo and run `node easy-mcp.js /path/to/your/project`.
-   - On Windows, you can double-click `easy-mcp.bat` (or `easy-mcp-headless.bat` to run in the background).
-   - The previous version is still available: replace `v3.0.0` with `v2.7.1` in the link.
+   - Or clone this repo and run `node ricogate-mcp.js /path/to/your/project`.
+   - On Windows, you can double-click `ricogate-mcp.bat` (or `ricogate-mcp-headless.bat` to run in the background).
 
 2. **Copy your MCP link** from the dashboard, which opens automatically.
    - Choose a workspace on the home page, or click **New Workspace**.
@@ -69,7 +68,7 @@
 
 ## Documentation
 
-- [Release Notes](RELEASE_NOTES.md): what's new in v3.0.0, breaking changes, and bug fixes.
+- [Release Notes](RELEASE_NOTES.md): what's included in Ricogate MCP v1.0.0.
 - [Tools Reference](docs/TOOLS.md): every tool and what it does.
 - [Profiles & CLI Sandbox](docs/PROFILES.md): built-in profiles and how to create your own.
 - [Security Model](docs/SECURITY.md): how folders, secrets, and access are protected.
@@ -78,7 +77,7 @@
 
 ---
 
-## License
+## License & Copyright
 
-- MIT License. Copyright (c) 2026 Anh Phong. See [LICENSE](LICENSE).
-- Fork by [doc-shashank](https://github.com/doc-shashank). Only bug fixes from now on; new features go to [Ricogate MCP](https://github.com/doc-shashank/ricogate-mcp).
+- **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** — Copyright (C) 2026 [Shashank Agrahari (doc-shashank)](https://github.com/doc-shashank). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+- Derived from [Easy MCP](https://github.com/doc-shashank/easy-mcp) v3.0.0. Original portions derived from Easy MCP remain Copyright (c) 2026 Anh Phong under the MIT License; the verbatim upstream notice is preserved in [NOTICE](NOTICE).

@@ -20,8 +20,8 @@ const { assertThrowsCode } = require('../helpers/assertions');
 
 describe('profile manager unit behavior', () => {
   it('initializes built-in profiles, enforces name/description limits, and truncates legacy oversized descriptions', (t) => {
-    const tmpHome = createTempDir(t, 'emcp-prof-');
-    const mgr = createProfileManager({ easyMcpHome: tmpHome });
+    const tmpHome = createTempDir(t, 'rgmcp-prof-');
+    const mgr = createProfileManager({ ricogateMcpHome: tmpHome });
 
     assert.equal(mgr.getActiveProfile().id, 'default');
     for (const bid of ['default', 'csharp', 'rust', 'node', 'python', 'cli-sandbox']) {
@@ -53,16 +53,16 @@ describe('profile manager unit behavior', () => {
       toolPolicy: { mode: 'allowlist', tools: ['read_file'] }
     };
     fs.writeFileSync(profFile, JSON.stringify(disk, null, 2), 'utf8');
-    const reloaded = createProfileManager({ easyMcpHome: tmpHome });
+    const reloaded = createProfileManager({ ricogateMcpHome: tmpHome });
     assert.equal(reloaded.getProfile('legacy-long').description.length, 150);
   });
 
   it('persists custom profiles, handles project pinning/auto-switch, protects built-ins, and recovers from corrupted JSON', (t) => {
-    const tmpHome = createTempDir(t, 'emcp-prof-persist-');
-    const projA = createTempDir(t, 'emcp-prof-a-');
-    const projB = createTempDir(t, 'emcp-prof-b-');
+    const tmpHome = createTempDir(t, 'rgmcp-prof-persist-');
+    const projA = createTempDir(t, 'rgmcp-prof-a-');
+    const projB = createTempDir(t, 'rgmcp-prof-b-');
 
-    const mgr1 = createProfileManager({ easyMcpHome: tmpHome });
+    const mgr1 = createProfileManager({ ricogateMcpHome: tmpHome });
     const created = mgr1.saveProfile({
       id: 'review-only',
       name: 'Code Review',
@@ -79,7 +79,7 @@ describe('profile manager unit behavior', () => {
     assert.equal(mgr1.getPinnedProfileIdForProject(projA), 'review-only');
 
     // Reload from disk verifies persistence
-    const mgr2 = createProfileManager({ easyMcpHome: tmpHome });
+    const mgr2 = createProfileManager({ ricogateMcpHome: tmpHome });
     assert.equal(mgr2.getActiveProfile().id, 'review-only');
     assert.deepEqual(mgr2.getProfile('review-only').toolPolicy.tools, ['read_file', 'search_files', 'git']);
 
@@ -109,8 +109,8 @@ describe('profile manager unit behavior', () => {
     assert.equal(id2, 'ctm21070490');
 
     // Unlimited custom profiles (creating >50 custom profiles succeeds)
-    const manyHome = createTempDir(t, 'emcp-prof-many-');
-    const manyMgr = createProfileManager({ easyMcpHome: manyHome });
+    const manyHome = createTempDir(t, 'rgmcp-prof-many-');
+    const manyMgr = createProfileManager({ ricogateMcpHome: manyHome });
     for (let i = 0; i < 55; i++) {
       const r = manyMgr.saveProfile({ name: `Custom ${i}`, kind: 'custom' });
       assert.match(r.profile.id, /^ctm\d{8}$/);
@@ -124,7 +124,7 @@ describe('profile manager unit behavior', () => {
     assert.equal(mgr2.getActiveProfile().id, 'default');
 
     // Legacy migration: untouched built-ins with prior factory descriptions do NOT fork; genuinely modified built-ins migrate cleanly
-    const migHome = createTempDir(t, 'emcp-prof-mig-');
+    const migHome = createTempDir(t, 'rgmcp-prof-mig-');
     const migFile = path.join(migHome, 'profiles.json');
     fs.writeFileSync(migFile, JSON.stringify({
       version: 1,
@@ -145,7 +145,7 @@ describe('profile manager unit behavior', () => {
         }
       }
     }, null, 2), 'utf8');
-    const migratedMgr = createProfileManager({ easyMcpHome: migHome });
+    const migratedMgr = createProfileManager({ ricogateMcpHome: migHome });
     const migMap = migratedMgr.getMigratedBuiltInMap();
     assert.ok(migMap.csharp && /^ctm\d{8}$/.test(migMap.csharp), 'Expected modified csharp to migrate to ctm... custom profile');
     assert.ok(migMap['cli-sandbox'] && /^ctm\d{8}$/.test(migMap['cli-sandbox']), 'Expected modified cli-sandbox to migrate to ctm... custom profile');
@@ -171,7 +171,7 @@ describe('profile manager unit behavior', () => {
     const warnings = [];
     fs.writeFileSync(path.join(tmpHome, 'profiles.json'), '{not-valid-json', 'utf8');
     const mgr3 = createProfileManager({
-      easyMcpHome: tmpHome,
+      ricogateMcpHome: tmpHome,
       onLog: (lvl, msg) => warnings.push(`${lvl}:${msg}`)
     });
     assert.equal(mgr3.getActiveProfile().id, 'default');
@@ -186,8 +186,8 @@ describe('profile manager unit behavior', () => {
     assert.equal(isShellBinaryPath(process.execPath), false);
     assert.throws(() => validatePromptPattern('(a+)+$'), /catastrophic backtracking/i);
 
-    const tmpHome = createTempDir(t, 'emcp-prof-shellbin-');
-    const mgr = createProfileManager({ easyMcpHome: tmpHome });
+    const tmpHome = createTempDir(t, 'rgmcp-prof-shellbin-');
+    const mgr = createProfileManager({ ricogateMcpHome: tmpHome });
     const shellBin = process.platform === 'win32'
       ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe')
       : '/bin/sh';
@@ -260,7 +260,7 @@ describe('profile manager unit behavior', () => {
   });
 
   it('checks configured absolute executable paths for language profiles on save', async (t) => {
-    const tmpDir = createTempDir(t, 'emcp-prof-exechk-');
+    const tmpDir = createTempDir(t, 'rgmcp-prof-exechk-');
     const missingBin = path.join(tmpDir, 'missing-dotnet.exe');
 
     // Relative / PATH names produce no warnings

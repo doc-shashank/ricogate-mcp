@@ -173,7 +173,7 @@ function normalizeCliTool(raw, { strict = false } = {}) {
 }
 
 const LEGACY_BUILT_IN_DESCRIPTIONS = Object.freeze({
-  default: 'Standard Easy MCP workspace tools following your dashboard security toggles.',
+  default: 'Standard Ricogate MCP workspace tools following your dashboard security toggles.',
   csharp: 'Structured dotnet build, test, format & project tools with shell forced OFF.',
   rust: 'Structured cargo check, build, test, clippy & fmt tools with shell forced OFF.',
   node: 'Package script runner, Node tests & TS typecheck with shell forced OFF.',
@@ -605,11 +605,11 @@ function isLegacyBuiltInModified(profile, builtInId) {
 }
 
 function createProfileManager({
-  easyMcpHome,
+  ricogateMcpHome,
   projectKeyOf = canonicalProjectKey,
   onLog = () => {}
 } = {}) {
-  const homeDir = easyMcpHome || path.join(process.env.HOME || process.env.USERPROFILE || '.', '.easy-mcp');
+  const homeDir = ricogateMcpHome || path.join(process.env.HOME || process.env.USERPROFILE || '.', '.ricogate-mcp');
   const profilesFile = path.join(homeDir, 'profiles.json');
 
   let state = {

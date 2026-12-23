@@ -10,7 +10,7 @@ function writeCliFixtures(dir) {
     "const args = process.argv.slice(2);",
     "if (args[0] === 'fail') { console.error('INTENTIONAL_FAILURE'); process.exit(2); }",
     "if (args[0] === 'cwd') { console.log(process.cwd()); process.exit(0); }",
-    "if (args[0] === 'envcheck') { console.log('SECRET=' + (process.env.EASY_MCP_TOKEN || 'SCRUBBED')); process.exit(0); }",
+    "if (args[0] === 'envcheck') { console.log('SECRET=' + (process.env.RICOGATE_MCP_TOKEN || 'SCRUBBED')); process.exit(0); }",
     "if (args[0] === 'stdin') {",
     "  let buf = '';",
     "  process.stdin.setEncoding('utf8');",

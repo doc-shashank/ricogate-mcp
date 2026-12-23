@@ -79,7 +79,7 @@ describe('structured ecosystem profiles (C#, Rust, Node.js, Python)', () => {
   });
 
   it('executes dotnet_* via mock binary and rejects path traversal, flag injection, and missing executables', async (t) => {
-    const binDir = createTempDir(t, 'emcp-mock-dotnet-');
+    const binDir = createTempDir(t, 'rgmcp-mock-dotnet-');
     const mockDotnet = writeMockToolBinary(binDir, 'mock-dotnet', 'MOCK_DOTNET');
 
     const { registry, profileManager } = createTestRegistry(t, {
@@ -131,7 +131,7 @@ describe('structured ecosystem profiles (C#, Rust, Node.js, Python)', () => {
   });
 
   it('executes cargo_*, node_*, and python_* via mock binaries and enforces input/allowlist guards', async (t) => {
-    const binDir = createTempDir(t, 'emcp-mock-eco-');
+    const binDir = createTempDir(t, 'rgmcp-mock-eco-');
     const mockCargo = writeMockToolBinary(binDir, 'mock-cargo', 'MOCK_CARGO');
     const mockPm = writeMockToolBinary(binDir, 'mock-pm', 'MOCK_PM');
     const mockNode = writeMockToolBinary(binDir, 'mock-node', 'MOCK_NODE');
@@ -281,8 +281,8 @@ describe('structured ecosystem profiles (C#, Rust, Node.js, Python)', () => {
 
   it('resolves @alias extra roots to real OS paths, resolves node_test/node_typecheck relative to dir, and preserves explicit timeout_ms after auto-detach', async (t) => {
     const fs = require('node:fs');
-    const binDir = createTempDir(t, 'emcp-mock-eco2-');
-    const extDir = createTempDir(t, 'emcp-eco-ext-');
+    const binDir = createTempDir(t, 'rgmcp-mock-eco2-');
+    const extDir = createTempDir(t, 'rgmcp-eco-ext-');
     fs.writeFileSync(path.join(extDir, 'App.csproj'), '<Project Sdk="Microsoft.NET.Sdk"></Project>\n', 'utf8');
     fs.writeFileSync(path.join(extDir, 'Cargo.toml'), '[package]\nname = "ext"\n', 'utf8');
     fs.mkdirSync(path.join(extDir, 'tests'), { recursive: true });

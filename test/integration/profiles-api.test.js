@@ -27,8 +27,8 @@ async function waitForPidExit(pid, timeoutMs = 4000) {
 
 describe('profiles HTTP API, MCP gating, and REPL cleanup (in-process)', () => {
   it('lists built-ins, activates profiles, gates MCP tools/list & /call, reports package.json version, and auto-switches by project', async (t) => {
-    const dirA = createTempDir(t, 'emcp-prof-api-a-');
-    const dirB = createTempDir(t, 'emcp-prof-api-b-');
+    const dirA = createTempDir(t, 'rgmcp-prof-api-a-');
+    const dirB = createTempDir(t, 'rgmcp-prof-api-b-');
     const app = await startTestServer(t, { projectRoot: dirA, enableShell: true });
 
     const listRes = await app.admin('/api/profiles');
@@ -75,9 +75,9 @@ describe('profiles HTTP API, MCP gating, and REPL cleanup (in-process)', () => {
   });
 
   it('rejects unconfirmed shell binaries and ReDoS prompt patterns, and selectively stops/preserves live REPLs on profile & folder changes', async (t) => {
-    const dirA = createTempDir(t, 'emcp-cli-api-a-');
-    const dirB = createTempDir(t, 'emcp-cli-api-b-');
-    const fixDir = createTempDir(t, 'emcp-cli-api-fix-');
+    const dirA = createTempDir(t, 'rgmcp-cli-api-a-');
+    const dirB = createTempDir(t, 'rgmcp-cli-api-b-');
+    const fixDir = createTempDir(t, 'rgmcp-cli-api-fix-');
     const { replScript } = writeCliFixtures(fixDir);
 
     const app = await startTestServer(t, { projectRoot: dirA });

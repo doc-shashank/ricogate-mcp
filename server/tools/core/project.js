@@ -17,7 +17,7 @@ const tools = [
     },
     checkPreSchemaPolicy({ skipJail }) {
       if (!skipJail) {
-        throw codedError('TOOL_DISABLED', 'set_project is disabled while the folder jail is on; switch projects in the Easy MCP dashboard');
+        throw codedError('TOOL_DISABLED', 'set_project is disabled while the folder jail is on; switch projects in the Ricogate MCP dashboard');
       }
     },
 

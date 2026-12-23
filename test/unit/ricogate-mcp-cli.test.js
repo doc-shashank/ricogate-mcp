@@ -10,11 +10,11 @@ const {
   parseCliArgs,
   buildRestartArgs,
   loadToken
-} = require('../../easy-mcp');
+} = require('../../ricogate-mcp');
 const { createTempDir } = require('../helpers/workspace');
 const { assertThrowsCode } = require('../helpers/assertions');
 
-describe('easy-mcp launcher CLI parsing and helpers', () => {
+describe('ricogate-mcp launcher CLI parsing and helpers', () => {
   it('isNewerSemver compares major, minor, patch, v-prefix, and prerelease suffixes accurately', () => {
     assert.equal(isNewerSemver('2.8.0', '2.7.1'), true);
     assert.equal(isNewerSemver('v3.0.0', '2.7.1'), true);
@@ -81,17 +81,17 @@ describe('easy-mcp launcher CLI parsing and helpers', () => {
 
   it('buildRestartArgs strips --rotate-token and replaces --port with the resolved port', () => {
     assert.deepEqual(
-      buildRestartArgs(['./proj', '--port', '9494', '--rotate-token', '--no-open'], 9501),
+      buildRestartArgs(['./proj', '--port', '2107', '--rotate-token', '--no-open'], 9501),
       ['./proj', '--no-open', '--port', '9501']
     );
   });
 
   it('loadToken resolves CLI/env overrides, keys.json precedence, legacy token fallback, fresh generation, and --rotate-token', (t) => {
-    const homeDir = createTempDir(t, 'emcp-cli-tok-');
+    const homeDir = createTempDir(t, 'rgmcp-cli-tok-');
 
-    // 1. CLI --token & EASY_MCP_TOKEN env overrides return explicit: true
+    // 1. CLI --token & RICOGATE_MCP_TOKEN env overrides return explicit: true
     assert.deepEqual(loadToken({ argv: ['--token', 'cli_token_123456'], env: {}, homeDir }), { token: 'cli_token_123456', explicit: true });
-    assert.deepEqual(loadToken({ argv: [], env: { EASY_MCP_TOKEN: 'env_token_123456' }, homeDir }), { token: 'env_token_123456', explicit: true });
+    assert.deepEqual(loadToken({ argv: [], env: { RICOGATE_MCP_TOKEN: 'env_token_123456' }, homeDir }), { token: 'env_token_123456', explicit: true });
 
     // 2. Missing files generate a fresh 48-char hex token and persist to token file
     const fresh = loadToken({ argv: [], env: {}, homeDir });

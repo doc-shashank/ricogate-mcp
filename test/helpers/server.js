@@ -34,12 +34,12 @@ function rawHttpRequest({ port, method = 'GET', path: reqPath = '/', headers = {
 }
 
 /**
- * Starts an isolated in-process Easy MCP server bound to ephemeral port 0
+ * Starts an isolated in-process Ricogate MCP server bound to ephemeral port 0
  * (zero subprocess overhead, zero port-reservation TOCTOU race, full coverage).
  */
 async function startTestServer(t, options = {}) {
-  const homeDir = options.easyMcpHome || createTempDir(t, 'emcp-srv-home-');
-  const workDir = options.projectRoot !== undefined ? options.projectRoot : createTempDir(t, 'emcp-srv-work-');
+  const homeDir = options.ricogateMcpHome || createTempDir(t, 'rgmcp-srv-home-');
+  const workDir = options.projectRoot !== undefined ? options.projectRoot : createTempDir(t, 'rgmcp-srv-work-');
   if (options.files && workDir) {
     writeFiles(workDir, options.files);
   }
@@ -47,7 +47,7 @@ async function startTestServer(t, options = {}) {
 
   const srv = createServer({
     port: 0,
-    easyMcpHome: homeDir,
+    ricogateMcpHome: homeDir,
     projectRoot: workDir,
     argv: options.argv,
     env: options.env,
@@ -79,7 +79,7 @@ async function startTestServer(t, options = {}) {
   const adminSecret = srv.getAdminSecret();
 
   async function admin(route, { method = 'GET', body, headers = {} } = {}) {
-    const h = { 'X-Easy-Mcp-Admin': adminSecret, ...headers };
+    const h = { 'X-Ricogate-Mcp-Admin': adminSecret, ...headers };
     if (body !== undefined) h['Content-Type'] = 'application/json';
     const res = await fetch(`${baseUrl}${route}`, {
       method,
@@ -204,7 +204,7 @@ async function startTestServer(t, options = {}) {
     const controller = new AbortController();
     const h = { Accept: 'text/event-stream', ...headers };
     if (bearer) h.Authorization = `Bearer ${bearer}`;
-    if (adminAuth) h['X-Easy-Mcp-Admin'] = adminSecret;
+    if (adminAuth) h['X-Ricogate-Mcp-Admin'] = adminSecret;
     const url = routePath.startsWith('http') ? routePath : `${baseUrl}${routePath}`;
     const res = await fetch(url, { headers: h, signal: controller.signal });
     assert.equal(res.status, 200, `SSE open failed (${res.status}) for ${routePath}`);
@@ -303,7 +303,7 @@ async function spawnServerProcess(t, { entry = 'server/index.js', args = [], env
   async function waitUntilListening(timeoutMs = 8000) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      const m = stdout.match(/Easy MCP server on (http:\/\/127\.0\.0\.1:(\d+))/);
+      const m = stdout.match(/Ricogate MCP server on (http:\/\/127\.0\.0\.1:(\d+))/);
       if (m) return { baseUrl: m[1], port: Number(m[2]) };
       if (child.exitCode !== null) {
         throw new Error(`Server exited early with code ${child.exitCode}\nstdout:\n${stdout}\nstderr:\n${stderr}`);

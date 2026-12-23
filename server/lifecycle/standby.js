@@ -1,17 +1,17 @@
 'use strict';
 
 /*
- * Easy MCP — Headless Port-Handoff Standby Listener
+ * Ricogate MCP — Headless Port-Handoff Standby Listener
  *
  * Binds 127.0.0.1:<port> ONLY after the user explicitly shuts down the main
- * Easy MCP server from the local dashboard, allowing one-click recovery via
+ * Ricogate MCP server from the local dashboard, allowing one-click recovery via
  * "Start Server" without putting a reverse proxy in front of live MCP traffic.
  *
  * Security invariants:
  * - Receives ADMIN_SECRET and respawn config strictly over stdin (never CLI args or disk).
  * - Loopback-only (`127.0.0.1`, `exclusive: true`), rejects proxied/tunneled headers and
  *   non-loopback Host headers via `isLocalAdminRequest`.
- * - Requires `X-Easy-Mcp-Admin` (constant-time `safeEqual`) on all `/api/*` routes; no CORS.
+ * - Requires `X-Ricogate-Mcp-Admin` (constant-time `safeEqual`) on all `/api/*` routes; no CORS.
  * - Clickjacking protection (`X-Frame-Options: DENY`, `frame-ancestors 'none'`).
  * - `POST /api/start` ignores request body and respawns with fail-closed safe defaults
  *   (Shell OFF, Workspace Jail ON, Secret Guard ON).
@@ -43,8 +43,8 @@ function escapeHtml(s) {
 }
 
 function buildSafeRespawnSpec(config = {}) {
-  const launcher = path.join(__dirname, '..', '..', 'easy-mcp.js');
-  const port = Number.isInteger(Number(config.port)) && Number(config.port) > 0 ? Number(config.port) : 9494;
+  const launcher = path.join(__dirname, '..', '..', 'ricogate-mcp.js');
+  const port = Number.isInteger(Number(config.port)) && Number(config.port) > 0 ? Number(config.port) : 2107;
   const projectRoot = typeof config.projectRoot === 'string' && config.projectRoot.trim() ? config.projectRoot.trim() : '';
 
   // Fail-closed: NEVER carry over dangerous flags (--enable-shell, --dangerously-skip-jail, --allow-secrets)
@@ -59,23 +59,23 @@ function buildSafeRespawnSpec(config = {}) {
   ];
 
   const env = { ...process.env };
-  delete env.EASY_MCP_TUNNEL;
-  delete env.EASY_MCP_TUNNEL_EXPLICIT;
-  delete env.EASY_MCP_SUPERVISED;
-  delete env.EASY_MCP_SUPERVISOR_PID;
-  delete env.EASY_MCP_HEADLESS;
-  delete env.EASY_MCP_ENABLE_SHELL;
-  delete env.EASY_MCP_SKIP_JAIL;
-  delete env.EASY_MCP_PROTECT_SECRETS;
-  if (typeof config.easyMcpHome === 'string' && config.easyMcpHome.trim()) {
-    env.EASY_MCP_HOME = config.easyMcpHome.trim();
+  delete env.RICOGATE_MCP_TUNNEL;
+  delete env.RICOGATE_MCP_TUNNEL_EXPLICIT;
+  delete env.RICOGATE_MCP_SUPERVISED;
+  delete env.RICOGATE_MCP_SUPERVISOR_PID;
+  delete env.RICOGATE_MCP_HEADLESS;
+  delete env.RICOGATE_MCP_ENABLE_SHELL;
+  delete env.RICOGATE_MCP_SKIP_JAIL;
+  delete env.RICOGATE_MCP_PROTECT_SECRETS;
+  if (typeof config.ricogateMcpHome === 'string' && config.ricogateMcpHome.trim()) {
+    env.RICOGATE_MCP_HOME = config.ricogateMcpHome.trim();
   }
   if (typeof config.tokenOverride === 'string' && config.tokenOverride.trim()) {
-    env.EASY_MCP_TOKEN = config.tokenOverride.trim();
-    env.EASY_MCP_TOKEN_EXPLICIT = '1';
+    env.RICOGATE_MCP_TOKEN = config.tokenOverride.trim();
+    env.RICOGATE_MCP_TOKEN_EXPLICIT = '1';
   } else {
-    delete env.EASY_MCP_TOKEN;
-    delete env.EASY_MCP_TOKEN_EXPLICIT;
+    delete env.RICOGATE_MCP_TOKEN;
+    delete env.RICOGATE_MCP_TOKEN_EXPLICIT;
   }
 
   return { execPath: process.execPath, args, env };
@@ -99,7 +99,7 @@ function renderStandbyHtml({ version = '0.0.0', adminSecret = '' }) {
   const template = fs.readFileSync(DASHBOARD_HTML_PATH, 'utf8');
   const standbyScript = `<script>
 (function(){
-  const admin = document.querySelector('meta[name="easy-mcp-admin"]')?.content || '';
+  const admin = document.querySelector('meta[name="ricogate-mcp-admin"]')?.content || '';
   const wsPanel = document.getElementById('landingWorkspacesPanel');
   const standbyPanel = document.getElementById('landingStandbyPanel');
   if (wsPanel) wsPanel.setAttribute('aria-hidden', 'true');
@@ -110,7 +110,7 @@ function renderStandbyHtml({ version = '0.0.0', adminSecret = '' }) {
     while (!starting) {
       try {
         const res = await fetch('/api/events', {
-          headers: { 'X-Easy-Mcp-Admin': admin, 'Accept': 'text/event-stream' },
+          headers: { 'X-Ricogate-Mcp-Admin': admin, 'Accept': 'text/event-stream' },
           cache: 'no-store'
         });
         if (!res.ok || !res.body) break;
@@ -132,11 +132,11 @@ function renderStandbyHtml({ version = '0.0.0', adminSecret = '' }) {
     const startBtn = btn || document.getElementById('standbyStartServerBtn');
     const msg = document.getElementById('standbyStatusMsg');
     if (startBtn) startBtn.disabled = true;
-    if (msg) msg.textContent = 'Starting Easy MCP server…';
+    if (msg) msg.textContent = 'Starting Ricogate MCP server…';
     try {
       const res = await fetch('/api/start', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': admin },
+        headers: { 'Content-Type': 'application/json', 'X-Ricogate-Mcp-Admin': admin },
         body: '{}'
       });
       const data = await res.json().catch(() => ({}));
@@ -148,8 +148,8 @@ function renderStandbyHtml({ version = '0.0.0', adminSecret = '' }) {
           const probe = await fetch('/', { cache: 'no-store' });
           if (probe.ok) {
             const html = await probe.text();
-            if (!html.includes('name="easy-mcp-standby"')) {
-              if (msg) msg.textContent = 'Easy MCP is back online — reloading…';
+            if (!html.includes('name="ricogate-mcp-standby"')) {
+              if (msg) msg.textContent = 'Ricogate MCP is back online — reloading…';
               setTimeout(() => location.reload(), 200);
               return;
             }
@@ -157,7 +157,7 @@ function renderStandbyHtml({ version = '0.0.0', adminSecret = '' }) {
         } catch {}
         await new Promise(r => setTimeout(r, 500));
       }
-      if (msg) msg.textContent = 'Server did not respond in time. Try launching Easy MCP from your terminal or shortcut.';
+      if (msg) msg.textContent = 'Server did not respond in time. Try launching Ricogate MCP from your terminal or shortcut.';
       if (startBtn) startBtn.disabled = false;
       starting = false;
     } catch (err) {
@@ -170,11 +170,11 @@ function renderStandbyHtml({ version = '0.0.0', adminSecret = '' }) {
 </script>`;
 
   let html = template
-    .replace('__EASY_MCP_ADMIN__', safeSecret)
-    .replace(/__EASY_MCP_VERSION__/g, safeVer)
+    .replace('__RICOGATE_MCP_ADMIN__', safeSecret)
+    .replace(/__RICOGATE_MCP_VERSION__/g, safeVer)
     .replace(
-      /(<meta name="easy-mcp-admin"[^>]*>)/,
-      '$1\n<meta name="easy-mcp-standby" content="1">'
+      /(<meta name="ricogate-mcp-admin"[^>]*>)/,
+      '$1\n<meta name="ricogate-mcp-standby" content="1">'
     )
     .replace(
       'id="landingView" class="stage-view is-active"',
@@ -186,13 +186,13 @@ function renderStandbyHtml({ version = '0.0.0', adminSecret = '' }) {
 }
 
 function createStandbyServer(options = {}) {
-  const port = Number.isInteger(Number(options.port)) && Number(options.port) >= 0 ? Number(options.port) : 9494;
+  const port = Number.isInteger(Number(options.port)) && Number(options.port) >= 0 ? Number(options.port) : 2107;
   const adminSecret = typeof options.adminSecret === 'string' && options.adminSecret.length >= 16
     ? options.adminSecret
     : crypto.randomBytes(32).toString('hex');
   const version = String(options.version || '0.0.0');
-  const easyMcpHome = options.easyMcpHome || process.env.EASY_MCP_HOME || path.join(os.homedir(), '.easy-mcp');
-  const pidFile = path.join(easyMcpHome, 'server.pid');
+  const ricogateMcpHome = options.ricogateMcpHome || process.env.RICOGATE_MCP_HOME || path.join(os.homedir(), '.ricogate-mcp');
+  const pidFile = path.join(ricogateMcpHome, 'server.pid');
   const initialConnectTimeoutMs = Number.isFinite(options.initialConnectTimeoutMs) && options.initialConnectTimeoutMs >= 0
     ? options.initialConnectTimeoutMs
     : 15000;
@@ -214,7 +214,7 @@ function createStandbyServer(options = {}) {
   function writeStandbyPidFile() {
     if (!shouldWritePidFile) return;
     try {
-      fs.mkdirSync(easyMcpHome, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(ricogateMcpHome, { recursive: true, mode: 0o700 });
       const tmp = `${pidFile}.tmp.${process.pid}`;
       const payload = { standbyPid: process.pid, port: boundPort, standby: true };
       fs.writeFileSync(tmp, JSON.stringify(payload) + '\n', { mode: 0o600 });
@@ -310,9 +310,9 @@ function createStandbyServer(options = {}) {
     }
 
     if (url.pathname.startsWith('/api/')) {
-      const provided = String(req.headers['x-easy-mcp-admin'] || '');
+      const provided = String(req.headers['x-ricogate-mcp-admin'] || '');
       if (!provided || !safeEqual(provided, adminSecret)) {
-        sendJson(res, 401, { error: 'Invalid or missing X-Easy-Mcp-Admin header' });
+        sendJson(res, 401, { error: 'Invalid or missing X-Ricogate-Mcp-Admin header' });
         return;
       }
 
@@ -380,7 +380,7 @@ function createStandbyServer(options = {}) {
           try {
             spawnRespawn({
               port: boundPort,
-              easyMcpHome,
+              ricogateMcpHome,
               projectRoot: options.projectRoot,
               readOnly: !!options.readOnly,
               noTunnel: !!options.noTunnel,
@@ -396,7 +396,7 @@ function createStandbyServer(options = {}) {
       return;
     }
 
-    sendJson(res, 503, { error: 'Easy MCP server is stopped' });
+    sendJson(res, 503, { error: 'Ricogate MCP server is stopped' });
   });
 
   function close({ shouldExit = false } = {}) {

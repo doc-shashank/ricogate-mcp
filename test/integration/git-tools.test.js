@@ -120,7 +120,7 @@ describe('git tool Secret Guard, caps, and repo_path boundaries', () => {
 
   it('operates on submodules via repo_path while enforcing Secret Guard and repository boundary', async (t) => {
     if (!requireCapability(t, 'gitSubmodule')) return;
-    const subSrc = createTempDir(t, 'emcp-gitsub-');
+    const subSrc = createTempDir(t, 'rgmcp-gitsub-');
     const subGit = createGitHelper(t, subSrc);
     subGit('init');
     subGit('config', 'user.email', 'test@example.com');

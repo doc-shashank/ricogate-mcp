@@ -25,7 +25,7 @@ async function waitForPidExit(pid, timeoutMs = 4000) {
 }
 
 function setupCliSandbox(t, cliToolsFactory) {
-  const fixDir = createTempDir(t, 'emcp-cli-fix-');
+  const fixDir = createTempDir(t, 'rgmcp-cli-fix-');
   const fixtures = writeCliFixtures(fixDir);
   const harness = createTestRegistry(t, { withProfiles: true, disableShell: true });
   const tools = cliToolsFactory(fixtures, harness.dir);
@@ -291,7 +291,7 @@ describe('CLI Sandbox access control and 3-mode execution engine', () => {
   });
 
   it('excludes timed-out/aborted CLI runs from dedup cache, cancels pendingSessionSpawns cleanly, and disposes idleReaper', async (t) => {
-    const slowBannerScript = path.join(createTempDir(t, 'emcp-cli-slowbanner-'), 'slow-repl.js');
+    const slowBannerScript = path.join(createTempDir(t, 'rgmcp-cli-slowbanner-'), 'slow-repl.js');
     fs.writeFileSync(slowBannerScript, [
       'setTimeout(() => {',
       '  process.stdout.write("ready> ");',
@@ -302,7 +302,7 @@ describe('CLI Sandbox access control and 3-mode execution engine', () => {
       '  });',
       '}, 500);'
     ].join('\n'));
-    const slowOneshotScript = path.join(createTempDir(t, 'emcp-cli-slowone-'), 'slow-one.js');
+    const slowOneshotScript = path.join(createTempDir(t, 'rgmcp-cli-slowone-'), 'slow-one.js');
     fs.writeFileSync(slowOneshotScript, 'setTimeout(() => console.log("CLI_SLOW_OK"), 1500);\n');
 
     const { registry } = setupCliSandbox(t, () => [

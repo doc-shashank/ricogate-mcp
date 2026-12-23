@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Easy MCP</title>
+<title>Ricogate MCP</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel+Decorative:wght@700;900&family=Cinzel:wght@600;700;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<meta name="easy-mcp-admin" content="__EASY_MCP_ADMIN__">
+<meta name="ricogate-mcp-admin" content="__RICOGATE_MCP_ADMIN__">
 <link rel="stylesheet" href="/dashboard/style.css">
 </head>
 <body data-view="landing">
@@ -17,7 +17,7 @@
 <!-- ======================================================================= -->
 <main id="onboardingStage" class="onboarding-stage">
   <!-- View 1: Landing Page -->
-  <section id="landingView" class="stage-view is-active" aria-label="Easy MCP Landing">
+  <section id="landingView" class="stage-view is-active" aria-label="Ricogate MCP Landing">
     <div id="landingDisconnectBanner" class="landing-disconnect-banner" role="alert" style="display:none;">
       <span class="status-dot"></span>
       <span>Server disconnected — retrying connection…</span>
@@ -25,14 +25,14 @@
     <div class="landing-stack">
       <div class="landing-shell">
         <div class="landing-brand">
-          <div class="logo-mk">EASY MCP</div>
+          <div class="logo-mk">RICOGATE MCP</div>
           <p class="hero-subtitle">
             One <span class="glow-text">MCP</span> endpoint for every web AI client.
           </p>
           <div class="landing-meta-bar" aria-label="Version and Project Links">
-            <span class="landing-version mono" id="landingVersionText">v__EASY_MCP_VERSION__</span>
+            <span class="landing-version mono" id="landingVersionText">v__RICOGATE_MCP_VERSION__</span>
             <span class="landing-meta-sep" aria-hidden="true">|</span>
-            <a class="landing-meta-link" href="https://github.com/doc-shashank/easy-mcp" target="_blank" rel="noopener noreferrer" title="View Easy MCP on GitHub">
+            <a class="landing-meta-link" href="https://github.com/doc-shashank/ricogate-mcp" target="_blank" rel="noopener noreferrer" title="View Ricogate MCP on GitHub">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.16-.02-2.1-3.2.69-3.88-1.36-3.88-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.17-1.18 3.17-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>
               <span>GitHub</span>
             </a>
@@ -272,16 +272,16 @@
               <div class="global-server-opt">
                 <div class="global-server-opt-info">
                   <div class="global-server-opt-title">Server Actions</div>
-                  <div class="global-server-opt-desc">Quick restart workspaces, reload the server process, or shut down Easy MCP.</div>
+                  <div class="global-server-opt-desc">Quick restart workspaces, reload the server process, or shut down Ricogate MCP.</div>
                 </div>
                 <div class="server-action-btns" role="group" aria-label="Server Actions">
                   <button type="button" class="btn btn-icon server-action-btn" id="restartQuickBtn" aria-label="Quick Restart" data-tip="Quick Restart — Keep active tunnels and links alive. Clear sessions, call history, snapshots, jobs, and server logs across all workspaces." onclick="restartServer('soft')">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                   </button>
-                  <button type="button" class="btn btn-icon btn-danger-ghost server-action-btn" id="restartFullBtn" aria-label="Full Restart" data-tip="Full Restart — Reload the Easy MCP server process and code from disk. Cloudflare Quick Tunnel URLs will change for all workspaces." onclick="confirmFullRestart()">
+                  <button type="button" class="btn btn-icon btn-danger-ghost server-action-btn" id="restartFullBtn" aria-label="Full Restart" data-tip="Full Restart — Reload the Ricogate MCP server process and code from disk. Cloudflare Quick Tunnel URLs will change for all workspaces." onclick="confirmFullRestart()">
                     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 4 22 9.5 16.5 9.5"/><path d="M20.4 9.5A9 9 0 1 0 11 21"/><path d="M17.5 13.5 22 21.5h-9l4.5-8z" stroke-width="1.9"/><line x1="17.5" y1="16.5" x2="17.5" y2="18.3" stroke-width="1.9"/><line x1="17.5" y1="20" x2="17.51" y2="20" stroke-width="2.2"/></svg>
                   </button>
-                  <button type="button" class="btn btn-icon btn-danger-ghost server-action-btn" id="shutdownServerBtn" aria-label="Shut Down Server" data-tip="Shut Down Server — Stop Easy MCP, close active tunnels and sessions, and exit the server process cleanly." onclick="confirmShutdownServer()">
+                  <button type="button" class="btn btn-icon btn-danger-ghost server-action-btn" id="shutdownServerBtn" aria-label="Shut Down Server" data-tip="Shut Down Server — Stop Ricogate MCP, close active tunnels and sessions, and exit the server process cleanly." onclick="confirmShutdownServer()">
                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
                   </button>
                 </div>
@@ -305,7 +305,7 @@
       <div class="ws-topbar-left">
         <button type="button" id="topbarLogoBtn" class="topbar-logo-btn" onclick="showLandingView({ from: 'workspace' })" title="Return to Workspaces">
           <svg class="topbar-back-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-          <span class="logo-mk logo-mk-sm">EASY MCP</span>
+          <span class="logo-mk logo-mk-sm">RICOGATE MCP</span>
         </button>
 
         <nav class="ws-nav" role="tablist" aria-label="Workspace Sections">
@@ -496,7 +496,7 @@
         </div>
       </div>
 
-      <p class="disclaimer">Logos identify connection destinations only. Claude is a trademark of Anthropic PBC; ChatGPT / OpenAI marks are trademarks of OpenAI OpCo, LLC; Gemini is a trademark of Google LLC.<br>Easy MCP is not affiliated with, endorsed by, sponsored by, or approved by Anthropic, OpenAI or Google.</p>
+      <p class="disclaimer">Logos identify connection destinations only. Claude is a trademark of Anthropic PBC; ChatGPT / OpenAI marks are trademarks of OpenAI OpCo, LLC; Gemini is a trademark of Google LLC.<br>Ricogate MCP is not affiliated with, endorsed by, sponsored by, or approved by Anthropic, OpenAI or Google.<br>Copyright &copy; 2026 Shashank Agrahari (doc-shashank) · GNU AGPL-3.0 · Upstream MIT portions &copy; 2026 Anh Phong (see LICENSE and NOTICE).</p>
     </section>
 
     <!-- =================================================================== -->
@@ -676,7 +676,7 @@
               </label>
             </div>
 
-            <div class="toggle-item" id="disableShellRow" data-tip="Shell is off by default. The model reasons and searches on its own cloud VM; Easy MCP only syncs files. Turn shell on only for local test runs or builds — the model will ask when it needs it.">
+            <div class="toggle-item" id="disableShellRow" data-tip="Shell is off by default. The model reasons and searches on its own cloud VM; Ricogate MCP only syncs files. Turn shell on only for local test runs or builds — the model will ask when it needs it.">
               <div class="toggle-meta">
                 <div class="t-title">Disable Shell Execution <span class="pill info profile-override-pill" id="shellProfileOverrideBadge" style="display:none;"></span></div>
                 <div class="t-desc">Shell is OFF by default. Turn shell on only when the model needs to run tests or a build on this machine.</div>
@@ -709,7 +709,7 @@
               </label>
             </div>
 
-            <div class="toggle-item" data-tip="Human-allowlisted commands for run_preset (e.g. npm test, pytest, cargo test). Executed with shell: false even while arbitrary Shell is OFF. Stored in ~/.easy-mcp/config.json.">
+            <div class="toggle-item" data-tip="Human-allowlisted commands for run_preset (e.g. npm test, pytest, cargo test). Executed with shell: false even while arbitrary Shell is OFF. Stored in ~/.ricogate-mcp/config.json.">
               <div class="toggle-meta">
                 <div class="t-title">Allowlisted Presets (<code>run_preset</code>)</div>
                 <div class="t-desc" id="presetsSummary">0 configured · runs allowlisted commands without a shell</div>
@@ -892,7 +892,7 @@
                 </select>
               </div>
               <div class="key-form-foot">
-                <span class="muted" style="font-size:11px;">Stored in <code>~/.easy-mcp/profiles.json</code></span>
+                <span class="muted" style="font-size:11px;">Stored in <code>~/.ricogate-mcp/profiles.json</code></span>
                 <div style="display:flex;gap:6px;">
                   <button type="button" class="btn" style="padding:5px 10px;font-size:11px;" onclick="closeProfileDetailDrawer()">Cancel</button>
                   <button type="button" class="btn btn-primary" style="padding:5px 12px;font-size:11px;" onclick="createNewProfileFromTemplate(this)">Create</button>
@@ -914,8 +914,8 @@
 <!-- First-visit intro -->
 <div id="introOverlay" role="dialog" aria-modal="true" onclick="if(event.target===this) closeIntro()">
   <div id="introCard">
-    <h2>Welcome to Easy MCP</h2>
-    <p>Easy MCP connects your local project folders to web AI clients through the <strong>built-in MCP connector</strong> of Gemini, Claude or ChatGPT — the standard, official way those clients talk to tools. <strong>No wrapper, no proxy, no browser automation, no cookies, no login scraping.</strong> You chat in the web AI yourself; the model calls these tools through its own connector.</p>
+    <h2>Welcome to Ricogate MCP</h2>
+    <p>Ricogate MCP connects your local project folders to web AI clients through the <strong>built-in MCP connector</strong> of Gemini, Claude or ChatGPT — the standard, official way those clients talk to tools. <strong>No wrapper, no proxy, no browser automation, no cookies, no login scraping.</strong> You chat in the web AI yourself; the model calls these tools through its own connector.</p>
     <p>What the tools do is replace manual hand operations: reading a file, editing code, listing a folder — the same things you would copy-paste by hand, automated.</p>
     <p>All reasoning and web search happen on the model's cloud infrastructure. <strong>Nothing runs on this machine unless you grant it:</strong> file access is jailed to your workspace folder, and shell is off by default — it is almost only needed to run tests, and the model will ask when it does.</p>
     <p>Keep your MCP link private — it is the key to this workspace.</p>
@@ -968,7 +968,7 @@
 <aside id="consoleDrawer" aria-hidden="true">
   <div class="drawer-head" style="margin-bottom:12px;">
     <h2 style="font-family:'JetBrains Mono',monospace;display:flex;align-items:center;gap:8px;color:#f5f0eb;">
-      <span style="color:var(--gold);">&gt;_</span> Easy MCP Console
+      <span style="color:var(--gold);">&gt;_</span> Ricogate MCP Console
     </h2>
     <div style="display:flex;gap:6px;">
       <button class="btn" type="button" style="padding:6px 10px;font-size:11px;" onclick="copyConsoleLog(this)">Copy</button>
@@ -1017,7 +1017,7 @@
     <button class="btn" type="button" onclick="closePresetsDrawer()">Close</button>
   </div>
   <p class="muted" style="font-size:12px;line-height:1.5;margin-bottom:14px;">
-    Presets let the AI run specific commands with <code>shell: false</code> even while arbitrary Shell is OFF. Stored exclusively in <code>~/.easy-mcp/config.json</code> outside your project folder.
+    Presets let the AI run specific commands with <code>shell: false</code> even while arbitrary Shell is OFF. Stored exclusively in <code>~/.ricogate-mcp/config.json</code> outside your project folder.
   </p>
 
   <div class="sec-section">
@@ -1096,7 +1096,7 @@
 <div id="oauthApprovalOverlay" role="dialog" aria-modal="true">
   <div class="modal-card">
     <h2>Approve MCP Client Access?</h2>
-    <p>An AI client is requesting access to Easy MCP server. Please confirm the details and that the verification code matches the one on your browser tab.</p>
+    <p>An AI client is requesting access to Ricogate MCP server. Please confirm the details and that the verification code matches the one on your browser tab.</p>
     <div class="verify-code-box">
       <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);">Verification Code</div>
       <div class="verify-code-val" id="oauthPopCode">------</div>
@@ -1140,7 +1140,7 @@
   <div class="modal-card release-notes-card" id="releaseNotesModal" role="dialog" aria-modal="true" aria-labelledby="releaseNotesTitle">
     <div class="release-notes-head">
       <div>
-        <h2 id="releaseNotesTitle">What's New · v__EASY_MCP_VERSION__</h2>
+        <h2 id="releaseNotesTitle">What's New · v__RICOGATE_MCP_VERSION__</h2>
         <div class="mono muted" id="releaseNotesSubtitle" style="font-size:11px;">Release Notes</div>
       </div>
       <button type="button" class="btn" style="padding:6px 12px;font-size:12px;" onclick="closeReleaseNotesModal()">Close</button>
@@ -1149,7 +1149,7 @@
       <div class="muted" style="font-size:12.5px;">Loading release notes…</div>
     </div>
     <div class="release-notes-foot">
-      <a class="landing-meta-link" id="releaseNotesGithubLink" href="https://github.com/doc-shashank/easy-mcp/releases" target="_blank" rel="noopener noreferrer">
+      <a class="landing-meta-link" id="releaseNotesGithubLink" href="https://github.com/doc-shashank/ricogate-mcp/releases" target="_blank" rel="noopener noreferrer">
         <span>View on GitHub Releases ↗</span>
       </a>
     </div>
@@ -1183,7 +1183,7 @@
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="tailscaleMissingTitle">
     <h2 id="tailscaleMissingTitle">Tailscale Is Not Installed</h2>
     <div class="modal-warn">
-      <strong>Tailscale CLI not found:</strong> Easy MCP needs the Tailscale app and <code>tailscale</code> CLI installed on this machine to expose a persistent Funnel URL.
+      <strong>Tailscale CLI not found:</strong> Ricogate MCP needs the Tailscale app and <code>tailscale</code> CLI installed on this machine to expose a persistent Funnel URL.
     </div>
     <p>Your current tunnel mode was kept active so your endpoint wasn't interrupted. Install Tailscale, sign in, and enable Funnel — or continue using <strong>Cloudflare</strong> or <strong>Local Only</strong>.</p>
     <div style="display:flex;gap:10px;margin-top:14px;">

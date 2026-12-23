@@ -25,8 +25,8 @@ async function waitForPidExit(pid, timeoutMs = 4000) {
 
 describe('CLI server process E2E smoke tests', () => {
   it('boots via server.js entrypoint, binds port 0, serves dashboard and MCP, writes PID file, and shuts down cleanly', async (t) => {
-    const homeDir = createTempDir(t, 'emcp-e2e-home-');
-    const workDir = createTempDir(t, 'emcp-e2e-work-');
+    const homeDir = createTempDir(t, 'rgmcp-e2e-home-');
+    const workDir = createTempDir(t, 'rgmcp-e2e-work-');
     writeFiles(workDir, { 'hello.txt': 'from-e2e-process\n' });
 
     const token = 'e2e_smoke_master_token_123456';
@@ -34,10 +34,10 @@ describe('CLI server process E2E smoke tests', () => {
       entry: 'server.js',
       args: [workDir, '--port', '0', '--no-tunnel'],
       env: {
-        EASY_MCP_HOME: homeDir,
-        EASY_MCP_TOKEN: token,
-        EASY_MCP_TOKEN_EXPLICIT: '1',
-        EASY_MCP_TUNNEL: 'none'
+        RICOGATE_MCP_HOME: homeDir,
+        RICOGATE_MCP_TOKEN: token,
+        RICOGATE_MCP_TOKEN_EXPLICIT: '1',
+        RICOGATE_MCP_TUNNEL: 'none'
       }
     });
 
@@ -48,8 +48,8 @@ describe('CLI server process E2E smoke tests', () => {
     const dashRes = await fetch(`${baseUrl}/`);
     assert.equal(dashRes.status, 200);
     const html = await dashRes.text();
-    assert.equal(html.includes('__EASY_MCP_VERSION__'), false);
-    assert.match(html, /<meta name="easy-mcp-admin" content="[a-f0-9]{64}">/);
+    assert.equal(html.includes('__RICOGATE_MCP_VERSION__'), false);
+    assert.match(html, /<meta name="ricogate-mcp-admin" content="[a-f0-9]{64}">/);
 
     // PID file records live server PID
     const pidFile = path.join(homeDir, 'server.pid');
@@ -73,9 +73,9 @@ describe('CLI server process E2E smoke tests', () => {
   });
 
   it('terminates spawned child REPL processes when server/index.js shuts down or switches profiles', async (t) => {
-    const homeDir = createTempDir(t, 'emcp-e2e-repl-home-');
-    const workDir = createTempDir(t, 'emcp-e2e-repl-work-');
-    const fixDir = createTempDir(t, 'emcp-e2e-repl-fix-');
+    const homeDir = createTempDir(t, 'rgmcp-e2e-repl-home-');
+    const workDir = createTempDir(t, 'rgmcp-e2e-repl-work-');
+    const fixDir = createTempDir(t, 'rgmcp-e2e-repl-fix-');
     const { replScript } = writeCliFixtures(fixDir);
 
     const token = 'e2e_repl_master_token_123456';
@@ -83,18 +83,18 @@ describe('CLI server process E2E smoke tests', () => {
       entry: 'server/index.js',
       args: [workDir, '--port', '0', '--no-tunnel'],
       env: {
-        EASY_MCP_HOME: homeDir,
-        EASY_MCP_TOKEN: token,
-        EASY_MCP_TOKEN_EXPLICIT: '1',
-        EASY_MCP_TUNNEL: 'none'
+        RICOGATE_MCP_HOME: homeDir,
+        RICOGATE_MCP_TOKEN: token,
+        RICOGATE_MCP_TOKEN_EXPLICIT: '1',
+        RICOGATE_MCP_TUNNEL: 'none'
       }
     });
 
     const { baseUrl } = await proc.waitUntilListening();
     const html = await (await fetch(`${baseUrl}/`)).text();
-    const adminSecret = html.match(/<meta name="easy-mcp-admin" content="([^"]+)">/)?.[1];
+    const adminSecret = html.match(/<meta name="ricogate-mcp-admin" content="([^"]+)">/)?.[1];
     assert.ok(adminSecret);
-    const adminHeaders = { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret };
+    const adminHeaders = { 'Content-Type': 'application/json', 'X-Ricogate-Mcp-Admin': adminSecret };
 
     const customCliId = 'ctm22000001';
     await fetch(`${baseUrl}/api/profiles/save`, {
@@ -135,9 +135,9 @@ describe('CLI server process E2E smoke tests', () => {
   });
 
   it('preserves saved Default Workspace primaryRoot when started without an explicit folder argument', async (t) => {
-    const homeDir = createTempDir(t, 'emcp-e2e-defroot-home-');
-    const savedDir = createTempDir(t, 'emcp-e2e-defroot-saved-');
-    const fallbackDir = createTempDir(t, 'emcp-e2e-defroot-fallback-');
+    const homeDir = createTempDir(t, 'rgmcp-e2e-defroot-home-');
+    const savedDir = createTempDir(t, 'rgmcp-e2e-defroot-saved-');
+    const fallbackDir = createTempDir(t, 'rgmcp-e2e-defroot-fallback-');
     writeFiles(savedDir, { 'marker.txt': 'SAVED_PRIMARY_ROOT_OK\n' });
     writeFiles(fallbackDir, { 'marker.txt': 'WRONG_FALLBACK_ROOT\n' });
 
@@ -158,12 +158,12 @@ describe('CLI server process E2E smoke tests', () => {
       entry: 'server/index.js',
       args: ['--port', '0', '--no-tunnel'],
       env: {
-        EASY_MCP_HOME: homeDir,
-        EASY_MCP_TOKEN: token,
-        EASY_MCP_TOKEN_EXPLICIT: '1',
-        EASY_MCP_TUNNEL: 'none',
-        EASY_MCP_PROJECT: fallbackDir,
-        EASY_MCP_PROJECT_EXPLICIT: '0'
+        RICOGATE_MCP_HOME: homeDir,
+        RICOGATE_MCP_TOKEN: token,
+        RICOGATE_MCP_TOKEN_EXPLICIT: '1',
+        RICOGATE_MCP_TUNNEL: 'none',
+        RICOGATE_MCP_PROJECT: fallbackDir,
+        RICOGATE_MCP_PROJECT_EXPLICIT: '0'
       }
     });
 
@@ -181,11 +181,11 @@ describe('CLI server process E2E smoke tests', () => {
     await proc.stop();
   });
 
-  it('supervises in-place Full Restart over IPC via easy-mcp.js and supports status/stop CLI subcommands', async (t) => {
+  it('supervises in-place Full Restart over IPC via ricogate-mcp.js and supports status/stop CLI subcommands', async (t) => {
     const net = require('node:net');
     const { spawnSync } = require('node:child_process');
-    const homeDir = createTempDir(t, 'emcp-e2e-sup-home-');
-    const workDir = createTempDir(t, 'emcp-e2e-sup-work-');
+    const homeDir = createTempDir(t, 'rgmcp-e2e-sup-home-');
+    const workDir = createTempDir(t, 'rgmcp-e2e-sup-work-');
     writeFiles(workDir, { 'sup.txt': 'SUPERVISOR_OK\n' });
 
     const freePort = await new Promise((resolve, reject) => {
@@ -199,11 +199,11 @@ describe('CLI server process E2E smoke tests', () => {
 
     const token = 'e2e_sup_master_token_123456';
     const proc = await spawnServerProcess(t, {
-      entry: 'easy-mcp.js',
+      entry: 'ricogate-mcp.js',
       args: [workDir, '--port', String(freePort), '--no-tunnel', '--no-open'],
       env: {
-        EASY_MCP_HOME: homeDir,
-        EASY_MCP_TOKEN: token
+        RICOGATE_MCP_HOME: homeDir,
+        RICOGATE_MCP_TOKEN: token
       }
     });
 
@@ -216,12 +216,12 @@ describe('CLI server process E2E smoke tests', () => {
 
     // Trigger Full Restart from admin API
     const htmlBefore = await (await fetch(`${baseUrl}/`)).text();
-    const adminSecret = htmlBefore.match(/<meta name="easy-mcp-admin" content="([^"]+)">/)?.[1];
+    const adminSecret = htmlBefore.match(/<meta name="ricogate-mcp-admin" content="([^"]+)">/)?.[1];
     assert.ok(adminSecret);
 
     const restartRes = await fetch(`${baseUrl}/api/restart`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+      headers: { 'Content-Type': 'application/json', 'X-Ricogate-Mcp-Admin': adminSecret },
       body: JSON.stringify({ mode: 'hard' })
     });
     assert.equal(restartRes.status, 200);
@@ -247,17 +247,17 @@ describe('CLI server process E2E smoke tests', () => {
     assert.notEqual(pidAfter.serverPid, pidBefore.serverPid, 'Server child PID must change after Full Restart');
 
     // CLI `status` reports running
-    const statusRun = spawnSync(process.execPath, [path.resolve(__dirname, '..', '..', 'easy-mcp.js'), 'status'], {
-      env: { ...process.env, EASY_MCP_HOME: homeDir },
+    const statusRun = spawnSync(process.execPath, [path.resolve(__dirname, '..', '..', 'ricogate-mcp.js'), 'status'], {
+      env: { ...process.env, RICOGATE_MCP_HOME: homeDir },
       encoding: 'utf8',
       windowsHide: true
     });
     assert.equal(statusRun.status, 0);
-    assert.match(statusRun.stdout, /Easy MCP is running/i);
+    assert.match(statusRun.stdout, /Ricogate MCP is running/i);
 
     // CLI `stop` cleanly stops the running supervisor + server
-    const stopRun = spawnSync(process.execPath, [path.resolve(__dirname, '..', '..', 'easy-mcp.js'), 'stop'], {
-      env: { ...process.env, EASY_MCP_HOME: homeDir },
+    const stopRun = spawnSync(process.execPath, [path.resolve(__dirname, '..', '..', 'ricogate-mcp.js'), 'stop'], {
+      env: { ...process.env, RICOGATE_MCP_HOME: homeDir },
       encoding: 'utf8',
       windowsHide: true
     });
@@ -269,8 +269,8 @@ describe('CLI server process E2E smoke tests', () => {
   it('hands off port to headless standby on dashboard shutdown and respawns server on POST /api/start', async (t) => {
     const net = require('node:net');
     const { spawnSync } = require('node:child_process');
-    const homeDir = createTempDir(t, 'emcp-e2e-standby-home-');
-    const workDir = createTempDir(t, 'emcp-e2e-standby-work-');
+    const homeDir = createTempDir(t, 'rgmcp-e2e-standby-home-');
+    const workDir = createTempDir(t, 'rgmcp-e2e-standby-work-');
     writeFiles(workDir, { 'standby-check.txt': 'RESPAWNED_FROM_STANDBY_OK\n' });
 
     const freePort = await new Promise((resolve, reject) => {
@@ -284,18 +284,18 @@ describe('CLI server process E2E smoke tests', () => {
 
     const token = 'e2e_standby_master_token_123456';
     const proc = await spawnServerProcess(t, {
-      entry: 'easy-mcp.js',
+      entry: 'ricogate-mcp.js',
       args: [workDir, '--port', String(freePort), '--no-tunnel', '--no-open'],
       env: {
-        EASY_MCP_HOME: homeDir,
-        EASY_MCP_TOKEN: token
+        RICOGATE_MCP_HOME: homeDir,
+        RICOGATE_MCP_TOKEN: token
       }
     });
 
     t.after(() => {
       try {
-        spawnSync(process.execPath, [path.resolve(__dirname, '..', '..', 'easy-mcp.js'), 'stop'], {
-          env: { ...process.env, EASY_MCP_HOME: homeDir },
+        spawnSync(process.execPath, [path.resolve(__dirname, '..', '..', 'ricogate-mcp.js'), 'stop'], {
+          env: { ...process.env, RICOGATE_MCP_HOME: homeDir },
           windowsHide: true,
           stdio: 'ignore'
         });
@@ -304,13 +304,13 @@ describe('CLI server process E2E smoke tests', () => {
 
     const { baseUrl } = await proc.waitUntilListening();
     const htmlBefore = await (await fetch(`${baseUrl}/`)).text();
-    const adminSecret = htmlBefore.match(/<meta name="easy-mcp-admin" content="([^"]+)">/)?.[1];
+    const adminSecret = htmlBefore.match(/<meta name="ricogate-mcp-admin" content="([^"]+)">/)?.[1];
     assert.ok(adminSecret);
 
     // Trigger dashboard shutdown (which hands off port to headless standby)
     const shutRes = await fetch(`${baseUrl}/api/shutdown`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+      headers: { 'Content-Type': 'application/json', 'X-Ricogate-Mcp-Admin': adminSecret },
       body: '{}'
     });
     assert.equal(shutRes.status, 200);
@@ -326,7 +326,7 @@ describe('CLI server process E2E smoke tests', () => {
     while (Date.now() < standbyDeadline) {
       try {
         const res = await fetch(`${baseUrl}/api/dashboard`, {
-          headers: { 'X-Easy-Mcp-Admin': adminSecret }
+          headers: { 'X-Ricogate-Mcp-Admin': adminSecret }
         });
         if (res.ok) {
           const data = await res.json();
@@ -340,10 +340,10 @@ describe('CLI server process E2E smoke tests', () => {
     }
     assert.equal(standbyReady, true, 'Standby listener should bind the port after main server shutdown');
 
-    // Trigger POST /api/start from standby -> respawns real Easy MCP server on the same port
+    // Trigger POST /api/start from standby -> respawns real Ricogate MCP server on the same port
     const startRes = await fetch(`${baseUrl}/api/start`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Easy-Mcp-Admin': adminSecret },
+      headers: { 'Content-Type': 'application/json', 'X-Ricogate-Mcp-Admin': adminSecret },
       body: '{}'
     });
     assert.equal(startRes.status, 200);
@@ -367,11 +367,11 @@ describe('CLI server process E2E smoke tests', () => {
       } catch {}
       await new Promise(r => setTimeout(r, 150));
     }
-    assert.equal(respawnedOk, true, 'Main Easy MCP server should respawn cleanly from standby POST /api/start');
+    assert.equal(respawnedOk, true, 'Main Ricogate MCP server should respawn cleanly from standby POST /api/start');
 
     // Clean up respawned headless server via CLI stop
-    const stopRun = spawnSync(process.execPath, [path.resolve(__dirname, '..', '..', 'easy-mcp.js'), 'stop'], {
-      env: { ...process.env, EASY_MCP_HOME: homeDir },
+    const stopRun = spawnSync(process.execPath, [path.resolve(__dirname, '..', '..', 'ricogate-mcp.js'), 'stop'], {
+      env: { ...process.env, RICOGATE_MCP_HOME: homeDir },
       encoding: 'utf8',
       windowsHide: true
     });

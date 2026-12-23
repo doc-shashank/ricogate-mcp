@@ -277,7 +277,7 @@ async function retryGlobalTunnel(provider, btn){
   const yes = await openConfirmModal({
     title: isFunnel ? 'Refresh Tailscale Funnel Link?' : 'Refresh Cloudflare Tunnel Link?',
     body: isFunnel
-      ? 'Refreshing restarts the Tailscale Funnel route for this Easy MCP server.'
+      ? 'Refreshing restarts the Tailscale Funnel route for this Ricogate MCP server.'
       : 'Refreshing reconnects Cloudflare Quick Tunnel and generates a brand-new public hostname.',
     warning: isFunnel
       ? 'Active AI sessions using Tailscale Funnel may briefly disconnect while Funnel re-registers.'

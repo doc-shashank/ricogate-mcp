@@ -35,7 +35,7 @@ const {
 } = require('./workspace-store');
 
 function createWorkspaceManager({
-  easyMcpHome,
+  ricogateMcpHome,
   initialProjectRoot,
   hasExplicitProjectRoot = false,
   initialReadOnly = false,
@@ -57,7 +57,7 @@ function createWorkspaceManager({
   scheduleDashboardPush = () => {},
   nextCallId
 } = {}) {
-  const workspacesFile = path.join(easyMcpHome, 'workspaces.json');
+  const workspacesFile = path.join(ricogateMcpHome, 'workspaces.json');
   const workspaces = new Map();
   let localCallSeq = 0;
 

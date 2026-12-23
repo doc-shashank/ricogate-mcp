@@ -44,7 +44,7 @@ describe('OAuth 2.1 scopes, discovery, SSE scope binding, dashboard gating, and 
       const meta = await r.json();
       assert.deepEqual(meta.scopes_supported, expectedScopes);
       if (wk.includes('oauth-protected-resource')) {
-        assert.match(String(meta.resource_name || ''), /^Easy MCP v\d+\.\d+\.\d+/);
+        assert.match(String(meta.resource_name || ''), /^Ricogate MCP v\d+\.\d+\.\d+/);
       }
     }
   });
@@ -260,7 +260,7 @@ describe('OAuth 2.1 scopes, discovery, SSE scope binding, dashboard gating, and 
 
   it('pushes /api/events SSE dirty event with "oauth" when fallback POST /oauth/authorize approves a request', async (t) => {
     const app = await startTestServer(t);
-    const sse = await app.openSse('/api/events', { headers: { 'X-Easy-Mcp-Admin': app.adminSecret } });
+    const sse = await app.openSse('/api/events', { headers: { 'X-Ricogate-Mcp-Admin': app.adminSecret } });
     await sse.nextEvent('ready');
 
     const reg = await fetch(`${app.baseUrl}/oauth/register`, {

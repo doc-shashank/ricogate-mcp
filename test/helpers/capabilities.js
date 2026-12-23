@@ -29,7 +29,7 @@ function hasGitSubmodule() {
   return probe('git-submodule', () => {
     const g = hasGit();
     if (!g.available) return g;
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-cap-sub-'));
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'rgmcp-cap-sub-'));
     try {
       const sub = path.join(base, 'sub');
       const main = path.join(base, 'main');
@@ -62,7 +62,7 @@ function hasGitSubmodule() {
 
 function hasFileSymlinkSupport() {
   return probe('symlink-file', () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-cap-sym-'));
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'rgmcp-cap-sym-'));
     try {
       const target = path.join(base, 'target.txt');
       const link = path.join(base, 'link.txt');
@@ -79,7 +79,7 @@ function hasFileSymlinkSupport() {
 
 function hasDirSymlinkSupport() {
   return probe('symlink-dir', () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'emcp-cap-dsym-'));
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'rgmcp-cap-dsym-'));
     try {
       const target = path.join(base, 'target');
       const link = path.join(base, 'link');

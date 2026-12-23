@@ -33,7 +33,7 @@ function setServerDisconnected(disconnected){
     if (pill) {
       pill.classList.add('is-disconnected');
       pill.classList.remove('is-editable', 'is-editing', 'has-switcher');
-      pill.title = 'Connection to Easy MCP server lost — retrying…';
+      pill.title = 'Connection to Ricogate MCP server lost — retrying…';
     }
     const swChev = document.getElementById('wsSwitcherChevron');
     if (swChev) swChev.style.display = 'none';
@@ -41,7 +41,7 @@ function setServerDisconnected(disconnected){
     if (renBtn) renBtn.style.display = 'none';
     if (statusEl) {
       statusEl.textContent = 'SERVER DISCONNECTED';
-      statusEl.title = 'Connection to Easy MCP server lost — retrying…';
+      statusEl.title = 'Connection to Ricogate MCP server lost — retrying…';
     }
     if (flagsEl) flagsEl.style.display = 'none';
     if (landingBanner) landingBanner.style.display = 'flex';
@@ -567,7 +567,7 @@ function startDashboardEvents(){
 }
 
 function closeIntro(){
-  try { localStorage.setItem('emcp-intro-seen', '1'); } catch (e) {}
+  try { localStorage.setItem('rgmcp-intro-seen', '1'); } catch (e) {}
   document.getElementById('introOverlay').style.display = 'none';
   syncBodyScrollLock();
 }
@@ -1215,7 +1215,7 @@ if (typeof document !== 'undefined') {
 
   applyViewStateToDom();
   try {
-    if (!localStorage.getItem('emcp-intro-seen')) {
+    if (!localStorage.getItem('rgmcp-intro-seen')) {
       document.getElementById('introOverlay').style.display = 'flex';
       syncBodyScrollLock();
     }

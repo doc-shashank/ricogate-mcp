@@ -54,7 +54,7 @@ describe('tool upgrades integration suite', () => {
   });
 
   it('execute_command and background_job(start) support jail-checked cwd including @alias roots', async (t) => {
-    const extraDir = createTempDir(t, 'emcp-shell-extra-');
+    const extraDir = createTempDir(t, 'rgmcp-shell-extra-');
     writeFiles(extraDir, { 'extra-marker.txt': 'from-extra\n' });
     const { registry } = createTestRegistry(t, {
       disableShell: false,
@@ -94,7 +94,7 @@ describe('tool upgrades integration suite', () => {
   });
 
   it('find_files and search_files support exclude_pattern and fast multi-root search', async (t) => {
-    const extraDir = createTempDir(t, 'emcp-search-extra-');
+    const extraDir = createTempDir(t, 'rgmcp-search-extra-');
     writeFiles(extraDir, {
       'src/util.js': 'const NEEDLE_TOKEN = 42;\n',
       'src/util.test.js': 'const NEEDLE_TOKEN = 99;\n'

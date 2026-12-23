@@ -21,7 +21,7 @@ function collectJsRel(relDir) {
 describe('code hygiene invariants', () => {
   it('all runtime JS files pass node --check syntax verification', () => {
     const jsFiles = [
-      'easy-mcp.js',
+      'ricogate-mcp.js',
       'server.js',
       ...collectJsRel('shared'),
       ...collectJsRel('dashboard'),

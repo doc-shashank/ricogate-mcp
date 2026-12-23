@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { resolveDashboardScriptEntries } = require('../../../dashboard/js/manifest');
 
-const GITHUB_REPO_URL = 'https://github.com/doc-shashank/easy-mcp';
+const GITHUB_REPO_URL = 'https://github.com/doc-shashank/ricogate-mcp';
 const ROOT_DIR = path.join(__dirname, '..', '..', '..');
 const RELEASE_NOTES_PATH = path.join(ROOT_DIR, 'RELEASE_NOTES.md');
 const DASHBOARD_DIR = path.join(ROOT_DIR, 'dashboard');
@@ -43,8 +43,8 @@ function handleAssetRoute(req, res, url, { version, adminSecret, sendJson }) {
     });
     res.end(
       DASHBOARD_HTML
-        .replace('__EASY_MCP_ADMIN__', adminSecret)
-        .replace(/__EASY_MCP_VERSION__/g, version)
+        .replace('__RICOGATE_MCP_ADMIN__', adminSecret)
+        .replace(/__RICOGATE_MCP_VERSION__/g, version)
     );
     return true;
   }
@@ -84,7 +84,7 @@ function handleAssetRoute(req, res, url, { version, adminSecret, sendJson }) {
     try {
       markdown = fs.readFileSync(RELEASE_NOTES_PATH, 'utf8');
     } catch {
-      markdown = `# Easy MCP v${version}\n\nRelease notes are not bundled for this build yet. Check GitHub Releases for details.`;
+      markdown = `# Ricogate MCP v${version}\n\nRelease notes are not bundled for this build yet. Check GitHub Releases for details.`;
     }
     sendJson(res, 200, {
       version,

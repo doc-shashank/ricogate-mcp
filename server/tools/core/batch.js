@@ -645,7 +645,7 @@ const tools = [
       return { ...meta, steps: undefined };
     },
     category: 'Workflow',
-    description: 'Execute 1 to 15 mixed or mutating Easy MCP tool calls in a single turn with parallel read waves, sequential write barriers, and unified 1-click Undo. For read-only exploration (including parallel searches), prefer batch_read instead (readOnlyHint: true).',
+    description: 'Execute 1 to 15 mixed or mutating Ricogate MCP tool calls in a single turn with parallel read waves, sequential write barriers, and unified 1-click Undo. For read-only exploration (including parallel searches), prefer batch_read instead (readOnlyHint: true).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -707,7 +707,7 @@ const tools = [
       return { ...meta, steps: undefined };
     },
     category: 'Workflow',
-    description: 'Execute 1 to 15 read-only Easy MCP tool calls (including parallel search_files, find_files, read_files, list_directory, and read-only git calls) in parallel (up to 5 concurrent workers) in a single turn. Rejects any mutating or command-executing sub-call before execution.',
+    description: 'Execute 1 to 15 read-only Ricogate MCP tool calls (including parallel search_files, find_files, read_files, list_directory, and read-only git calls) in parallel (up to 5 concurrent workers) in a single turn. Rejects any mutating or command-executing sub-call before execution.',
     inputSchema: {
       type: 'object',
       properties: {

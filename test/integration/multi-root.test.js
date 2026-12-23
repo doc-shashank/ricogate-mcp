@@ -11,7 +11,7 @@ const { requireCapability } = require('../helpers/capabilities');
 
 describe('multi-root workspace tools integration', () => {
   it('enforces per-root read-only locks, protects mounted root folders from delete/move, and supports snapshot revert', async (t) => {
-    const base = createTempDir(t, 'emcp-mr-');
+    const base = createTempDir(t, 'rgmcp-mr-');
     const primary = path.join(base, 'primary');
     const specs = path.join(base, 'specs');
     const rw = path.join(base, 'rw');
@@ -81,7 +81,7 @@ describe('multi-root workspace tools integration', () => {
   });
 
   it('enforces Secret Guard and .git internal protection inside mounted extra roots', async (t) => {
-    const base = createTempDir(t, 'emcp-mr-sec-');
+    const base = createTempDir(t, 'rgmcp-mr-sec-');
     const primary = path.join(base, 'primary');
     const specs = path.join(base, 'specs');
     const rw = path.join(base, 'rw');
@@ -108,7 +108,7 @@ describe('multi-root workspace tools integration', () => {
   });
 
   it('supports multi-root list_directory, project_summary, resource summary, search_files/find_files all_roots, and 25KB ceiling', async (t) => {
-    const base = createTempDir(t, 'emcp-mr-search-');
+    const base = createTempDir(t, 'rgmcp-mr-search-');
     const primary = path.join(base, 'primary');
     const specs = path.join(base, 'specs');
     const rw = path.join(base, 'rw');
@@ -143,7 +143,7 @@ describe('multi-root workspace tools integration', () => {
     const summary = await registry.callToolDetailed('project_summary', {});
     assert.equal(summary.meta.extraRoots, 2);
 
-    const resource = await registry.readResource('easymcp://workspace/summary');
+    const resource = await registry.readResource('ricogatemcp://workspace/summary');
     assert.match(resource.contents[0].text, /@specs/);
     assert.match(resource.contents[0].text, /@rw/);
 
@@ -180,7 +180,7 @@ describe('multi-root workspace tools integration', () => {
 
   it('prevents git(repo_path: "@extra") from traversing above mounted root into an outer git repo', async (t) => {
     if (!requireCapability(t, 'git')) return;
-    const base = createTempDir(t, 'emcp-mr-gitceil-');
+    const base = createTempDir(t, 'rgmcp-mr-gitceil-');
     const primary = path.join(base, 'primary');
     const outerRepo = path.join(base, 'outer-repo');
     const nestedExtra = path.join(outerRepo, 'sub-extra');
