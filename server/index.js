@@ -422,6 +422,35 @@ function createServer(options = {}) {
     return new Set(enabledTunnelProviders);
   }
 
+  const VALID_DASHBOARD_THEMES = new Set(['original', 'olive', 'purple', 'blue', 'yellow']);
+  function normalizeDashboardTheme(raw) {
+    const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    return VALID_DASHBOARD_THEMES.has(norm) ? norm : 'original';
+  }
+  let dashboardThemeSaved = typeof initialConfig.dashboardTheme === 'string'
+    && VALID_DASHBOARD_THEMES.has(initialConfig.dashboardTheme.trim().toLowerCase());
+  let dashboardTheme = normalizeDashboardTheme(initialConfig.dashboardTheme);
+
+  function getDashboardTheme() {
+    return dashboardTheme;
+  }
+
+  function hasSavedDashboardTheme() {
+    return dashboardThemeSaved;
+  }
+
+  function setDashboardTheme(raw) {
+    const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    if (!VALID_DASHBOARD_THEMES.has(norm)) {
+      throw new HttpError(400, 'theme must be one of: original, olive, purple, blue, yellow');
+    }
+    configStore.saveConfig({ dashboardTheme: norm });
+    dashboardTheme = norm;
+    dashboardThemeSaved = true;
+    scheduleDashboardPush('theme');
+    return { theme: dashboardTheme };
+  }
+
   function getDesiredTunnelProviders() {
     return new Set(enabledTunnelProviders);
   }
@@ -651,6 +680,7 @@ function createServer(options = {}) {
     },
     getPublicUrl: () => tunnel.getPublicUrl(),
     getPublicUrlForRequest,
+    getDashboardTheme,
     sendJson,
     readBody,
     pushServerLog,
@@ -715,6 +745,9 @@ function createServer(options = {}) {
     refreshGlobalTunnelProvider,
     setCloudflareProtocolGlobal,
     setTailscaleFunnelPortGlobal,
+    getDashboardTheme,
+    hasSavedDashboardTheme,
+    setDashboardTheme,
     notifyWorkspacesOfProfileChange,
     rotateMasterToken,
     softRestart: lifecycle.softRestart,
@@ -737,7 +770,8 @@ function createServer(options = {}) {
     readBody,
     readJsonBody,
     pushServerLog,
-    recordTransportError
+    recordTransportError,
+    redactSecrets: redactLogSecrets
   });
 
   server = http.createServer(async (req, res) => {

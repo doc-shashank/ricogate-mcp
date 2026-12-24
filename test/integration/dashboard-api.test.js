@@ -550,4 +550,47 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     const dirty = await sse.nextEvent('dirty', 3000);
     assert.ok(dirty.json?.reasons?.includes('security'));
   });
+
+  it('persists dashboardTheme via POST /api/theme and agentsMdMode via POST /api/settings with validation', async (t) => {
+    const app = await startTestServer(t);
+
+    // 1. Default theme and agentsMdMode on initial /api/dashboard
+    const dash0 = (await app.admin('/api/dashboard')).data;
+    assert.equal(dash0.dashboardTheme, 'original');
+    assert.equal(dash0.dashboardThemeSaved, false);
+    assert.equal(dash0.agentsMdMode, 'pointer');
+
+    // 2. POST /api/theme rejects invalid themes
+    const badTheme = await app.admin('/api/theme', { method: 'POST', body: { theme: 'neon-pink' } });
+    assert.equal(badTheme.status, 400);
+
+    // 3. POST /api/theme persists valid theme and emits SSE dirty 'theme'
+    const sse = await app.openSse('/api/events', { headers: { 'X-Ricogate-Mcp-Admin': app.adminSecret } });
+    await sse.nextEvent('ready');
+    const okTheme = await app.admin('/api/theme', { method: 'POST', body: { theme: 'purple' } });
+    assert.equal(okTheme.status, 200);
+    assert.equal(okTheme.data.theme, 'purple');
+    const dirtyTheme = await sse.nextEvent('dirty', 3000);
+    assert.ok(dirtyTheme.json?.reasons?.includes('theme'));
+
+    const dash1 = (await app.admin('/api/dashboard')).data;
+    assert.equal(dash1.dashboardTheme, 'purple');
+    assert.equal(dash1.dashboardThemeSaved, true);
+
+    // 4. POST /api/settings validates and persists agentsMdMode
+    const badMode = await app.admin('/api/settings', { method: 'POST', body: { agentsMdMode: 'invalid' } });
+    assert.equal(badMode.status, 400);
+
+    const inlineRes = await app.admin('/api/settings', { method: 'POST', body: { agentsMdMode: 'inline' } });
+    assert.equal(inlineRes.status, 200);
+    assert.equal(inlineRes.data.agentsMdMode, 'inline');
+
+    const dash2 = (await app.admin('/api/dashboard')).data;
+    assert.equal(dash2.agentsMdMode, 'inline');
+    assert.equal(dash2.workspaces.find(w => w.id === 'default').agentsMdMode, 'inline');
+
+    const offRes = await app.admin('/api/settings', { method: 'POST', body: { agentsMdMode: 'off' } });
+    assert.equal(offRes.status, 200);
+    assert.equal(offRes.data.agentsMdMode, 'off');
+  });
 });

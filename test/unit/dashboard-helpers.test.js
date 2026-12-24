@@ -143,6 +143,10 @@ describe('dashboard pure UI helper functions', () => {
     assert.equal(ui.getCommandFinishShimmer({ tool: 'background_job', ok: true, meta: { action: 'start', id: 'job#2' } }), 'row-finish-ok');
     assert.equal(ui.getCommandFinishShimmer({ tool: 'background_job', ok: false, meta: { action: 'stop', id: 'job#9' } }), 'row-finish-err');
     assert.equal(ui.getCommandFinishShimmer({ tool: 'execute_command', ok: true, meta: { stopped: true } }), 'row-finish-stop');
+    assert.equal(ui.getCommandFinishShimmer({ tool: 'fetch_url', ok: true, meta: { statusCode: 200 } }), 'row-finish-ok');
+    assert.equal(ui.getCommandFinishShimmer({ tool: 'fetch_url', ok: false, meta: { statusCode: 404 } }), 'row-finish-err');
+    assert.equal(ui.getCommandFinishShimmer({ tool: 'fetch_url', ok: false, meta: {} }), 'row-finish-err');
+    assert.equal(ui.getCommandFinishShimmer({ tool: 'fetch_url', ok: true, meta: { statusCode: 503 } }), 'row-finish-err');
     assert.equal(ui.getCommandFinishShimmer({ tool: 'read_file', ok: true, meta: { path: 'a.js' } }), '');
     assert.equal(ui.getJobFinishShimmer({ id: 'job#1', status: 'running' }), '');
     assert.equal(ui.getJobFinishShimmer({ id: 'job#1', status: 'exited', exitCode: 0 }), 'row-finish-ok');

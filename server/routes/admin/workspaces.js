@@ -84,6 +84,14 @@ async function handleWorkspaceAdminRoute(req, res, url, ctx) {
     if (typeof body.disableShell === 'boolean') wsPatch.disableShell = body.disableShell;
     if (typeof body.skipJail === 'boolean') wsPatch.skipJail = body.skipJail;
     if (typeof body.protectSecrets === 'boolean') wsPatch.protectSecrets = body.protectSecrets;
+    if (body.agentsMdMode !== undefined) {
+      const normalizedAgentsMode = typeof body.agentsMdMode === 'string' ? body.agentsMdMode.trim().toLowerCase() : '';
+      if (!['pointer', 'inline', 'off'].includes(normalizedAgentsMode)) {
+        sendJson(res, 400, { success: false, error: 'Invalid agentsMdMode (expected pointer, inline, or off)' });
+        return true;
+      }
+      wsPatch.agentsMdMode = normalizedAgentsMode;
+    }
     if (typeof body.includeTokenInLink === 'boolean') wsPatch.includeTokenInLink = body.includeTokenInLink;
     if (body.cloudflareProtocol === 'auto' || body.cloudflareProtocol === 'http2') {
       try {
@@ -106,6 +114,7 @@ async function handleWorkspaceAdminRoute(req, res, url, ctx) {
       disableShell: ws.disableShell,
       skipJail: ws.skipJail,
       protectSecrets: ws.protectSecrets,
+      agentsMdMode: ws.agentsMdMode || 'pointer',
       workspaceTunnelMode: ws.tunnelMode,
       includeTokenInLink: !!ws.includeTokenInLink,
       cloudflareProtocol: tunnel.getCloudflareProtocol(),

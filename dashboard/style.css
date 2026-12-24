@@ -72,6 +72,8 @@
     --card-bg-image: none;
     --card-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.035);
     --card-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+    --calls-card-bg: color-mix(in srgb, var(--card) 82%, transparent);
+    --calls-detail-head-bg: color-mix(in srgb, var(--card) 55%, transparent);
     --radius: 14px;
     --radius-sm: 8px;
   }
@@ -127,6 +129,8 @@
       --diff-word-add-bg: rgba(34, 197, 94, 0.26);
       --diff-sep-bg: rgba(var(--gold-rgb), 0.08);
       --diff-gutter-bg: rgba(29, 25, 22, 0.04);
+      --calls-card-bg: color-mix(in srgb, var(--card) 88%, transparent);
+      --calls-detail-head-bg: color-mix(in srgb, var(--card) 72%, transparent);
     }
   }
 
@@ -2229,6 +2233,13 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    background-color: var(--card);
+    background-color: var(--calls-card-bg, var(--card));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  #callsCard.is-detail {
+    padding: 0;
   }
   #callsCard .card-header {
     flex-shrink: 0;
@@ -2267,15 +2278,17 @@
     position: static;
     flex-shrink: 0;
     z-index: 8;
-    background: var(--card);
-    border-top-left-radius: var(--radius);
-    border-top-right-radius: var(--radius);
-    margin: -22px -22px 0;
+    background: var(--calls-detail-head-bg, var(--card));
+    margin: 0;
     padding: 14px 22px 12px;
     display: flex;
     flex-direction: column;
     gap: 7px;
     border-bottom: 1px solid var(--border);
+  }
+  .tc-detail-head .call-drawer-top {
+    flex-wrap: wrap;
+    row-gap: 8px;
   }
   .tc-detail-title-wrap {
     display: flex;
@@ -2319,11 +2332,15 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
-    margin-right: -14px;
-    padding: 10px 14px 4px 0;
+    margin: 0;
+    padding: 12px 22px 18px;
     min-width: 0;
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
+  }
+  .tc-detail-body > * {
+    min-width: 0;
+    max-width: 100%;
   }
   .tc-detail-body::-webkit-scrollbar { width: 6px; height: 6px; }
   .tc-detail-body::-webkit-scrollbar-track { background: transparent; }
@@ -2865,12 +2882,12 @@
       margin-right: 0;
     }
     .tc-detail-head {
-      margin: -22px -22px 0;
+      margin: 0;
       padding: 12px 16px 10px;
     }
     .tc-detail-body {
-      margin-right: -14px;
-      padding: 8px 14px 4px 0;
+      margin: 0;
+      padding: 10px 16px 16px;
     }
     body[data-view="workspace"].tab-tool-calls .ws-main {
       padding: 14px 14px 16px;

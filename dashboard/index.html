@@ -770,6 +770,18 @@
               </label>
             </div>
 
+            <div class="toggle-item" data-tip="Controls how AGENTS.md (if present in the workspace root) is supplied to MCP clients during initialize: Pointer (compact reference), Inline (embeds up to 12 KB), or Off.">
+              <div class="toggle-meta">
+                <div class="t-title">Supply <code>AGENTS.md</code></div>
+                <div class="t-desc">Auto-supply repo instructions on MCP initialize (also exposed as a resource)</div>
+              </div>
+              <select class="input-text profile-select" id="selAgentsMdMode" aria-label="Supply AGENTS.md mode" style="width:auto;min-width:118px;flex-shrink:0;margin-left:14px;" onchange="changeAgentsMdMode(this.value)">
+                <option value="pointer">Pointer</option>
+                <option value="inline">Inline</option>
+                <option value="off">Off</option>
+              </select>
+            </div>
+
             <div class="toggle-item" data-tip="Human-allowlisted commands for run_preset (e.g. npm test, pytest, cargo test). Executed with shell: false even while arbitrary Shell is OFF. Stored in ~/.ricogate-mcp/config.json.">
               <div class="toggle-meta">
                 <div class="t-title">Allowlisted Presets (<code>run_preset</code>)</div>

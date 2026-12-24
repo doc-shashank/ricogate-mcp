@@ -858,6 +858,31 @@ function buildFaviconDataUrl(accentHex){
   return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='" + enc + "' stroke-opacity='0.7' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='" + enc + "'/%3E%3C/svg%3E";
 }
 
+function syncThemeToServer(themeId){
+  if (typeof apiFetch !== 'function' || typeof ADMIN === 'undefined' || !ADMIN) return;
+  themeSyncInFlight = true;
+  Promise.resolve()
+    .then(() => apiFetch('/api/theme', { method: 'POST', json: { theme: themeId } }))
+    .catch(() => {})
+    .finally(() => { themeSyncInFlight = false; });
+}
+
+function syncThemeFromDashboard(d){
+  if (!d || typeof d !== 'object') return;
+  const serverSaved = !!d.dashboardThemeSaved;
+  const serverTheme = normalizeThemeId(d.dashboardTheme);
+  if (serverSaved) {
+    if (!themeSyncInFlight && serverTheme !== currentTheme) {
+      applyTheme(serverTheme, { persist: true, syncServer: false });
+    }
+    return;
+  }
+  if (!themeBootMigrated && currentTheme !== 'original') {
+    themeBootMigrated = true;
+    syncThemeToServer(currentTheme);
+  }
+}
+
 function applyTheme(themeId, opts = {}){
   const meta = getThemeMeta(themeId);
   currentTheme = meta.id;
@@ -865,6 +890,9 @@ function applyTheme(themeId, opts = {}){
     try {
       if (typeof localStorage !== 'undefined') localStorage.setItem('rgmcp-theme', meta.id);
     } catch (e) {}
+    if (opts.syncServer === true) {
+      syncThemeToServer(meta.id);
+    }
   }
   if (typeof document !== 'undefined') {
     if (document.documentElement && typeof document.documentElement.setAttribute === 'function') {
@@ -892,7 +920,7 @@ function applyTheme(themeId, opts = {}){
 
 function rotateTheme(){
   const nextId = getNextThemeId(currentTheme);
-  const meta = applyTheme(nextId, { persist: true });
+  const meta = applyTheme(nextId, { persist: true, syncServer: true });
   if (typeof document !== 'undefined') {
     const btn = document.getElementById('landingRailTheme');
     if (btn && btn.classList) {

@@ -1494,9 +1494,18 @@ const COMMAND_EXEC_TOOLS = new Set([
   'python_test', 'python_lint', 'python_typecheck'
 ]);
 
+const WEB_SHIMMER_TOOLS = new Set(['fetch_url']);
+
 function getCommandFinishShimmer(c){
   if (!c || typeof c !== 'object') return '';
   const m = (c.meta && typeof c.meta === 'object') ? c.meta : null;
+  if (WEB_SHIMMER_TOOLS.has(c.tool)) {
+    if (c.ok === false) return 'row-finish-err';
+    if (m && m.statusCode !== undefined && m.statusCode !== null && Number(m.statusCode) >= 400) {
+      return 'row-finish-err';
+    }
+    return 'row-finish-ok';
+  }
   if (c.tool === 'execute' && m && (m.action === 'session_status' || m.action === 'close_session')) return '';
   if (c.tool === 'background_job') {
     let act = m && m.action ? m.action : '';

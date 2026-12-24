@@ -1053,8 +1053,30 @@ function triggerCallFinishShimmer(tr, shimmerCls){
   tr._finishShimmerTimer = setTimeout(cleanup, 1600);
 }
 
-function renderCallsTable(d){
+function clearCallsRenderQueue(){
+  if (callsRenderQueueTimer) {
+    clearTimeout(callsRenderQueueTimer);
+    callsRenderQueueTimer = null;
+  }
+  callsRenderQueue = [];
+}
+
+function flushNextQueuedCall(){
+  callsRenderQueueTimer = null;
+  if (!latestCallsDashboard) return;
+  renderCallsTable(latestCallsDashboard, { fromQueue: true });
+}
+
+function scheduleCallsRenderQueueDrain(){
+  if (callsRenderQueueTimer || !callsRenderQueue.length) return;
+  const elapsed = Date.now() - lastCallRevealAt;
+  const delay = Math.max(1, CALL_RENDER_MIN_GAP_MS - elapsed);
+  callsRenderQueueTimer = setTimeout(flushNextQueuedCall, delay);
+}
+
+function renderCallsTable(d, opts){
   if (!d) return;
+  latestCallsDashboard = d;
   const activeCalls = d.inFlightCalls || [];
   const activeIdSet = new Set(activeCalls.map(c => c.id));
   for (const existingId of [...liveCallStartMs.keys()]) {
@@ -1066,40 +1088,114 @@ function renderCallsTable(d){
     }
   }
   const allRecent = d.recentCalls || [];
-  const filteredActive = filterRecentCalls(activeCalls.map(c => ({ ...c, ok: true })), callsFilterMode, callsSearchQuery);
-  const filteredCalls = filterRecentCalls(allRecent, callsFilterMode, callsSearchQuery);
-  const totalCount = allRecent.length;
-  const countLabel = (callsFilterMode !== 'all' || callsSearchQuery.trim())
-    ? '(' + filteredCalls.length + '/' + totalCount + (activeCalls.length ? ' · ' + activeCalls.length + ' running' : '') + ')'
-    : '(' + totalCount + (activeCalls.length ? ' · ' + activeCalls.length + ' running' : '') + ')';
-  document.getElementById('callsCount').textContent = countLabel;
-  const liveIdsKey = filteredActive.map(c => c.id + ':' + (Array.isArray(c.liveSteps) ? c.liveSteps.map(s => (s.index ?? '') + batchStepStateCode(s)).join('.') : '0') + ':' + (c.totalSteps ?? '')).join(',');
-  const doneKey = filteredCalls.length ? filteredCalls.map(c => c.id + (c.ok ? '' : '!')).join(',') : '0';
-  const revIds = filteredCalls.filter(c => c.reverted || c.partialReverted).map(c => c.id + ':' + (c.reverted ? 'all' : String(c.revertedCount || 0))).join(',');
   const filterState = callsFilterMode + '|' + callsSearchQuery;
-  const callsKey = filterState + '|live:' + liveIdsKey + '|done:' + doneKey + '|rev:' + revIds;
-  if (callsKey === prevCallsKey) return;
   const filterChanged = prevCallsFilterState !== '' && prevCallsFilterState !== filterState;
-  prevCallsFilterState = filterState;
-  prevCallsKey = callsKey;
+  const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const docHidden = typeof document !== 'undefined' && !!document.hidden;
 
-  const newlyFinishedShimmers = [];
   let curMaxDoneId = 0;
   for (const c of allRecent) {
     if (c && Number(c.id) > curMaxDoneId) curMaxDoneId = Number(c.id);
   }
-  if (!callsTableHydrated) {
+
+  const wasHydrated = callsTableHydrated;
+  let pacedReveal = false;
+
+  if (!wasHydrated) {
     callsTableHydrated = true;
+    clearCallsRenderQueue();
+    revealedCallIds.clear();
     maxSeenDoneCallId = curMaxDoneId;
+    for (const c of activeCalls) {
+      if (c && c.id != null) revealedCallIds.add(c.id);
+    }
     for (const c of allRecent) {
-      if (c && c.id != null) seenDoneCallIds.add(c.id);
+      if (c && c.id != null) {
+        seenDoneCallIds.add(c.id);
+        revealedCallIds.add(c.id);
+      }
     }
   } else {
-    if (allRecent.length === 0 || (curMaxDoneId > 0 && curMaxDoneId < maxSeenDoneCallId)) {
+    if ((allRecent.length === 0 && activeCalls.length === 0) || (curMaxDoneId > 0 && curMaxDoneId < maxSeenDoneCallId)) {
       seenDoneCallIds.clear();
+      revealedCallIds.clear();
+      clearCallsRenderQueue();
       maxSeenDoneCallId = 0;
     }
-    for (const c of allRecent) {
+
+    const presentIds = new Set();
+    for (const c of activeCalls) if (c && c.id != null) presentIds.add(c.id);
+    for (const c of allRecent) if (c && c.id != null) presentIds.add(c.id);
+
+    const bypassQueue = !!(filterChanged || reducedMotion || docHidden || (opts && opts.flushAll));
+    if (bypassQueue) {
+      clearCallsRenderQueue();
+      for (const id of presentIds) revealedCallIds.add(id);
+    } else {
+      // Prune queued IDs that disappeared before rendering
+      if (callsRenderQueue.length) {
+        callsRenderQueue = callsRenderQueue.filter(id => presentIds.has(id) && !revealedCallIds.has(id));
+      }
+      const queuedSet = new Set(callsRenderQueue);
+      const newlyDiscovered = [];
+      for (const id of presentIds) {
+        if (!revealedCallIds.has(id) && !queuedSet.has(id)) {
+          newlyDiscovered.push(id);
+        }
+      }
+      if (newlyDiscovered.length) {
+        newlyDiscovered.sort((a, b) => Number(a) - Number(b));
+        for (const id of newlyDiscovered) callsRenderQueue.push(id);
+      }
+      // Cap huge catch-up bursts (e.g., waking from sleep) so UI stays responsive
+      if (callsRenderQueue.length > CALL_RENDER_MAX_QUEUE_BACKLOG * 2) {
+        const overflow = callsRenderQueue.splice(0, callsRenderQueue.length - CALL_RENDER_MAX_QUEUE_BACKLOG);
+        for (const id of overflow) revealedCallIds.add(id);
+      }
+      if (callsRenderQueue.length > 0) {
+        const nowMs = Date.now();
+        if (!callsRenderQueueTimer && (nowMs - lastCallRevealAt) >= CALL_RENDER_MIN_GAP_MS) {
+          const nextId = callsRenderQueue.shift();
+          if (nextId !== undefined) {
+            revealedCallIds.add(nextId);
+            lastCallRevealAt = nowMs;
+            pacedReveal = true;
+          }
+        }
+        if (callsRenderQueue.length > 0) {
+          scheduleCallsRenderQueueDrain();
+        }
+      }
+    }
+
+    if (revealedCallIds.size > 300) {
+      for (const oldId of [...revealedCallIds]) {
+        if (!presentIds.has(oldId)) revealedCallIds.delete(oldId);
+      }
+    }
+  }
+
+  const visibleActive = activeCalls.filter(c => c && revealedCallIds.has(c.id));
+  const visibleRecent = allRecent.filter(c => c && revealedCallIds.has(c.id));
+  const filteredActive = filterRecentCalls(visibleActive.map(c => ({ ...c, ok: true })), callsFilterMode, callsSearchQuery);
+  const filteredCalls = filterRecentCalls(visibleRecent, callsFilterMode, callsSearchQuery);
+  const totalCount = visibleRecent.length;
+  const countLabel = (callsFilterMode !== 'all' || callsSearchQuery.trim())
+    ? '(' + filteredCalls.length + '/' + totalCount + (visibleActive.length ? ' · ' + visibleActive.length + ' running' : '') + ')'
+    : '(' + totalCount + (visibleActive.length ? ' · ' + visibleActive.length + ' running' : '') + ')';
+  document.getElementById('callsCount').textContent = countLabel;
+  const liveIdsKey = filteredActive.map(c => c.id + ':' + (Array.isArray(c.liveSteps) ? c.liveSteps.map(s => (s.index ?? '') + batchStepStateCode(s)).join('.') : '0') + ':' + (c.totalSteps ?? '')).join(',');
+  const doneKey = filteredCalls.length ? filteredCalls.map(c => c.id + (c.ok ? '' : '!')).join(',') : '0';
+  const revIds = filteredCalls.filter(c => c.reverted || c.partialReverted).map(c => c.id + ':' + (c.reverted ? 'all' : String(c.revertedCount || 0))).join(',');
+  const callsKey = filterState + '|live:' + liveIdsKey + '|done:' + doneKey + '|rev:' + revIds;
+  if (callsKey === prevCallsKey) return;
+  prevCallsFilterState = filterState;
+  prevCallsKey = callsKey;
+
+  const newlyFinishedShimmers = [];
+  if (wasHydrated) {
+    for (const c of visibleRecent) {
       if (!c || c.id == null) continue;
       if (!seenDoneCallIds.has(c.id)) {
         seenDoneCallIds.add(c.id);
@@ -1179,10 +1275,8 @@ function renderCallsTable(d){
     allItems,
     el => el.dataset.liveCallId ? 'call:' + el.dataset.liveCallId : (el.dataset.callId ? 'call:' + el.dataset.callId : ''),
     '<div class="calls-feed-empty empty">' + (totalCount ? 'No tool calls match the current filter.' : 'No tool calls yet.') + '</div>',
-    { animateShift: !filterChanged }
+    { animateShift: !filterChanged, pacedReveal }
   );
-  const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if (!reducedMotion && newlyFinishedShimmers.length && newlyFinishedShimmers.length <= 4) {
     for (const item of newlyFinishedShimmers) {
       const rowEl = cb.querySelector('.call-row[data-call-id="' + item.id + '"]');

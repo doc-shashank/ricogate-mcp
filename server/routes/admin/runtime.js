@@ -374,6 +374,22 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
     return true;
   }
 
+  if (req.method === 'POST' && url.pathname === '/api/theme') {
+    const body = await readJsonBody(req);
+    if (typeof ctx.setDashboardTheme !== 'function') {
+      sendJson(res, 501, { success: false, error: 'Theme persistence is not available' });
+      return true;
+    }
+    try {
+      const result = ctx.setDashboardTheme(body && body.theme);
+      sendJson(res, 200, { success: true, theme: result.theme });
+    } catch (err) {
+      const code = err instanceof HttpError ? err.statusCode : 400;
+      sendJson(res, code, { success: false, error: err.message });
+    }
+    return true;
+  }
+
   return false;
 }
 

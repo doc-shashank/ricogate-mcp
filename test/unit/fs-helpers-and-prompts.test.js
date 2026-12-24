@@ -143,4 +143,44 @@ describe('prompts and resources coverage', () => {
     assert.deepEqual(await registry.listResources(), []);
     await assert.rejects(() => registry.readResource('ricogatemcp://workspace/summary'), /No active folder/);
   });
+
+  it('listResources prioritizes AGENTS.md and CLAUDE.md when present and omits symlink escapes', async (t) => {
+    const { registry: regWithAgents } = createTestRegistry(t, {
+      files: {
+        'AGENTS.md': '# Agent Instructions\nFollow conventions.\n',
+        'CLAUDE.md': '# Claude Notes\n',
+        'README.md': '# Demo\n'
+      }
+    });
+    const listWith = await regWithAgents.listResources();
+    const namesWith = listWith.map(r => r.name);
+    assert.equal(namesWith[1], 'AGENTS.md');
+    assert.equal(namesWith[2], 'CLAUDE.md');
+    const agentsItem = listWith.find(r => r.name === 'AGENTS.md');
+    assert.equal(agentsItem.mimeType, 'text/markdown');
+    assert.match(agentsItem.description, /agent instructions/i);
+
+    const { registry: regWithout } = createTestRegistry(t, {
+      files: { 'README.md': '# Demo\n' }
+    });
+    const listWithout = await regWithout.listResources();
+    assert.equal(listWithout.some(r => r.name === 'AGENTS.md'), false);
+
+    // Symlink escaping workspace root must be omitted from listResources
+    const outsideDir = createTempDir(t, 'rgmcp-agents-outside-');
+    const outsideFile = path.join(outsideDir, 'AGENTS.md');
+    fs.writeFileSync(outsideFile, '# Secret Outside\n', 'utf8');
+    const { dir: jailDir, registry: regSymlink } = createTestRegistry(t, { files: { 'README.md': '# Demo\n' } });
+    let symlinkCreated = false;
+    try {
+      fs.symlinkSync(outsideFile, path.join(jailDir, 'AGENTS.md'));
+      symlinkCreated = true;
+    } catch {
+      // Skip symlink assertion on Windows environments without symlink privilege
+    }
+    if (symlinkCreated) {
+      const listSym = await regSymlink.listResources();
+      assert.equal(listSym.some(r => r.name === 'AGENTS.md'), false);
+    }
+  });
 });

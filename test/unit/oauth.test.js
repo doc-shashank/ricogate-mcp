@@ -90,6 +90,7 @@ function makeOAuthHarness(t, opts = {}) {
     getWorkspaceInfo: (id) => workspaces.get(id) || null,
     getWorkspacePublicUrl: () => '',
     getWorkspaceToken: (id) => workspaces.get(id)?.instantToken || '',
+    getDashboardTheme: opts.getDashboardTheme || (() => 'original'),
     pushServerLog: () => {},
     onStateChanged: (reason) => stateChanges.push(reason),
     sendJson,
@@ -497,5 +498,48 @@ describe('createOAuthManager direct unit flows', () => {
     stateChanges.length = 0;
     mgr.revokeAllOAuthState();
     assert.deepEqual(stateChanges, ['oauth']);
+  });
+
+  it('server-renders active dashboard theme and exposes live theme on /oauth/authorize/status', async (t) => {
+    let activeTheme = 'purple';
+    const { invoke } = makeOAuthHarness(t, { getDashboardTheme: () => activeTheme });
+
+    const reg = await invoke('POST', '/oauth/register', {
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ client_name: 'Theme Client', redirect_uris: ['https://theme.example/cb'] })
+    });
+    assert.equal(reg.status, 201);
+    const { challenge } = pkcePair();
+    const q = new URLSearchParams({
+      response_type: 'code',
+      client_id: reg.json.client_id,
+      redirect_uri: 'https://theme.example/cb',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      scope: 'mcp',
+      state: 'theme-state'
+    });
+
+    const page = await invoke('GET', `/oauth/authorize?${q.toString()}`);
+    assert.equal(page.status, 200);
+    assert.match(page.text, /<html lang="en" data-theme="purple">/);
+    assert.match(page.text, /id="oauthFavicon"/);
+    assert.match(page.text, /%23b682ff/i);
+    assert.match(page.text, /@media \(prefers-color-scheme: light\)/);
+    assert.equal(page.text.includes("localStorage.getItem('rgmcp-theme')"), false);
+
+    const reqIdMatch = page.text.match(/req_id=([a-f0-9]+)/i);
+    assert.ok(reqIdMatch);
+    const reqId = reqIdMatch[1];
+
+    const st1 = await invoke('GET', `/oauth/authorize/status?req_id=${reqId}`);
+    assert.equal(st1.status, 200);
+    assert.equal(st1.json.theme, 'purple');
+
+    // Changing dashboard theme updates status payload live
+    activeTheme = 'olive';
+    const st2 = await invoke('GET', `/oauth/authorize/status?req_id=${reqId}`);
+    assert.equal(st2.status, 200);
+    assert.equal(st2.json.theme, 'olive');
   });
 });

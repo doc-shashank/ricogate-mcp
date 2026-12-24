@@ -18,6 +18,7 @@ const {
   MAX_EXTRA_ROOTS,
   VALID_TOKEN_RE,
   normalizeTunnelMode,
+  normalizeAgentsMdMode,
   sanitizePersistedName,
   folderBaseName,
   rawFolderDisplayName,
@@ -145,6 +146,7 @@ function createWorkspaceManager({
       disableShell: isDefault ? !!cfg.disableShell : true,
       skipJail: isDefault ? !!cfg.skipJail : false,
       protectSecrets: cfg.protectSecrets !== false,
+      agentsMdMode: normalizeAgentsMdMode(cfg.agentsMdMode, 'pointer'),
       tunnelMode: normalizeTunnelMode(cfg.tunnelMode, isDefault ? normalizeTunnelMode(initialTunnelMode, 'cloudflare') : 'none'),
       includeTokenInLink: !!cfg.includeTokenInLink,
       disabledTools: sanitizeDisabledTools(cfg.disabledTools),
@@ -338,6 +340,14 @@ function createWorkspaceManager({
         ws.protectSecrets = patch.protectSecrets;
         policyChanged = true;
         anyChanged = true;
+      }
+      if (typeof patch.agentsMdMode === 'string') {
+        const nextAgentsMode = normalizeAgentsMdMode(patch.agentsMdMode, '');
+        if (!nextAgentsMode) throw new HttpError(400, `Invalid AGENTS.md mode: ${patch.agentsMdMode}`);
+        if (nextAgentsMode !== ws.agentsMdMode) {
+          ws.agentsMdMode = nextAgentsMode;
+          anyChanged = true;
+        }
       }
       if (typeof patch.tunnelMode === 'string') {
         const nextTun = normalizeTunnelMode(patch.tunnelMode, '');
@@ -564,6 +574,7 @@ function createWorkspaceManager({
       protectSecrets: (hasProtectSecretsOverride || initialProtectSecrets === false)
         ? initialProtectSecrets !== false
         : (savedDefault && typeof savedDefault.protectSecrets === 'boolean' ? savedDefault.protectSecrets : initialProtectSecrets !== false),
+      agentsMdMode: normalizeAgentsMdMode(savedDefault?.agentsMdMode, 'pointer'),
       disabledTools: savedDefault && Array.isArray(savedDefault.disabledTools)
         ? savedDefault.disabledTools
         : initialDisabledTools,
@@ -623,6 +634,7 @@ function createWorkspaceManager({
         disableShell: true,
         skipJail: false,
         protectSecrets: item.protectSecrets !== false,
+        agentsMdMode: normalizeAgentsMdMode(item.agentsMdMode, 'pointer'),
         disabledTools: Array.isArray(item.disabledTools) ? item.disabledTools : [],
         tunnelMode: typeof item.tunnelMode === 'string'
           ? normalizeTunnelMode(item.tunnelMode, 'none')
@@ -668,6 +680,7 @@ function createWorkspaceManager({
           disableShell: true,
           skipJail: false,
           protectSecrets: true,
+          agentsMdMode: 'pointer',
           disabledTools: [],
           tunnelMode: 'none',
           includeTokenInLink: false,
@@ -723,6 +736,7 @@ function createWorkspaceManager({
         disableShell: ws.disableShell,
         skipJail: ws.skipJail,
         protectSecrets: ws.protectSecrets,
+        agentsMdMode: ws.agentsMdMode || 'pointer',
         tunnelMode: ws.tunnelMode,
         includeTokenInLink: !!ws.includeTokenInLink,
         activeSessions: ws.sessions.getActiveCount(),
@@ -752,6 +766,7 @@ function createWorkspaceManager({
     profileId = 'default',
     readOnly = false,
     protectSecrets = true,
+    agentsMdMode = 'pointer',
     tunnelMode = 'none',
     includeTokenInLink = false
   } = {}) {
@@ -809,6 +824,7 @@ function createWorkspaceManager({
       disableShell: true,
       skipJail: false,
       protectSecrets: protectSecrets !== false,
+      agentsMdMode: normalizeAgentsMdMode(agentsMdMode, 'pointer'),
       disabledTools: [],
       tunnelMode: cleanTunnelMode,
       includeTokenInLink: !!includeTokenInLink,

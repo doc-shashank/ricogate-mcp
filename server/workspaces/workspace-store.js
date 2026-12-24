@@ -18,12 +18,18 @@ const MAX_EXTRA_ROOTS = 12;
 
 const VALID_TOKEN_RE = /^[A-Za-z0-9._~-]{12,256}$/;
 const VALID_TUNNEL_MODES = new Set(['cloudflare', 'funnel', 'none']);
+const VALID_AGENTS_MD_MODES = new Set(['pointer', 'inline', 'off']);
 const FALLBACK_ROOT_ALIAS_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/i;
 const RESERVED_ROOT_ALIASES = new Set(['primary', 'default']);
 
 function normalizeTunnelMode(raw, fallback = 'none') {
   const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
   return VALID_TUNNEL_MODES.has(s) ? s : fallback;
+}
+
+function normalizeAgentsMdMode(raw, fallback = 'pointer') {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return VALID_AGENTS_MD_MODES.has(s) ? s : fallback;
 }
 
 function sanitizePersistedName(raw, fallback) {
@@ -204,6 +210,7 @@ function serializeWorkspaceForDisk(ws) {
     profileId: ws.profileId || 'default',
     readOnly: !!ws.readOnly,
     protectSecrets: !!ws.protectSecrets,
+    agentsMdMode: normalizeAgentsMdMode(ws.agentsMdMode, 'pointer'),
     disabledTools: [...ws.disabledTools].sort(),
     tunnelMode: normalizeTunnelMode(ws.tunnelMode, ws.isDefault ? 'cloudflare' : 'none'),
     includeTokenInLink: !!ws.includeTokenInLink,
@@ -258,7 +265,9 @@ module.exports = {
   MAX_WORKSPACES,
   MAX_EXTRA_ROOTS,
   VALID_TOKEN_RE,
+  VALID_AGENTS_MD_MODES,
   normalizeTunnelMode,
+  normalizeAgentsMdMode,
   sanitizePersistedName,
   folderBaseName,
   rawFolderDisplayName,

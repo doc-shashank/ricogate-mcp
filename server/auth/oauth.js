@@ -113,8 +113,20 @@ function createOAuthManager({
   onStateChanged = () => {},
   onOAuthRevoked = () => {},
   hasWorkspace = (id) => id === 'default',
-  getWorkspaceInfo = () => null
+  getWorkspaceInfo = () => null,
+  getDashboardTheme = () => 'original'
 }) {
+  const OAUTH_THEME_SWATCHES = {
+    original: '#f59e0b',
+    olive: '#a3b856',
+    purple: '#b682ff',
+    blue: '#4da6ff',
+    yellow: '#f7cf1d'
+  };
+  const resolveOAuthTheme = () => {
+    const raw = typeof getDashboardTheme === 'function' ? String(getDashboardTheme() || '').trim().toLowerCase() : '';
+    return Object.prototype.hasOwnProperty.call(OAUTH_THEME_SWATCHES, raw) ? raw : 'original';
+  };
   const resolvePort = () => (typeof getPort === 'function' ? getPort() : port);
   const resolvePublicUrl = (req, wsId = 'default') => {
     if (typeof getPublicUrlForRequest === 'function') {
@@ -279,29 +291,37 @@ function createOAuthManager({
       : 'Paste your Ricogate MCP master token (from the Security sidepanel or <code>~/.ricogate-mcp/token</code>):';
     const tokenPlaceholder = isWorkspaceScoped ? 'Paste workspace token' : 'Paste Ricogate MCP master token';
     const nonce = crypto.randomBytes(16).toString('base64');
-    const faviconUri = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='%23f59e0b' stroke-opacity='0.65' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='%23f59e0b'/%3E%3C/svg%3E";
-    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize Ricogate MCP</title><link rel="icon" type="image/svg+xml" href="${faviconUri}">
-<style>:root{--bg:#09090b;--card:#121215;--inner:#0c0c0f;--border:#26262d;--text:#f5f4f0;--muted:#90909c;--meta:#d6d5d0;--accent:#f59e0b;--accent-rgb:245,158,11;--accent-soft:#fcd34d;--btn-bg:linear-gradient(135deg,#f59e0b,#d9480f);--btn-border:#d9480f;--btn-text:#fff;--no-bg:#1a1a1f}
-:root[data-theme="original"]{--bg:#0d0c0a;--card:#151311;--inner:#100f0d;--border:#29241f;--text:#f5f0eb;--muted:#96897b;--meta:#d6cdc2;--no-bg:#1a1715}
-:root[data-theme="olive"]{--bg:#090a09;--card:#111311;--inner:#0c0e0c;--border:#242922;--text:#f1f3ee;--muted:#8b9386;--meta:#d2d8cc;--accent:#a3b856;--accent-rgb:163,184,86;--accent-soft:#d7e69b;--btn-bg:linear-gradient(135deg,#a6bc56,#7a8f31);--btn-border:#7a8f31;--btn-text:#0a0c08;--no-bg:#181b17}
-:root[data-theme="purple"]{--bg:#09080c;--card:#111016;--inner:#0c0b10;--border:#252230;--text:#f5f3fa;--muted:#8f8aa0;--meta:#d6d2e2;--accent:#b682ff;--accent-rgb:182,130,255;--accent-soft:#dfc7ff;--btn-bg:linear-gradient(135deg,#9b5cff,#6d28d9);--btn-border:#7c3aed;--btn-text:#fff;--no-bg:#181620}
-:root[data-theme="blue"]{--bg:#080a0e;--card:#101319;--inner:#0b0e14;--border:#212835;--text:#f0f4f8;--muted:#8492a6;--meta:#cdd6e2;--accent:#4da6ff;--accent-rgb:77,166,255;--accent-soft:#bfdeff;--btn-bg:linear-gradient(135deg,#3b82f6,#1d4ed8);--btn-border:#2563eb;--btn-text:#fff;--no-bg:#161b24}
-:root[data-theme="yellow"]{--bg:#09090b;--card:#121215;--inner:#0c0c0f;--border:#26262d;--text:#f6f6f3;--muted:#90909c;--meta:#dadad4;--accent:#f7cf1d;--accent-rgb:247,207,29;--accent-soft:#fef08a;--btn-bg:linear-gradient(135deg,#f7cf1d,#e0ac06);--btn-border:#d4a106;--btn-text:#09090b;--no-bg:#1a1a1f}
+    const activeTheme = resolveOAuthTheme();
+    const swatchHex = OAUTH_THEME_SWATCHES[activeTheme] || '#f59e0b';
+    const encSwatch = encodeURIComponent(swatchHex);
+    const faviconUri = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='${encSwatch}' stroke-opacity='0.7' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='${encSwatch}'/%3E%3C/svg%3E`;
+    const html = `<!DOCTYPE html><html lang="en" data-theme="${activeTheme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize Ricogate MCP</title><link id="oauthFavicon" rel="icon" type="image/svg+xml" href="${faviconUri}">
+<style>:root{color-scheme:dark;--bg:#0d0c0a;--card:#151311;--inner:#100f0d;--border:#29241f;--text:#f5f0eb;--muted:#96897b;--meta:#d6cdc2;--accent:#f59e0b;--accent-rgb:245,158,11;--accent-soft:#fcd34d;--warn-text:#fde68a;--err-text:#fca5a5;--btn-bg:linear-gradient(135deg,#f59e0b,#d9480f);--btn-border:#d9480f;--btn-text:#fff;--no-bg:#1a1715;--box-shadow:0 12px 36px rgba(0,0,0,.45);--radius:14px;--radius-sm:8px}
+:root[data-theme="original"]{color-scheme:dark light;--bg:#0d0c0a;--card:#151311;--inner:#100f0d;--border:#29241f;--text:#f5f0eb;--muted:#96897b;--meta:#d6cdc2;--no-bg:#1a1715;--radius:14px;--radius-sm:8px}
+@media (prefers-color-scheme: light){:root:not([data-theme]),:root[data-theme="original"]{--bg:#faf7f2;--card:#ffffff;--inner:#f5f0e8;--border:#e8e0d5;--text:#1d1916;--muted:#6f6254;--meta:#3d352e;--accent-soft:#b45309;--warn-text:#92400e;--err-text:#b91c1c;--no-bg:#f5f0e8;--box-shadow:0 10px 28px rgba(29,25,22,.1)}}
+:root[data-theme="olive"]{color-scheme:dark;--bg:#090a09;--card:#111311;--inner:#0c0e0c;--border:#242922;--text:#f1f3ee;--muted:#8b9386;--meta:#d2d8cc;--accent:#a3b856;--accent-rgb:163,184,86;--accent-soft:#d7e69b;--warn-text:#e8f2be;--btn-bg:linear-gradient(135deg,#a6bc56,#7a8f31);--btn-border:#7a8f31;--btn-text:#0a0c08;--no-bg:#181b17;--radius:10px;--radius-sm:6px}
+:root[data-theme="purple"]{color-scheme:dark;--bg:#09080c;--card:#111016;--inner:#0c0b10;--border:#252230;--text:#f5f3fa;--muted:#8f8aa0;--meta:#d6d2e2;--accent:#b682ff;--accent-rgb:182,130,255;--accent-soft:#dfc7ff;--warn-text:#eee0ff;--btn-bg:linear-gradient(135deg,#9b5cff,#6d28d9);--btn-border:#7c3aed;--btn-text:#fff;--no-bg:#181620;--radius:14px;--radius-sm:8px}
+:root[data-theme="blue"]{color-scheme:dark;--bg:#080a0e;--card:#101319;--inner:#0b0e14;--border:#212835;--text:#f0f4f8;--muted:#8492a6;--meta:#cdd6e2;--accent:#4da6ff;--accent-rgb:77,166,255;--accent-soft:#bfdeff;--warn-text:#dbeeff;--btn-bg:linear-gradient(135deg,#3b82f6,#1d4ed8);--btn-border:#2563eb;--btn-text:#fff;--no-bg:#161b24;--radius:12px;--radius-sm:7px}
+:root[data-theme="yellow"]{color-scheme:dark;--bg:#09090b;--card:#121215;--inner:#0c0c0f;--border:#26262d;--text:#f6f6f3;--muted:#90909c;--meta:#dadad4;--accent:#f7cf1d;--accent-rgb:247,207,29;--accent-soft:#fef08a;--warn-text:#fef9c3;--btn-bg:linear-gradient(135deg,#f7cf1d,#e0ac06);--btn-border:#d4a106;--btn-text:#09090b;--no-bg:#1a1a1f;--radius:8px;--radius-sm:5px}
 body{font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--text);display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;background-image:radial-gradient(ellipse 60% 40% at 50% -10%,rgba(var(--accent-rgb),.15),transparent 70%)}
-.box{max-width:480px;width:100%;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:24px;box-sizing:border-box;box-shadow:0 12px 36px rgba(0,0,0,.45)}
+:root[data-theme="olive"] body{background-image:radial-gradient(ellipse 62% 38% at 50% -10%,rgba(163,184,86,.14),transparent 68%),radial-gradient(circle at 16% 18%,rgba(106,125,43,.06),transparent 44%),repeating-linear-gradient(0deg,rgba(255,255,255,.01) 0 1px,transparent 1px 5px)}
+:root[data-theme="purple"] body{background-image:radial-gradient(ellipse 60% 38% at 50% -10%,rgba(139,92,246,.18),transparent 68%),radial-gradient(circle at 84% 16%,rgba(182,130,255,.055),transparent 44%)}
+:root[data-theme="blue"] body{background-image:radial-gradient(ellipse 62% 38% at 50% -10%,rgba(37,99,235,.18),transparent 68%),radial-gradient(circle at 14% 20%,rgba(77,166,255,.055),transparent 44%)}
+:root[data-theme="yellow"] body{background-image:radial-gradient(ellipse 62% 38% at 50% -10%,rgba(247,207,29,.14),transparent 68%),radial-gradient(circle at 86% 18%,rgba(247,207,29,.05),transparent 44%),repeating-linear-gradient(-45deg,rgba(255,255,255,.014) 0 1px,transparent 1px 11px)}
+.box{max-width:480px;width:100%;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;box-sizing:border-box;box-shadow:var(--box-shadow)}
 h1{font-size:18px;margin:0 0 12px}p{font-size:13px;color:var(--muted);line-height:1.5;margin:0 0 12px}code{color:var(--accent);word-break:break-all;font-family:monospace}
-.ws-badge{display:inline-block;background:rgba(var(--accent-rgb),.14);border:1px solid rgba(var(--accent-rgb),.4);color:var(--accent-soft);border-radius:6px;padding:3px 9px;font-size:11px;font-weight:600;margin:0 0 12px}
-.meta{background:var(--inner);border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:0 0 14px;font-size:12px;color:var(--meta);word-break:break-all}
-.meta div+div{margin-top:6px}.warn{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);color:#fcd34d;border-radius:8px;padding:9px 11px;font-size:12px;margin:0 0 14px;line-height:1.45}
-.err{background:rgba(239,68,68,.12);border:1px solid #ef4444;color:#fca5a5;border-radius:8px;padding:9px 11px;font-size:12px;margin:0 0 14px;line-height:1.45}
-.dash-wait{background:rgba(var(--accent-rgb),.08);border:1px solid rgba(var(--accent-rgb),.35);border-radius:10px;padding:14px;margin:0 0 14px;text-align:center}
+.ws-badge{display:inline-block;background:rgba(var(--accent-rgb),.14);border:1px solid rgba(var(--accent-rgb),.4);color:var(--accent-soft);border-radius:var(--radius-sm);padding:3px 9px;font-size:11px;font-weight:600;margin:0 0 12px}
+.meta{background:var(--inner);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;margin:0 0 14px;font-size:12px;color:var(--meta);word-break:break-all}
+.meta div+div{margin-top:6px}.warn{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.45);color:var(--warn-text);border-radius:var(--radius-sm);padding:9px 11px;font-size:12px;margin:0 0 14px;line-height:1.45}
+.err{background:rgba(239,68,68,.12);border:1px solid #ef4444;color:var(--err-text);border-radius:var(--radius-sm);padding:9px 11px;font-size:12px;margin:0 0 14px;line-height:1.45}
+.dash-wait{background:rgba(var(--accent-rgb),.08);border:1px solid rgba(var(--accent-rgb),.35);border-radius:calc(var(--radius) - 2px);padding:14px;margin:0 0 14px;text-align:center}
 .dash-wait-title{font-size:13px;font-weight:700;color:var(--text);margin-bottom:6px}
-.verify-code{display:inline-block;font-family:monospace;font-size:24px;font-weight:800;letter-spacing:.18em;color:var(--accent);background:var(--inner);border:1px solid rgba(var(--accent-rgb),.45);border-radius:8px;padding:8px 16px;margin:8px 0}
+.verify-code{display:inline-block;font-family:monospace;font-size:24px;font-weight:800;letter-spacing:.18em;color:var(--accent);background:var(--inner);border:1px solid rgba(var(--accent-rgb),.45);border-radius:var(--radius-sm);padding:8px 16px;margin:8px 0}
 .dash-status{font-size:12px;color:var(--meta);margin-top:6px}
 details{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}
 summary{cursor:pointer;font-size:12px;color:var(--muted);user-select:none}summary:hover{color:var(--accent)}
-input[type=password]{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:8px;border:1px solid var(--border);background:var(--inner);color:var(--text);font-family:monospace;font-size:13px;margin:8px 0 12px}
-.row{display:flex;gap:10px}button{flex:1;padding:10px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-weight:600;font-size:13px}
+input[type=password]{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--inner);color:var(--text);font-family:monospace;font-size:13px;margin:8px 0 12px}
+.row{display:flex;gap:10px}button{flex:1;padding:10px;border-radius:var(--radius-sm);border:1px solid var(--border);cursor:pointer;font-weight:600;font-size:13px}
 .ok{background:var(--btn-bg);border-color:var(--btn-border);color:var(--btn-text)}.no{background:var(--no-bg);color:var(--text)}</style></head>
 <body><div class="box">
 <h1>Authorize MCP Client</h1>
@@ -322,7 +342,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
 <p style="margin:0 0 4px;">Match this verification code in the popup on <code>http://127.0.0.1:${resolvePort()}/</code> and click <strong>Yes</strong>:</p>
 <div class="verify-code">${escapeHtml(verifyCode || '------')}</div>
 <div class="dash-status" id="authStatus">Waiting for Yes / No confirmation in your Ricogate MCP dashboard…</div>
-<noscript><p class="warn" style="margin-top:10px;">JavaScript is disabled. After confirming in the dashboard, <a style="color:#f59e0b" href="${oauthPrefix}/oauth/authorize/complete?req_id=${encodeURIComponent(reqId)}">click here to continue</a>.</p></noscript>
+<noscript><p class="warn" style="margin-top:10px;">JavaScript is disabled. After confirming in the dashboard, <a style="color:var(--accent)" href="${oauthPrefix}/oauth/authorize/complete?req_id=${encodeURIComponent(reqId)}">click here to continue</a>.</p></noscript>
 </div>
 <details${showFallbackOpen ? ' open' : ''}>
 <summary>Can't access local dashboard? Approve with ${tokenLabel} instead</summary>
@@ -336,12 +356,17 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
 </div></form></details>
 <script nonce="${nonce}">
 (function(){
-  try {
-    var t = localStorage.getItem('rgmcp-theme');
-    if (t === 'olive' || t === 'purple' || t === 'blue' || t === 'yellow' || t === 'original') {
-      document.documentElement.setAttribute('data-theme', t);
+  var swatches = { original: '#f59e0b', olive: '#a3b856', purple: '#b682ff', blue: '#4da6ff', yellow: '#f7cf1d' };
+  function applyOAuthTheme(t){
+    if (!t || !swatches[t]) return;
+    if (document.documentElement.getAttribute('data-theme') === t) return;
+    document.documentElement.setAttribute('data-theme', t);
+    var fav = document.getElementById('oauthFavicon');
+    if (fav) {
+      var enc = encodeURIComponent(swatches[t]);
+      fav.setAttribute('href', "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='" + enc + "' stroke-opacity='0.7' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='" + enc + "'/%3E%3C/svg%3E");
     }
-  } catch (e) {}
+  }
   var reqId = ${JSON.stringify(reqId)};
   var oauthPrefix = ${JSON.stringify(oauthPrefix)};
   var statusEl = document.getElementById('authStatus');
@@ -349,6 +374,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
     fetch(oauthPrefix + '/oauth/authorize/status?req_id=' + encodeURIComponent(reqId), { cache: 'no-store' })
       .then(function(r){ return r.json(); })
       .then(function(d){
+        if (d && d.theme) applyOAuthTheme(d.theme);
         if (!d || d.status === 'pending') return;
         clearInterval(timer);
         if (d.status === 'approved' || d.status === 'denied') {
@@ -951,12 +977,13 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
       res.setHeader('Cache-Control', 'no-store');
       const reqId = url.searchParams.get('req_id') || '';
       const pending = pendingOAuthRequests.get(reqId);
+      const theme = resolveOAuthTheme();
       if (!pending || pending.exp <= Date.now() || normWs(pending.workspaceId) !== wsId) {
         if (pending && pending.exp <= Date.now() && normWs(pending.workspaceId) === wsId) pendingOAuthRequests.delete(reqId);
-        sendJson(res, 200, { status: 'expired' });
+        sendJson(res, 200, { status: 'expired', theme });
         return true;
       }
-      sendJson(res, 200, { status: pending.status });
+      sendJson(res, 200, { status: pending.status, theme });
       return true;
     }
 

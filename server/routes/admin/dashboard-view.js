@@ -23,7 +23,9 @@ function buildDashboardData(wsId = 'default', ctx) {
     serverLogs,
     transportErrors,
     isNoTunnelBoot,
-    isHeadless
+    isHeadless,
+    getDashboardTheme,
+    hasSavedDashboardTheme
   } = ctx;
 
   const workspaceManager = getWorkspaceManager();
@@ -104,6 +106,8 @@ function buildDashboardData(wsId = 'default', ctx) {
   return {
     status: 'online',
     version,
+    dashboardTheme: typeof getDashboardTheme === 'function' ? getDashboardTheme() : 'original',
+    dashboardThemeSaved: typeof hasSavedDashboardTheme === 'function' ? !!hasSavedDashboardTheme() : false,
     workspaceId: ws.id,
     workspaceName: ws.name,
     isDefaultWorkspace: ws.isDefault,
@@ -129,6 +133,7 @@ function buildDashboardData(wsId = 'default', ctx) {
     disableShell: ws.disableShell,
     skipJail: ws.skipJail,
     protectSecrets: ws.protectSecrets,
+    agentsMdMode: ws.agentsMdMode || 'pointer',
     profilesSummary,
     profilesState,
     replSessions,

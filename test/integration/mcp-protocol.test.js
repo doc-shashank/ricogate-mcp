@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { startTestServer } = require('../helpers/server');
-const { createGitRepo } = require('../helpers/workspace');
+const { createGitRepo, createTempDir, writeFiles } = require('../helpers/workspace');
 const { assertMcpToolOk, assertMcpToolError, assertNoHostPathLeak, assertNoSecretLeak } = require('../helpers/assertions');
 const { requireCapability } = require('../helpers/capabilities');
 
@@ -278,5 +278,56 @@ describe('MCP protocol validation, sessions, prompts/resources, idempotency, and
     const msgEv = await sse.nextEvent('message', 3000);
     assert.equal(msgEv.json?.id, 77);
     assert.ok(meta.lastActivity > beforeTs, 'Expected sseSessionMeta.lastActivity to update on ping');
+  });
+
+  it('auto-supplies AGENTS.md across initialize (pointer, inline with redaction/truncation, off), extra roots, and project_summary', async (t) => {
+    const extraDir = createTempDir(t, 'rgmcp-agents-extra-');
+    writeFiles(extraDir, {
+      'AGENTS.md': '# Extra Root Rules\nAlways keep extra docs synced.\n'
+    });
+    const longBody = '# Project AGENTS Guide\nToken guard: MASTER_SECRET_PLACEHOLDER\n' + 'Rule line with 😀 emoji. '.repeat(700);
+    const app = await startTestServer(t, {
+      files: {
+        'AGENTS.md': longBody,
+        'README.md': '# Demo\n'
+      }
+    });
+    // Inject actual masterToken near the top of AGENTS.md to prove inline mode redacts secrets before truncation
+    const agentsPath = path.join(app.workDir, 'AGENTS.md');
+    fs.writeFileSync(agentsPath, fs.readFileSync(agentsPath, 'utf8').replace('MASTER_SECRET_PLACEHOLDER', app.masterToken), 'utf8');
+    const mountRes = await app.admin('/api/workspaces/roots/add', {
+      method: 'POST',
+      body: { alias: 'docs', path: extraDir, readOnly: true }
+    });
+    assert.equal(mountRes.status, 200);
+
+    // 1. Default mode ('pointer'): compact reference + extra root [has AGENTS.md]
+    const initPtr = await app.mcp('initialize', { protocolVersion: '2025-03-26' });
+    const instrPtr = initPtr.data.result.instructions;
+    assert.match(instrPtr, /read_files\(path: "AGENTS\.md"\)/);
+    assert.match(instrPtr, /@docs \[read-only\] \[has AGENTS\.md\]/);
+    assert.equal(instrPtr.includes('<workspace_agents_md'), false);
+
+    // 2. project_summary highlights AGENTS.md with line count & size
+    const sumRes = await app.callTool('project_summary', {});
+    assert.equal(sumRes.status, 200);
+    assert.match(sumRes.data.result, /Agent instructions: AGENTS\.md \(\d+ lines, .+?\)/);
+
+    // 3. Inline mode ('inline'): embeds truncated, secret-redacted AGENTS.md inside <workspace_agents_md>
+    await app.admin('/api/settings', { method: 'POST', body: { agentsMdMode: 'inline' } });
+    const initInline = await app.mcp('initialize', { protocolVersion: '2025-03-26' });
+    const instrInline = initInline.data.result.instructions;
+    assert.match(instrInline, /<workspace_agents_md path="AGENTS.md">/);
+    assert.match(instrInline, /# Project AGENTS Guide/);
+    assert.match(instrInline, /truncated at 12,000 chars/);
+    assertNoSecretLeak(instrInline, [app.masterToken]);
+    assert.equal(instrInline.includes('\uFFFD'), false);
+
+    // 4. Off mode ('off'): omits AGENTS.md from initialize instructions completely
+    await app.admin('/api/settings', { method: 'POST', body: { agentsMdMode: 'off' } });
+    const initOff = await app.mcp('initialize', { protocolVersion: '2025-03-26' });
+    const instrOff = initOff.data.result.instructions;
+    assert.equal(instrOff.includes('AGENTS.md'), false);
+    assert.equal(instrOff.includes('<workspace_agents_md'), false);
   });
 });

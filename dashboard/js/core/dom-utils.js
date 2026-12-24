@@ -406,11 +406,12 @@ function reconcileTableRows(tbody, items, getKey, emptyRowHtml, opts){
     return;
   }
   const animateShift = !!(opts && opts.animateShift);
+  const pacedReveal = !!(opts && opts.pacedReveal);
   const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const nowMs = Date.now();
   const prevReconcileAt = Number(tbody._lastReconcileAt) || 0;
-  const isRapidBurst = prevReconcileAt > 0 && (nowMs - prevReconcileAt) < 280;
+  const isRapidBurst = !pacedReveal && prevReconcileAt > 0 && (nowMs - prevReconcileAt) < 280;
   tbody._lastReconcileAt = nowMs;
   const doAnim = animateShift && !reducedMotion;
 
@@ -568,14 +569,16 @@ function reconcileTableRows(tbody, items, getKey, emptyRowHtml, opts){
           s.el.style.transform = 'translateY(' + s.deltaY + 'px)';
         }
         void tbody.offsetHeight;
+        const shiftDurMs = pacedReveal ? 140 : 220;
+        const shiftCleanupMs = pacedReveal ? 165 : 250;
         for (const s of shifted) {
-          s.el.style.transition = 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+          s.el.style.transition = 'transform ' + shiftDurMs + 'ms cubic-bezier(0.22, 1, 0.36, 1)';
           s.el.style.transform = '';
           s.el._shiftTimer = setTimeout(() => {
             s.el.style.transition = '';
             s.el.style.transform = '';
             s.el._shiftTimer = null;
-          }, 250);
+          }, shiftCleanupMs);
         }
       }
     }
