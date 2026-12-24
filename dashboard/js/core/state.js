@@ -11,6 +11,8 @@ const DASHBOARD_THEMES = [
 
 // Navigation, theme & workspace draft state
 let currentTheme = 'original';
+let themeSyncInFlight = false;
+let themeBootMigrated = false;
 let selectedWorkspaceId = 'default';
 let currentView = 'landing'; // 'landing' | 'workspace'
 let currentLandingTab = 'links'; // 'links' | 'security' | 'server'
@@ -56,9 +58,16 @@ let jobsTableHydrated = false;
 let jobsPendingScrollToBottom = false;
 const prevJobStatuses = new Map();
 let prevCallsFilterState = '';
+const CALL_RENDER_MIN_GAP_MS = 50;
+const CALL_RENDER_MAX_QUEUE_BACKLOG = 20;
 let callsTableHydrated = false;
 let maxSeenDoneCallId = 0;
 const seenDoneCallIds = new Set();
+const revealedCallIds = new Set();
+let callsRenderQueue = [];
+let callsRenderQueueTimer = null;
+let lastCallRevealAt = 0;
+let latestCallsDashboard = null;
 let serverStartedAt = null;
 const liveCallStartMs = new Map();
 
@@ -225,6 +234,14 @@ function resetTransientWorkspaceState(){
   prevProfilesDrawerKey = '';
   prevCallsFilterState = '';
   prevPendingOAuthKey = '';
+  if (callsRenderQueueTimer) {
+    clearTimeout(callsRenderQueueTimer);
+    callsRenderQueueTimer = null;
+  }
+  callsRenderQueue = [];
+  revealedCallIds.clear();
+  lastCallRevealAt = 0;
+  latestCallsDashboard = null;
   callsTableHydrated = false;
   maxSeenDoneCallId = 0;
   seenDoneCallIds.clear();

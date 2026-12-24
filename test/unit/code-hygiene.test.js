@@ -68,4 +68,16 @@ describe('code hygiene invariants', () => {
       .sort();
     assert.deepEqual([...SHARED_SCRIPTS].sort(), sharedModules, 'SHARED_SCRIPTS must match all shared/**/*.js modules');
   });
+
+  it('dashboard/style.css keeps #callsCard translucent and avoids negative margins on .tc-detail-head / .tc-detail-body', () => {
+    const css = fs.readFileSync(path.join(ROOT, 'dashboard', 'style.css'), 'utf8');
+    assert.match(css, /--calls-card-bg:\s*color-mix\(/);
+    assert.match(css, /#callsCard\.is-detail\s*\{\s*padding:\s*0;\s*\}/);
+    const detailHeadBlocks = [...css.matchAll(/\.tc-detail-head\s*\{([^}]*)\}/g)].map(m => m[1]);
+    const detailBodyBlocks = [...css.matchAll(/\.tc-detail-body\s*\{([^}]*)\}/g)].map(m => m[1]);
+    assert.ok(detailHeadBlocks.length > 0 && detailBodyBlocks.length > 0);
+    for (const block of [...detailHeadBlocks, ...detailBodyBlocks]) {
+      assert.equal(/margin(?:-[a-z]+)?:\s*-/i.test(block), false, 'Tool-call detail containers must not rely on negative margins');
+    }
+  });
 });

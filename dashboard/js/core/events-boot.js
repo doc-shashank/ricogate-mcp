@@ -128,6 +128,7 @@ async function tick(){
 
     lastDashboard = d;
     setServerDisconnected(false);
+    if (typeof syncThemeFromDashboard === 'function') syncThemeFromDashboard(d);
 
     // Sync version labels across landing meta bar
     if (d.version) {
@@ -198,6 +199,11 @@ async function tick(){
     document.getElementById('togDisableShell').checked = effDisableShell;
     const tps = document.getElementById('togProtectSecrets');
     if (tps) tps.checked = d.protectSecrets !== false;
+    const selAgents = document.getElementById('selAgentsMdMode');
+    if (selAgents && document.activeElement !== selAgents) {
+      const nextMode = (d.agentsMdMode === 'inline' || d.agentsMdMode === 'off') ? d.agentsMdMode : 'pointer';
+      if (selAgents.value !== nextMode) selAgents.value = nextMode;
+    }
     document.getElementById('togSkipJail').checked = d.skipJail;
     renderWorkspaceFolders(buildFoldersArray(d));
     const psEl = document.getElementById('presetsSummary');

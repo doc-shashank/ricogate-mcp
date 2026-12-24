@@ -412,6 +412,11 @@ async function toggleProtectSecrets(checked){
   await saveSetting('protectSecrets', checked);
 }
 
+async function changeAgentsMdMode(mode){
+  const clean = (mode === 'inline' || mode === 'off') ? mode : 'pointer';
+  await saveSetting('agentsMdMode', clean);
+}
+
 async function toggleJail(checked){
   if (checked) {
     const yes = await openConfirmModal({

@@ -917,6 +917,28 @@ const tools = [
       if (isRootPathArg(p) && extraRoots.length > 0) {
         sections.push(`Mounted extra folders:\n${extraRoots.map(r => `- @${r.alias}: ${r.path} (${r.readOnly ? 'read-only' : 'read-write'})`).join('\n')}`);
       }
+      try {
+        const agentsReq = isRootPathArg(p)
+          ? 'AGENTS.md'
+          : `${String(p).replace(/[\\/]+$/, '')}/AGENTS.md`;
+        const agentsAbs = deps.pathGuard.resolveInProject(agentsReq);
+        const agentsBlocked = protectSecrets && (isSensitiveRelPath('AGENTS.md') || deps.pathGuard.isSensitivePath(agentsAbs));
+        if (!agentsBlocked) {
+          const agentsStat = await fs.promises.stat(agentsAbs);
+          if (agentsStat.isFile()) {
+            const agentsRel = deps.pathGuard.relOf(agentsAbs);
+            let lineLabel = '';
+            if (agentsStat.size <= 512 * 1024) {
+              try {
+                const agentsText = await readTextFileAsync(agentsAbs, 512 * 1024);
+                const lineCount = agentsText ? agentsText.split(/\r?\n/).length : 0;
+                lineLabel = `${lineCount} line${lineCount === 1 ? '' : 's'}, `;
+              } catch {}
+            }
+            sections.push(`Agent instructions: ${agentsRel} (${lineLabel}${formatBytesShort(agentsStat.size)}) — read before making changes`);
+          }
+        }
+      } catch {}
       if (manifests.length) sections.push(`Detected stack / manifests:\n${manifests.map(m => '- ' + m).join('\n')}`);
 
       if (pkgScripts) {

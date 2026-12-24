@@ -89,7 +89,7 @@ function createPromptsAndResources({
             role: 'user',
             content: {
               type: 'text',
-              text: `Give a concise technical tour of "${rootLabel}". Call project_summary first, then use batch_read with file_outline and targeted read_files(ranges) / read_files(path, symbol) slices on the main entry points and manifests to explain the architecture, data flow, and how to build/test the project.${extraHint}`
+              text: `Give a concise technical tour of "${rootLabel}". Call project_summary first (and read AGENTS.md if present), then use batch_read with file_outline and targeted read_files(ranges) / read_files(path, symbol) slices on the main entry points and manifests to explain the architecture, data flow, and how to build/test the project.${extraHint}`
             }
           }
         ]
@@ -153,6 +153,7 @@ function createPromptsAndResources({
   }
 
   const RESOURCE_DOC_CANDIDATES = [
+    'AGENTS.md', 'CLAUDE.md',
     'README.md', 'package.json', 'pyproject.toml', 'Cargo.toml', 'go.mod',
     'Makefile', 'CMakeLists.txt', 'pom.xml', 'build.gradle', 'build.gradle.kts',
     'tsconfig.json', 'CHANGELOG.md'
@@ -184,13 +185,23 @@ function createPromptsAndResources({
       }
     ];
     for (const rel of RESOURCE_DOC_CANDIDATES) {
-      const abs = path.join(projectRoot, rel);
+      let abs;
+      try {
+        abs = pathGuard.resolveInProject(rel);
+      } catch {
+        continue;
+      }
       if (protectSecrets && (isSensitiveRelPath(rel) || pathGuard.isSensitivePath(abs))) continue;
       if (await isRegularFileAsync(abs)) {
+        const desc = rel === 'AGENTS.md'
+          ? 'Project agent instructions, architecture rules, and coding conventions'
+          : (rel === 'CLAUDE.md'
+            ? 'Project AI assistant instructions and conventions'
+            : `Project file ${rel}`);
         items.push({
           uri: `ricogatemcp://workspace/file/${encodeURIComponent(rel).replace(/%2F/g, '/')}`,
           name: rel,
-          description: `Project file ${rel}`,
+          description: desc,
           mimeType: mimeTypeForPath(rel)
         });
       }

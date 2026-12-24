@@ -1775,4 +1775,100 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.flush();
     assert.ok(apiPosts.some(p => p.url === '/api/tunnels/settings' && p.body.tailscaleFunnelPort === 10000 && p.body.activateIfNeeded === true));
   });
+
+  it('paces newly arrived tool calls one-by-one at >=50ms intervals while hydrating initially and flushing on filter change', async (t) => {
+    const nowIso = new Date().toISOString();
+    let currentDash = sampleDashboardPayload({
+      recentCalls: [
+        { id: 10, tool: 'read_files', ok: true, ms: 5, ts: nowIso, summary: 'Read initial.js', meta: { path: 'initial.js' } }
+      ]
+    });
+    const app = loadDashboardApp({
+      fetchHandler: (url) => {
+        if (url.startsWith('/api/dashboard')) return { status: 200, json: currentDash };
+        return { status: 200, json: { success: true } };
+      }
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    const rowIds = () => [...app.document.getElementById('callsBody').querySelectorAll('.call-row[data-call-id]')].map(r => Number(r.dataset.callId));
+
+    // Initial hydration renders immediately without queueing
+    assert.deepEqual(rowIds(), [10]);
+
+    // Burst of 3 new calls arrives in one poll: reveal oldest new call (#11) first, queue #12 & #13
+    currentDash = sampleDashboardPayload({
+      recentCalls: [
+        { id: 13, tool: 'fetch_url', ok: true, ms: 20, ts: nowIso, summary: 'Fetched docs', meta: { statusCode: 200 } },
+        { id: 12, tool: 'git', ok: true, ms: 8, ts: nowIso, summary: 'Checked Git status', meta: { action: 'status' } },
+        { id: 11, tool: 'read_files', ok: true, ms: 6, ts: nowIso, summary: 'Read second.js', meta: { path: 'second.js' } },
+        { id: 10, tool: 'read_files', ok: true, ms: 5, ts: nowIso, summary: 'Read initial.js', meta: { path: 'initial.js' } }
+      ]
+    });
+    await app.eval('tick()');
+    await app.flush();
+    assert.deepEqual(rowIds(), [11, 10]);
+
+    // Wait for paced drain (>= 140ms covers 2x 50ms steps)
+    await new Promise(r => setTimeout(r, 150));
+    await app.flush();
+    assert.deepEqual(rowIds(), [13, 12, 11, 10]);
+
+    // Another burst arrives, then user changes filter -> flushes immediately
+    currentDash = sampleDashboardPayload({
+      recentCalls: [
+        { id: 15, tool: 'fetch_url', ok: false, ms: 15, ts: nowIso, summary: 'Fetch 404', error: 'HTTP 404', meta: { statusCode: 404 } },
+        { id: 14, tool: 'read_files', ok: true, ms: 4, ts: nowIso, summary: 'Read third.js', meta: { path: 'third.js' } },
+        ...currentDash.recentCalls
+      ]
+    });
+    await app.eval('tick()');
+    await app.flush();
+    assert.equal(rowIds().includes(14), true);
+    assert.equal(rowIds().includes(15), false);
+
+    app.eval("setCallsFilter('errors')");
+    await app.flush();
+    assert.deepEqual(rowIds(), [15]);
+  });
+
+  it('syncs dashboard theme with POST /api/theme and syncs AGENTS.md supply mode with POST /api/settings', async (t) => {
+    const apiPosts = [];
+    let currentDash = sampleDashboardPayload({
+      dashboardTheme: 'blue',
+      dashboardThemeSaved: true,
+      agentsMdMode: 'inline'
+    });
+    const app = loadDashboardApp({
+      storage: { 'rgmcp-theme': 'original' },
+      fetchHandler: (url, opts = {}) => {
+        if (opts.method === 'POST') {
+          let parsed = {};
+          try { parsed = JSON.parse(opts.body || '{}'); } catch {}
+          apiPosts.push({ url, body: parsed });
+          return { status: 200, json: { success: true, ...parsed } };
+        }
+        if (url.startsWith('/api/dashboard')) return { status: 200, json: currentDash };
+        return { status: 200, json: { success: true } };
+      }
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    // Adopts server-persisted theme and AGENTS.md mode from /api/dashboard
+    assert.equal(app.document.documentElement.getAttribute('data-theme'), 'blue');
+    assert.equal(app.document.getElementById('selAgentsMdMode').value, 'inline');
+
+    // Rotating theme sends POST /api/theme
+    app.eval('rotateTheme()');
+    await app.flush();
+    assert.equal(app.document.documentElement.getAttribute('data-theme'), 'yellow');
+    assert.ok(apiPosts.some(p => p.url === '/api/theme' && p.body.theme === 'yellow'));
+
+    // Changing AGENTS.md mode sends POST /api/settings
+    await app.eval("changeAgentsMdMode('off')");
+    await app.flush();
+    assert.ok(apiPosts.some(p => p.url === '/api/settings' && p.body.agentsMdMode === 'off'));
+  });
 });
