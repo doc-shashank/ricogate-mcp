@@ -297,8 +297,9 @@ describe('agent-turn-saving tooling upgrades and bug fixes', () => {
     );
   });
 
-  it('write_files formatSummary uses Wrote on overwrite and initialize reflects 20s detach guidance', async (t) => {
-    assert.equal(formatCallSummary('write_files', { files: [{ path: 'a.js' }] }, { files: [{ path: 'a.js', created: false, lines: 5 }] }), 'Wrote a.js +5');
+  it('write_files formatSummary uses Overwrote on overwrite and initialize reflects 20s detach guidance', async (t) => {
+    assert.equal(formatCallSummary('write_files', { files: [{ path: 'a.js' }] }, { files: [{ path: 'a.js', created: false, lines: 5 }] }), 'Overwrote a.js +5');
+    assert.equal(formatCallSummary('write_files', { files: [{ path: 'a.js' }] }, { files: [{ path: 'a.js', created: false, lines: 5, addedLines: 3, removedLines: 2 }] }), 'Overwrote a.js +3 -2');
     assert.equal(formatCallSummary('write_files', { files: [{ path: 'a.js' }] }, { files: [{ path: 'a.js', created: true, lines: 5 }] }), 'Created a.js +5');
 
     const app = await startTestServer(t, { files: { 'hello.txt': 'hi\n' } });

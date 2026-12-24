@@ -11,7 +11,7 @@ const { parseDashboardHtml } = require('../helpers/dom-stub');
 describe('dashboard pure UI helper functions', () => {
   it('formats per-tool call table summaries with basenames and diff counts', () => {
     const sRead = ui.formatCallTableSummaryHtml({ tool: 'read_files', ok: true, meta: { path: 'src/nested/a.js', files: [{ path: 'src/nested/a.js', startLine: 1, endLine: 4, ranged: true }], startLine: 1, endLine: 4, ranged: true } });
-    assert.match(sRead, />Read<\/span>.*a\.js.*#1 - #4/);
+    assert.match(sRead, />Read<\/span>.*a\.js.*L1–4/);
     assert.equal(sRead.includes('src/nested'), false);
 
     const sReadFiles = ui.formatCallTableSummaryHtml({
@@ -20,8 +20,8 @@ describe('dashboard pure UI helper functions', () => {
       meta: { files: [{ path: 'dir/a.js', startLine: 1, endLine: 4, ranged: true }, { path: 'dir/b.js', startLine: 1, endLine: 10, ranged: false }] }
     });
     assert.match(sReadFiles, /Read 2 files/);
-    assert.match(sReadFiles, /a\.js.*#1 - #4/);
-    assert.equal(sReadFiles.includes('#1 - #10'), false);
+    assert.match(sReadFiles, /a\.js.*L1–4/);
+    assert.equal(sReadFiles.includes('L1–10'), false);
 
     const sEdit = ui.formatCallTableSummaryHtml({ tool: 'edit_files', ok: true, meta: { files: [{ path: 'server/tools.js' }], addedLines: 5, removedLines: 0 } });
     assert.match(sEdit, />Edited<\/span>.*tools\.js.*\+5/);
@@ -32,23 +32,23 @@ describe('dashboard pure UI helper functions', () => {
       ok: true,
       meta: { totalCount: 3, tools: ['read_files', 'edit_files', 'write_files'], addedLines: 5, removedLines: 2, hasWrites: true }
     });
-    assert.match(sBatch, />Batch<\/span>.*3 calls.*\+5.*-2/);
+    assert.match(sBatch, />Batch<\/span>.*\(3: read_files, edit_files, write_files\).*\+5.*-2/);
 
     const sBatchRead = ui.formatCallTableSummaryHtml({
       tool: 'batch_read',
       ok: true,
       meta: { totalCount: 2, tools: ['read_files', 'search_files'] }
     });
-    assert.match(sBatchRead, />Batch Read<\/span>.*2 calls/);
+    assert.match(sBatchRead, />Batch Read<\/span>.*\(2: read_files, search_files\)/);
 
     const sDetached = ui.formatCallTableSummaryHtml({
       tool: 'execute_command',
       ok: true,
       meta: { command: 'npm test', detached: true, jobId: 'job#4' }
     });
-    assert.match(sDetached, /Ran Command.*npm test.*Dispatched to Job#4/);
-    assert.equal(ui.formatDetachedJobLabel('job#7'), 'Job#7');
-    assert.equal(ui.formatDetachedJobLabel('12'), 'Job#12');
+    assert.match(sDetached, /Ran Command.*npm test.*Dispatched to job#4/);
+    assert.equal(ui.formatDetachedJobLabel('job#7'), 'job#7');
+    assert.equal(ui.formatDetachedJobLabel('12'), 'job#12');
 
     assert.match(ui.formatCallTableSummaryHtml({ tool: 'dotnet_build', ok: true, meta: { target: 'src/App.csproj', configuration: 'Release' } }), /dotnet build.*App\.csproj · Release/);
     assert.match(ui.formatCallTableSummaryHtml({ tool: 'cargo_check', ok: true, meta: { package: 'core', release: true } }), /cargo check.*core · release/);
@@ -486,15 +486,92 @@ describe('dashboard pure UI helper functions', () => {
     const idx121 = md.indexOf('| #121 |');
     const idx119 = md.indexOf('| #119 |');
     assert.ok(idx123 > 0 && idx121 > idx123 && idx119 > idx121, 'Audit rows must be ordered by id descending');
-    assert.match(md, /\| #119 \|[^\n]*Ran Command: npm test · Dispatched to Job#1 \|/);
+    assert.match(md, /\| #119 \|[^\n]*Ran Command: npm test · Dispatched to job#1 \|/);
+  });
+
+  it('formats presenter upgrades: write_files overwrite diffs, batch target previews, concise errors, job#N/L-ranges, and coalesced/cached/idempotent badges', () => {
+    // Single overwrite with actual +add / -del diff
+    const sOwDiff = ui.formatCallTableSummaryHtml({
+      tool: 'write_files',
+      ok: true,
+      meta: { files: [{ path: 'src/App.cs', lines: 40, created: false, addedLines: 10, removedLines: 24 }], addedLines: 10, removedLines: 24, createdCount: 0, overwrittenCount: 1 }
+    });
+    assert.match(sOwDiff, />Overwrote<\/span>.*App\.cs.*\+10.*-24/);
+
+    // Multi-file created, overwritten, and mixed write_files summaries with net diffs
+    const sMultiCreate = ui.formatCallTableSummaryHtml({
+      tool: 'write_files',
+      ok: true,
+      meta: { files: [{ path: 'a.js', created: true, addedLines: 5 }, { path: 'b.js', created: true, addedLines: 10 }], createdCount: 2, overwrittenCount: 0, addedLines: 15, removedLines: 0 }
+    });
+    assert.match(sMultiCreate, />Created 2 files<\/span>.*a\.js, b\.js.*\+15/);
+
+    const sMultiMixed = ui.formatCallTableSummaryHtml({
+      tool: 'write_files',
+      ok: true,
+      meta: { files: [{ path: 'a.js', created: true, addedLines: 6 }, { path: 'b.js', created: false, addedLines: 2, removedLines: 3 }], createdCount: 1, overwrittenCount: 1, addedLines: 8, removedLines: 3 }
+    });
+    assert.match(sMultiMixed, />Wrote 2 files<\/span>.*\(1 new, 1 overwritten\): a\.js, b\.js.*\+8.*-3/);
+
+    // batch_read summarizes concrete filenames from stepSummaries instead of repeating read_files
+    const sBatchTargets = ui.formatCallTableSummaryHtml({
+      tool: 'batch_read',
+      ok: true,
+      meta: {
+        totalCount: 4,
+        tools: ['read_files', 'read_files', 'read_files', 'read_files'],
+        stepSummaries: [
+          { tool: 'read_files', argsObj: { path: 'src/A.cs' }, meta: { files: [{ path: 'src/A.cs' }] } },
+          { tool: 'read_files', argsObj: { path: 'src/B.cs' }, meta: { files: [{ path: 'src/B.cs' }] } },
+          { tool: 'read_files', argsObj: { path: 'src/C.cs' }, meta: { files: [{ path: 'src/C.cs' }] } },
+          { tool: 'read_files', argsObj: { path: 'src/D.cs' }, meta: { files: [{ path: 'src/D.cs' }] } }
+        ]
+      }
+    });
+    assert.match(sBatchTargets, /Batch Read.*\(4: Read A\.cs, B\.cs, C\.cs, \+1 more\)/);
+    assert.equal(sBatchTargets.includes('read_files'), false);
+
+    // background_job start/list wording + ellipsis on clipped commands
+    const longCmd = 'dotnet test tests/VeryLongProjectName.Tests.csproj --filter FullyQualifiedName~SomeReallyLongTestNamespace';
+    const sJobStart = ui.formatCallTableSummaryHtml({ tool: 'background_job', ok: true, meta: { action: 'start', id: 'job#14', command: longCmd } });
+    assert.match(sJobStart, />Started job#14<\/span>.*dotnet test.*…/);
+    const sJobList0 = ui.formatCallTableSummaryHtml({ tool: 'background_job', ok: true, meta: { action: 'list', count: 0 } });
+    assert.match(sJobList0, />Listed jobs<\/span><span class="sum-rest">: 0 found<\/span>/);
+    const sJobList13 = ui.formatCallTableSummaryHtml({ tool: 'background_job', ok: true, meta: { action: 'list', count: 13 } });
+    assert.match(sJobList13, />Listed jobs<\/span><span class="sum-rest">: 13 found<\/span>/);
+
+    // Concise structured error summary in both feed HTML and Markdown audit export (never dumps Closest region wall)
+    const noisyErr = 'Edit #1 (DraftCliCommand.cs): old_text not found in DraftCliCommand.cs.\nClosest region on disk (lines 10-40):\n' + 'x'.repeat(400);
+    const errCall = { id: 542, ts: '2026-12-24T08:00:00.000Z', source: 'MCP', ms: 4, ok: false, tool: 'edit_files', argsObj: { path: 'src/DraftCliCommand.cs', edits: [{ old_text: 'a', new_text: 'b' }] }, error: noisyErr };
+    const errHtml = ui.formatCallTableSummaryHtml(errCall);
+    assert.match(errHtml, />Edited<\/span>.*DraftCliCommand\.cs.*old_text not found/);
+    assert.equal(errHtml.includes('Closest region on disk'), false);
+
+    // Coalesced / Cached / Idempotent badges in HTML, Markdown export, and quiet shimmer
+    const coalescedCall = { id: 543, ts: '2026-12-24T08:00:01.000Z', source: 'MCP', ms: 2, ok: true, tool: 'execute_command', meta: { command: 'dotnet build', detached: true, jobId: 'job#4', coalesced: true } };
+    assert.match(ui.formatCallTableSummaryHtml(coalescedCall), /class="sum-badge">Coalesced → job#4<\/span>/);
+    assert.equal(ui.getCommandFinishShimmer(coalescedCall), '');
+
+    const idempotentCall = { id: 544, ts: '2026-12-24T08:00:02.000Z', source: 'MCP', ms: 3, ok: true, tool: 'edit_files', meta: { files: [{ path: 'src/App.cs' }], idempotent: true } };
+    assert.match(ui.formatCallTableSummaryHtml(idempotentCall), /class="sum-badge">Idempotent<\/span>/);
+
+    const cachedCall = { id: 545, ts: '2026-12-24T08:00:03.000Z', source: 'MCP', ms: 0, ok: true, tool: 'read_files', argsObj: { path: 'src/App.cs' }, meta: { files: [{ path: 'src/App.cs' }], coalesced: true, cached: true } };
+    assert.match(ui.formatCallTableSummaryHtml(cachedCall), /class="sum-badge">Cached<\/span>/);
+
+    const mdAudit = ui.formatAuditLogMarkdown([errCall, coalescedCall, idempotentCall, cachedCall], { project: 'C:\\repo', exportedAt: '2026-12-24T08:05:00.000Z' });
+    assert.match(mdAudit, /\| #542 \|[^\n]*ERROR \| Edited DraftCliCommand\.cs — old_text not found \|/);
+    assert.equal(mdAudit.includes('Closest region on disk'), false);
+    assert.match(mdAudit, /\| #543 \|[^\n]*Coalesced → job#4 \|/);
+    assert.match(mdAudit, /\| #544 \|[^\n]*Idempotent \|/);
+    assert.match(mdAudit, /\| #545 \|[^\n]*Cached \|/);
   });
 
   it('covers v3.0.0-alpha.4 pure UI fixes (write_file overwrite verb, timeAgo guard, aligned split diff, valid batch markup, CSS, Read-Only lock, CLI regex)', () => {
-    // Bug #22: write_files distinguishes overwrite (Wrote) from create (Created) for single file
+    // Bug #22: write_files distinguishes overwrite (Overwrote) from create (Created) for single file
     const sCreate = ui.formatCallTableSummaryHtml({ tool: 'write_files', ok: true, meta: { files: [{ path: 'src/new.js', lines: 10, created: true }] } });
     const sOverwrite = ui.formatCallTableSummaryHtml({ tool: 'write_files', ok: true, meta: { files: [{ path: 'src/existing.js', lines: 10, created: false }] } });
     assert.match(sCreate, />Created<\/span>.*new\.js.*\+10/);
-    assert.match(sOverwrite, />Wrote<\/span>.*existing\.js.*\+10/);
+    assert.match(sOverwrite, />Overwrote<\/span>.*existing\.js.*\+10/);
 
     // Bug #30: timeAgo never returns NaNd ago on invalid/missing dates
     assert.equal(ui.timeAgo('not-a-date'), '—');

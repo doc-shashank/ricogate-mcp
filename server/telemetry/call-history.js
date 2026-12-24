@@ -1,10 +1,13 @@
 'use strict';
 
 const { formatCallSummary, formatCallSummaryTokens } = require('../tools');
+const { buildErrorSummaryTokens, summaryTokensToText } = require('../../shared/summary-tokens');
 
 const MAX_RECENT_CALLS = 120;
 const RPC_DEDUP_TTL_MS = 60000;
 const RPC_DEDUP_MAX = 200;
+const CROSS_ID_DEDUP_TTL_MS = 3000;
+const CROSS_ID_DEDUP_MAX = 200;
 
 const RESULT_PREVIEW_TOOLS = new Set([
   'execute_command', 'run_preset', 'background_job',
@@ -31,6 +34,48 @@ function createCallHistory({
   const recentCalls = [];
   const inFlightCalls = new Map();
   const recentRpcCalls = new Map();
+  const recentSigCalls = new Map();
+
+  function pruneRecentSigCalls() {
+    const now = Date.now();
+    for (const [k, entry] of recentSigCalls.entries()) {
+      if (!entry.inFlight && now - entry.ts > CROSS_ID_DEDUP_TTL_MS) {
+        recentSigCalls.delete(k);
+      }
+    }
+    while (recentSigCalls.size > CROSS_ID_DEDUP_MAX) {
+      const oldestKey = recentSigCalls.keys().next().value;
+      if (oldestKey === undefined) break;
+      recentSigCalls.delete(oldestKey);
+    }
+  }
+
+  function getSigEntry(sigKey) {
+    return sigKey ? (recentSigCalls.get(sigKey) || null) : null;
+  }
+
+  function setSigInFlight(sigKey, promise) {
+    if (!sigKey) return;
+    recentSigCalls.set(sigKey, { inFlight: true, promise, ts: Date.now() });
+    pruneRecentSigCalls();
+  }
+
+  function setSigResult(sigKey, result, meta = null) {
+    if (!sigKey) return;
+    recentSigCalls.set(sigKey, { inFlight: false, result, meta, ts: Date.now() });
+    pruneRecentSigCalls();
+  }
+
+  function deleteSigEntry(sigKey) {
+    if (!sigKey) return;
+    recentSigCalls.delete(sigKey);
+  }
+
+  function clearSigCache() {
+    for (const [k, entry] of recentSigCalls.entries()) {
+      if (!entry.inFlight) recentSigCalls.delete(k);
+    }
+  }
 
   function pruneRecentRpcCalls() {
     const now = Date.now();
@@ -97,8 +142,10 @@ function createCallHistory({
     const fullResult = (ok && RESULT_PREVIEW_TOOLS.has(tool) && extra.result != null)
       ? redactLogSecrets(String(extra.result)).slice(0, 20000)
       : '';
-    const summaryTokens = formatCallSummaryTokens(tool, extra.args, extra.meta);
-    const summary = extra.summary || formatCallSummary(tool, extra.args, extra.meta);
+    const summaryTokens = ok
+      ? formatCallSummaryTokens(tool, extra.args, extra.meta)
+      : buildErrorSummaryTokens(tool, extra.args, extra.meta, fullError, extra.summary);
+    const summary = extra.summary || (ok ? formatCallSummary(tool, extra.args, extra.meta) : summaryTokensToText(summaryTokens));
     const callId = extra.id || allocateCallId();
     const tsVal = extra.ts || new Date().toISOString();
     const startedAtVal = typeof extra.startedAt === 'number' && Number.isFinite(extra.startedAt)
@@ -150,12 +197,14 @@ function createCallHistory({
   function clearInFlight() {
     inFlightCalls.clear();
     recentRpcCalls.clear();
+    recentSigCalls.clear();
   }
 
   function reset() {
     recentCalls.length = 0;
     inFlightCalls.clear();
     recentRpcCalls.clear();
+    recentSigCalls.clear();
     totalCalls = 0;
     totalErrors = 0;
     startedAt = Date.now();
@@ -171,10 +220,17 @@ function createCallHistory({
     recentCalls,
     inFlightCalls,
     recentRpcCalls,
+    recentSigCalls,
     pruneRecentRpcCalls,
+    pruneRecentSigCalls,
     getRpcEntry,
     setRpcInFlight,
     setRpcResult,
+    getSigEntry,
+    setSigInFlight,
+    setSigResult,
+    deleteSigEntry,
+    clearSigCache,
     getInFlight,
     listInFlight,
     findRecentCall,
@@ -191,6 +247,8 @@ module.exports = {
   MAX_RECENT_CALLS,
   RPC_DEDUP_TTL_MS,
   RPC_DEDUP_MAX,
+  CROSS_ID_DEDUP_TTL_MS,
+  CROSS_ID_DEDUP_MAX,
   RESULT_PREVIEW_TOOLS,
   createCallHistory
 };

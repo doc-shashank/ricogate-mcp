@@ -135,14 +135,16 @@ const tools = [
       formatSummary(a, m, { isDot, fileNameOf }) {
       const act = m.action || a.action || '';
       if (act === 'start') {
-        const cmd = String(m.command ?? a.command ?? '').slice(0, 80);
-        return `Started a job${m.id ? ': ' + m.id : (cmd ? ': ' + cmd : '')}`;
+        const rawCmd = String(m.command ?? a.command ?? '').replace(/\s+/g, ' ').trim();
+        const cmd = rawCmd.length > 70 ? rawCmd.slice(0, 69).trimEnd() + '…' : rawCmd;
+        if (m.id) return `Started ${m.id}${cmd ? ': ' + cmd : ''}`;
+        return `Started job${cmd ? ': ' + cmd : ''}`;
       }
       if (act === 'stop') return `Stopped ${m.id || a.id || '(unknown)'}`;
       if (act === 'status') return `Checked job status for ${m.id || a.id || '(unknown)'}`;
       if (act === 'list') {
-        if (m.count === 0) return 'Listed jobs : found none';
-        if (m.count != null) return `Listed jobs : found ${m.count} job${m.count === 1 ? '' : 's'}`;
+        if (m.count === 0) return 'Listed jobs: 0 found';
+        if (m.count != null) return `Listed jobs: ${m.count} found`;
         return 'Listed jobs';
       }
       return `Background job${act ? ': ' + act : ''}`;
@@ -198,12 +200,19 @@ const tools = [
           const job = deps.runner.jobs.get(id);
           if (!job) throw new Error(`Unknown job: ${id}`);
           const effWaitMs = wait_ms !== undefined ? wait_ms : (job.status === 'running' ? 10000 : 0);
+          const effMaxOut = max_output_chars !== undefined ? max_output_chars : 20000;
           const waitStart = Date.now();
-          if (effWaitMs > 0 && job.status === 'running' && typeof deps.runner.waitForJob === 'function') {
-            await deps.runner.waitForJob(id, effWaitMs, ctx?.signal || null);
+          let statusCoalesced = false;
+          if (effWaitMs > 0 && job.status === 'running') {
+            if (typeof deps.runner.waitForJobCoalesced === 'function') {
+              const waiterKey = `${id}:${offset ?? ''}:${effMaxOut}`;
+              const w = await deps.runner.waitForJobCoalesced(id, effWaitMs, waiterKey, ctx?.signal || null);
+              statusCoalesced = !!(w && w.coalesced);
+            } else if (typeof deps.runner.waitForJob === 'function') {
+              await deps.runner.waitForJob(id, effWaitMs, ctx?.signal || null);
+            }
           }
           const waitedMs = effWaitMs > 0 ? (Date.now() - waitStart) : 0;
-          const effMaxOut = max_output_chars !== undefined ? max_output_chars : 20000;
           const logOffsetBase = Number(job.logOffsetBase) || 0;
           const logEndOffset = logOffsetBase + job.log.length;
           const finLine = job.finishedAt ? `\nFinished: ${job.finishedAt}` : '';
@@ -234,7 +243,8 @@ const tools = [
               finishedAt: job.finishedAt ?? null,
               log_offset: logEndOffset,
               ...(offset !== undefined ? { offset } : {}),
-              ...(effWaitMs > 0 ? { waitedMs } : {})
+              ...(effWaitMs > 0 ? { waitedMs } : {}),
+              ...(statusCoalesced ? { coalesced: true } : {})
             }
           };
         }

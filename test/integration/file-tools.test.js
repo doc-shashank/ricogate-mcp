@@ -86,10 +86,11 @@ describe('file tools integration', () => {
     });
     fs.mkdirSync(path.join(dir, 'a_dir'), { recursive: true });
 
-    await registry.callTool('write_files', { files: [{ path: 'win.txt', content: 'x\ny\n' }] });
+    await registry.callTool('write_files', { overwrite: true, files: [{ path: 'win.txt', content: 'x\ny\n' }] });
     assert.equal(fs.readFileSync(path.join(dir, 'win.txt'), 'utf8'), 'x\r\ny\r\n');
 
     await registry.callTool('write_files', {
+      overwrite: true,
       files: [
         { path: 'win.txt', content: 'p\nq\n' },
         { path: 'win2.txt', content: 'r\ns\n' }
@@ -99,6 +100,7 @@ describe('file tools integration', () => {
 
     // write_files rejects directory target up front without mutating earlier file
     await assert.rejects(() => registry.callTool('write_files', {
+      overwrite: true,
       files: [
         { path: 'atomic.txt', content: 'mutated\n' },
         { path: 'a_dir', content: 'cannot overwrite dir\n' }
@@ -170,7 +172,7 @@ describe('file tools integration', () => {
     assert.equal(envInfo.isError, false);
     assert.match(envInfo.text, /File: \.env/);
     assert.match(envInfo.text, /Type: file/);
-    await registry.callTool('write_files', { files: [{ path: '.env', content: 'UPDATED=1\n' }] });
+    await registry.callTool('write_files', { overwrite: true, files: [{ path: '.env', content: 'UPDATED=1\n' }] });
     assert.equal(fs.readFileSync(path.join(dir, '.env'), 'utf8'), 'UPDATED=1\n');
     await registry.callTool('move_file', { from: '.env', to: 'env_tmp.txt' });
     await registry.callTool('delete_file', { path: 'env_tmp.txt' });
@@ -303,7 +305,7 @@ describe('file tools integration', () => {
     assert.equal(fs.readFileSync(path.join(dir, 'multi.txt'), 'utf8'), 'FOO\nFOO\nbaz\n');
 
     // Existing CRLF file preserves CRLF on write_files overwrite; single-line file keeps caller LF
-    await registry.callTool('write_files', { files: [{ path: 'crlf.txt', content: 'a\nb\n' }] });
+    await registry.callTool('write_files', { overwrite: true, files: [{ path: 'crlf.txt', content: 'a\nb\n' }] });
     assert.equal(fs.readFileSync(path.join(dir, 'crlf.txt'), 'utf8'), 'a\r\nb\r\n');
     await registry.callTool('edit_files', { path: 'single.txt', edits: [{ old_text: 'only-one-line', new_text: 'line1\nline2' }] });
     assert.equal(fs.readFileSync(path.join(dir, 'single.txt'), 'utf8'), 'line1\nline2');
@@ -445,7 +447,7 @@ describe('file tools integration', () => {
 
     // Concurrent write_files + delete_file on the same path serialize cleanly via withFileLock
     const results = await Promise.allSettled([
-      registry.callToolDetailed('write_files', { files: [{ path: 'race.txt', content: 'updated\n' }] }),
+      registry.callToolDetailed('write_files', { overwrite: true, files: [{ path: 'race.txt', content: 'updated\n' }] }),
       registry.callToolDetailed('delete_file', { path: 'race.txt' })
     ]);
     assert.equal(results.every(r => r.status === 'fulfilled' && r.value.isError === false), true);
@@ -463,7 +465,7 @@ describe('file tools integration', () => {
     fs.writeFileSync(path.join(dir, 'bin.dat'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]));
     fs.writeFileSync(path.join(dir, 'delbin.dat'), Buffer.from([0x00, 0x01, 0x02, 0x03]));
 
-    const ow = await registry.callToolDetailed('write_files', { files: [{ path: 'notes.txt', content: 'line one\nline TWO\nline three\n' }] });
+    const ow = await registry.callToolDetailed('write_files', { overwrite: true, files: [{ path: 'notes.txt', content: 'line one\nline TWO\nline three\n' }] });
     assert.equal(ow.isError, false);
     assert.equal(ow.meta.files[0].created, false);
     assert.equal(ow.meta.files[0].removedText, 'line one\nline two\n');
@@ -471,14 +473,14 @@ describe('file tools integration', () => {
     assert.equal(ow.meta.addedLines, 2);
     assert.equal(ow.meta.removedLines, 1);
 
-    const binOw = await registry.callToolDetailed('write_files', { files: [{ path: 'bin.dat', content: 'now text\n' }] });
+    const binOw = await registry.callToolDetailed('write_files', { overwrite: true, files: [{ path: 'bin.dat', content: 'now text\n' }] });
     assert.equal(binOw.isError, false);
     assert.equal(binOw.meta.files[0].binaryPrev, true);
     assert.equal(binOw.meta.files[0].insertedText, 'now text\n');
 
     const wf = await registry.callToolDetailed('write_files', {
       files: [
-        { path: 'multi1.txt', content: 'beta\n' },
+        { path: 'multi1.txt', content: 'beta\n', overwrite: true },
         { path: 'multi2.txt', content: 'fresh\nline2' }
       ]
     });
@@ -499,5 +501,58 @@ describe('file tools integration', () => {
     assert.equal(delBin.isError, false);
     assert.equal(delBin.meta.binary, true);
     assert.equal(delBin.meta.removedText, undefined);
+  });
+
+  it('write_files rejects existing files without overwrite: true atomically and supports top-level or per-file overwrite', async (t) => {
+    const { dir, registry } = createTestRegistry(t, {
+      files: {
+        'existing.txt': 'line1\nline2\n'
+      }
+    });
+
+    // Reject single existing file without overwrite: true
+    await assertRejectsCode(
+      () => registry.callTool('write_files', { files: [{ path: 'existing.txt', content: 'clobbered\n' }] }),
+      'FILE_EXISTS'
+    );
+    assert.equal(fs.readFileSync(path.join(dir, 'existing.txt'), 'utf8'), 'line1\nline2\n');
+
+    // Reject mixed batch atomically without creating sibling new file
+    await assertRejectsCode(
+      () => registry.callTool('write_files', {
+        files: [
+          { path: 'new_sibling.txt', content: 'should not be created\n' },
+          { path: 'existing.txt', content: 'clobbered\n' }
+        ]
+      }),
+      'FILE_EXISTS'
+    );
+    assert.equal(fs.existsSync(path.join(dir, 'new_sibling.txt')), false);
+    assert.equal(fs.readFileSync(path.join(dir, 'existing.txt'), 'utf8'), 'line1\nline2\n');
+
+    // Per-file overwrite: true succeeds alongside new file and populates createdCount/overwrittenCount
+    const mixedRes = await registry.callToolDetailed('write_files', {
+      files: [
+        { path: 'new_sibling.txt', content: 'created line\n' },
+        { path: 'existing.txt', content: 'line1\nline2_mod\nline3\n', overwrite: true }
+      ]
+    });
+    assert.equal(mixedRes.isError, false);
+    assert.match(mixedRes.text, /Created new_sibling\.txt/);
+    assert.match(mixedRes.text, /Overwrote existing\.txt/);
+    assert.equal(mixedRes.meta.createdCount, 1);
+    assert.equal(mixedRes.meta.overwrittenCount, 1);
+    assert.equal(mixedRes.meta.addedLines, 4);
+    assert.equal(mixedRes.meta.removedLines, 1);
+
+    // Top-level overwrite: true allows overwriting existing files
+    const topRes = await registry.callToolDetailed('write_files', {
+      overwrite: true,
+      files: [{ path: 'existing.txt', content: 'replaced\n' }]
+    });
+    assert.equal(topRes.isError, false);
+    assert.equal(topRes.meta.createdCount, 0);
+    assert.equal(topRes.meta.overwrittenCount, 1);
+    assert.equal(fs.readFileSync(path.join(dir, 'existing.txt'), 'utf8'), 'replaced\n');
   });
 });
