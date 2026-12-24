@@ -2,6 +2,9 @@
 
 **Your web AI, working on your files. Nothing else.**
 
+> [!IMPORTANT]
+> **v1.0.0 is not yet finalized.** Ricogate MCP is currently under active development, and features, behavior, or documentation may change before the final `v1.0.0` release.
+
 > [!NOTE]
 > **Ricogate MCP** supersedes **[Easy MCP](https://github.com/doc-shashank/easy-mcp)** (`v3.0.0`) as the home for all new feature development. It uses its own isolated configuration directory (`~/.ricogate-mcp`), `RICOGATE_MCP_*` environment variables, and default port `2107` so both servers can run side-by-side without conflicts.
 
@@ -30,7 +33,7 @@
    ```
 
    - Leave out the folder path to pick one from the dashboard instead.
-   - Or clone this repo and run `node ricogate-mcp.js /path/to/your/project`.
+   - Or clone this repo and run `node ricogate-mcp.js /path/to/your/project` (recommended while `v1.0.0` is not yet finalized).
    - On Windows, you can double-click `ricogate-mcp.bat` (or `ricogate-mcp-headless.bat` to run in the background).
 
 2. **Copy your MCP link** from the dashboard, which opens automatically.
@@ -68,7 +71,7 @@
 
 ## Documentation
 
-- [Release Notes](RELEASE_NOTES.md): what's included in Ricogate MCP v1.0.0.
+- [Release Notes](RELEASE_NOTES.md): what's currently included in Ricogate MCP v1.0.0 (not yet finalized).
 - [Tools Reference](docs/TOOLS.md): every tool and what it does.
 - [Profiles & CLI Sandbox](docs/PROFILES.md): built-in profiles and how to create your own.
 - [Security Model](docs/SECURITY.md): how folders, secrets, and access are protected.
