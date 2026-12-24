@@ -75,9 +75,9 @@ function spinnerIconSvg(){
 
 function formatDetachedJobLabel(jobId){
   const raw = String(jobId ?? '').trim();
-  if (!raw) return 'Job';
-  if (/^job#/i.test(raw)) return 'Job#' + raw.slice(4);
-  if (/^\d+$/.test(raw)) return 'Job#' + raw;
+  if (!raw) return 'job';
+  if (/^job#/i.test(raw)) return 'job#' + raw.slice(4);
+  if (/^\d+$/.test(raw)) return 'job#' + raw;
   return raw;
 }
 

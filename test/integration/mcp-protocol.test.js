@@ -162,7 +162,9 @@ describe('MCP protocol validation, sessions, prompts/resources, idempotency, and
     const e1Replay = await app.mcp('tools/call', { name: 'edit_files', arguments: { path: 'dedup.txt', edits: [{ old_text: 'beta', new_text: 'BETA_1' }] } }, { sessionId: sid, id: 301 });
     assert.match(assertMcpToolOk(e1Replay), /Edited dedup\.txt/);
     const e1NewId = await app.mcp('tools/call', { name: 'edit_files', arguments: { path: 'dedup.txt', edits: [{ old_text: 'beta', new_text: 'BETA_1' }] } }, { sessionId: sid, id: 302 });
-    assertMcpToolError(e1NewId, /old_text not found/);
+    assert.match(assertMcpToolOk(e1NewId), /Idempotent retry/);
+    const e1Bad = await app.mcp('tools/call', { name: 'edit_files', arguments: { path: 'dedup.txt', edits: [{ old_text: 'nonexistent_token_xyz', new_text: 'Z' }] } }, { sessionId: sid, id: 3020 });
+    assertMcpToolError(e1Bad, /old_text not found/);
 
     // Soft-detach slow execute_command to background_job
     const slowOut = assertMcpToolOk(await app.mcp('tools/call', {
@@ -329,5 +331,62 @@ describe('MCP protocol validation, sessions, prompts/resources, idempotency, and
     const instrOff = initOff.data.result.instructions;
     assert.equal(instrOff.includes('AGENTS.md'), false);
     assert.equal(instrOff.includes('<workspace_agents_md'), false);
+  });
+
+  it('coalesces cross-ID duplicate reads, concurrent background_job status polls, and idempotent edit_files replays with badge metadata', async (t) => {
+    const app = await startTestServer(t, {
+      enableShell: true,
+      files: { 'note.txt': 'hello\nworld\n' }
+    });
+    const init = await app.mcp('initialize', { protocolVersion: '2025-03-26' });
+    const sid = init.headers.get('mcp-session-id');
+
+    // 1. Cross-ID duplicate read_files within 3s hits cache and records coalesced+cached telemetry badge
+    const r1 = assertMcpToolOk(await app.mcp('tools/call', { name: 'read_files', arguments: { path: 'note.txt' } }, { sessionId: sid, id: 501 }));
+    assert.match(r1, /hello/);
+    const r2 = assertMcpToolOk(await app.mcp('tools/call', { name: 'read_files', arguments: { path: 'note.txt' } }, { sessionId: sid, id: 502 }));
+    assert.match(r2, /hello/);
+
+    const dash1 = (await app.admin('/api/dashboard')).data;
+    const cachedEntry = dash1.recentCalls[0];
+    assert.equal(cachedEntry.tool, 'read_files');
+    assert.equal(cachedEntry.meta?.coalesced, true);
+    assert.equal(cachedEntry.meta?.cached, true);
+    assert.match(cachedEntry.summary, /Cached/);
+
+    // 2. Mutation immediately invalidates read cache so subsequent read sees fresh content
+    const ed1 = assertMcpToolOk(await app.mcp('tools/call', { name: 'edit_files', arguments: { path: 'note.txt', edits: [{ old_text: 'world', new_text: 'WORLD_2' }] } }, { sessionId: sid, id: 503 }));
+    assert.match(ed1, /Edited note\.txt/);
+    const r3 = assertMcpToolOk(await app.mcp('tools/call', { name: 'read_files', arguments: { path: 'note.txt' } }, { sessionId: sid, id: 504 }));
+    assert.match(r3, /WORLD_2/);
+
+    // 3. Cross-ID duplicate edit_files recovers idempotently with meta.idempotent and zero delta
+    const ed2 = assertMcpToolOk(await app.mcp('tools/call', { name: 'edit_files', arguments: { path: 'note.txt', edits: [{ old_text: 'world', new_text: 'WORLD_2' }] } }, { sessionId: sid, id: 505 }));
+    assert.match(ed2, /Idempotent retry/);
+    const dash2 = (await app.admin('/api/dashboard')).data;
+    const idemEntry = dash2.recentCalls[0];
+    assert.equal(idemEntry.tool, 'edit_files');
+    assert.equal(idemEntry.meta?.idempotent, true);
+    assert.match(idemEntry.summary, /Idempotent/);
+
+    // 4. Concurrent background_job(action: "status") polls with different JSON-RPC IDs coalesce cleanly
+    const startOut = assertMcpToolOk(await app.mcp('tools/call', {
+      name: 'background_job',
+      arguments: { action: 'start', command: `"${process.execPath}" -e "setTimeout(() => console.log('POLL_DONE'), 450)"` }
+    }, { sessionId: sid, id: 506 }));
+    const jobId = startOut.match(/job#\d+/)?.[0];
+    assert.ok(jobId);
+
+    const [p1, p2] = await Promise.all([
+      app.mcp('tools/call', { name: 'background_job', arguments: { action: 'status', id: jobId, wait_ms: 4000 } }, { sessionId: sid, id: 507 }),
+      app.mcp('tools/call', { name: 'background_job', arguments: { action: 'status', id: jobId, wait_ms: 4000 } }, { sessionId: sid, id: 508 })
+    ]);
+    assert.match(assertMcpToolOk(p1), /POLL_DONE/);
+    assert.match(assertMcpToolOk(p2), /POLL_DONE/);
+
+    const dash3 = (await app.admin('/api/dashboard')).data;
+    const statusCalls = dash3.recentCalls.filter(c => c.tool === 'background_job' && c.meta?.action === 'status');
+    assert.equal(statusCalls.length, 2);
+    assert.equal(statusCalls.some(c => c.meta?.coalesced === true), true);
   });
 });

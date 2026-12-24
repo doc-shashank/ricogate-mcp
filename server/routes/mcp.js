@@ -21,6 +21,7 @@ const AGENTS_MD_MAX_READ_BYTES = 512 * 1024;
 const MAX_RPC_BATCH = 25;
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
 const RPC_DEDUP_TTL_MS = 60000;
+const CROSS_ID_DEDUP_TTL_MS = 3000;
 const ALL_MASTER_SCOPES = new Set(['mcp', 'mcp:read', 'mcp:write', 'mcp:shell']);
 
 const WS_TRANSPORT_RE = /^\/w\/(ws_default|ws_[a-f0-9]{6,12})(\/(mcp|sse|messages|call)(?:\/([^/]+))?)$/;
@@ -298,7 +299,7 @@ function createMcpRouter({
         const hasBatch = exposedTools.some(t => t.name === 'batch');
         const protocolRules = [
           'Always read files (read_files) before editing them; pass path + symbol or ranges to jump directly to known functions or classes',
-          'For edit_files, use old_text + new_text with 2–3 lines of surrounding context (optionally scoped with symbol)',
+          'For edit_files, use old_text + new_text with 2–3 lines of surrounding context (optionally scoped with symbol); use edit_files for existing files because write_files rejects existing files unless overwrite: true is explicitly passed',
           hasBatchRead
             ? 'Prefer batch_read for parallel read-only exploration (including multiple search_files/find_files or read_files calls); use batch only when combining mutations'
             : (hasBatch ? 'Prefer batch meta tool for read only tasks' : ''),
@@ -426,27 +427,105 @@ function createMcpRouter({
         const progressToken = (typeof rawProgressToken === 'string' || (typeof rawProgressToken === 'number' && Number.isFinite(rawProgressToken)))
           ? rawProgressToken
           : null;
+        ws.telemetry.pruneRecentSigCalls();
+        const isBypassCrossId = !!(
+          params.arguments?.force === true
+          || params.name === 'execute_command'
+          || params.name === 'run_preset'
+          || params.name === 'execute'
+          || (params.name === 'background_job' && (params.arguments?.action === 'start' || params.arguments?.action === 'stop'))
+        );
+        const isCacheableReadTool = READ_ONLY_TOOLS.has(params.name)
+          || (params.name === 'background_job' && params.arguments?.action === 'list');
+        const wsPolicyKey = [
+          ws.projectRoot || '',
+          Array.isArray(ws.extraRoots) ? ws.extraRoots.map(r => `${r.alias}:${r.path}:${r.readOnly ? 1 : 0}`).join(',') : '',
+          ws.protectSecrets ? 1 : 0,
+          ws.readOnly ? 1 : 0,
+          ws.profileId || ''
+        ].join('|');
+        const sigKey = (!isBypassCrossId && callSig) ? `${authKey}:${wsPolicyKey}:${callSig}` : '';
+        if (sigKey) {
+          const sigHit = ws.telemetry.getSigEntry(sigKey);
+          if (sigHit) {
+            if (sigHit.inFlight) {
+              const tCoalesce = Date.now();
+              pushServerLog('warn', 'server', `Coalesced in-flight duplicate tools/call (${params.name})`, { workspaceId: ws.id });
+              const coalescedOutcome = await sigHit.promise;
+              const coalescedResult = coalescedOutcome?.rpcResult || coalescedOutcome;
+              const origMeta = (coalescedOutcome && coalescedOutcome.meta && typeof coalescedOutcome.meta === 'object') ? coalescedOutcome.meta : null;
+              ws.telemetry.recordCallCompleted(params.name, !coalescedResult.isError, Date.now() - tCoalesce, {
+                args: params.arguments,
+                meta: { ...(origMeta || {}), coalesced: true },
+                result: coalescedResult.content?.[0]?.text || '',
+                error: coalescedResult.isError ? (coalescedResult.content?.[0]?.text || '') : '',
+                sessionId,
+                source,
+                userAgent
+              });
+              return reply(coalescedResult);
+            }
+            if (isCacheableReadTool && ws.projectRoot && progressToken === null && sigHit.result && (Date.now() - sigHit.ts <= CROSS_ID_DEDUP_TTL_MS)) {
+              pushServerLog('info', 'server', `Served cached duplicate read tools/call (${params.name})`, { workspaceId: ws.id });
+              const origMeta = (sigHit.meta && typeof sigHit.meta === 'object') ? sigHit.meta : null;
+              ws.telemetry.recordCallCompleted(params.name, !sigHit.result.isError, 0, {
+                args: params.arguments,
+                meta: { ...(origMeta || {}), coalesced: true, cached: true },
+                result: sigHit.result.content?.[0]?.text || '',
+                error: sigHit.result.isError ? (sigHit.result.content?.[0]?.text || '') : '',
+                sessionId,
+                source,
+                userAgent
+              });
+              return reply(sigHit.result);
+            }
+          }
+        }
+        if (!isCacheableReadTool && !(params.name === 'background_job' && params.arguments?.action === 'status')) {
+          ws.telemetry.clearSigCache();
+        }
         const stopProgress = (progressToken !== null && typeof rpcOpts.startProgress === 'function')
           ? rpcOpts.startProgress(progressToken, params.name)
           : null;
-        const execPromise = (async () => {
+        const execOutcomePromise = (async () => {
           try {
             const res = await ws.toolRegistry.callToolDetailed(params.name, params.arguments, sessionId, source, userAgent, authCtx, { signal });
-            return { content: [{ type: 'text', text: res.text }], isError: !!res.isError };
+            return {
+              rpcResult: { content: [{ type: 'text', text: res.text }], isError: !!res.isError },
+              meta: res.meta || null
+            };
           } catch (err) {
-            return { content: [{ type: 'text', text: `Error: ${err.message}` }], isError: true };
+            return {
+              rpcResult: { content: [{ type: 'text', text: `Error: ${err.message}` }], isError: true },
+              meta: null
+            };
           } finally {
             if (typeof stopProgress === 'function') {
               try { stopProgress(); } catch {}
             }
           }
         })();
+        const execPromise = execOutcomePromise.then(o => o.rpcResult);
         if (rpcKey) {
           ws.telemetry.setRpcInFlight(rpcKey, execPromise);
         }
-        const rpcResult = await execPromise;
+        if (sigKey) {
+          ws.telemetry.setSigInFlight(sigKey, execOutcomePromise);
+        }
+        const outcome = await execOutcomePromise;
+        const rpcResult = outcome.rpcResult;
         if (rpcKey) {
           ws.telemetry.setRpcResult(rpcKey, rpcResult);
+        }
+        if (sigKey) {
+          if (isCacheableReadTool && !rpcResult.isError) {
+            ws.telemetry.setSigResult(sigKey, rpcResult, outcome.meta);
+          } else {
+            ws.telemetry.deleteSigEntry(sigKey);
+          }
+        }
+        if (!isCacheableReadTool && !(params.name === 'background_job' && params.arguments?.action === 'status')) {
+          ws.telemetry.clearSigCache();
         }
         return reply(rpcResult);
       }

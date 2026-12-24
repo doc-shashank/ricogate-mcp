@@ -768,11 +768,33 @@ function formatAuditLogMarkdown(calls, { project = '', filterMode = 'all', expor
     '| # | Time | Source | Duration | Status | Summary |',
     '|---|---|---|---|---|---|',
     ...ordered.map(c => {
-      let rawSum = String(c.ok ? (c.summary || c.tool) : (c.error || c.summary || 'Error'));
-      if (c.ok && c.meta && c.meta.detached && c.meta.jobId && !rawSum.includes('Dispatched to ')) {
-        rawSum += ' · Dispatched to ' + formatDetachedJobLabel(c.meta.jobId);
+      const m = (c && c.meta && typeof c.meta === 'object') ? c.meta : {};
+      let rawSum = '';
+      if (c.ok === false) {
+        if (Array.isArray(c.summaryTokens) && c.summaryTokens.some(tok => tok && tok.t === 'err')) {
+          rawSum = summaryTokensToText(c.summaryTokens);
+        } else if (c.tool) {
+          rawSum = summaryTokensToText(buildErrorSummaryTokens(c.tool, parseCallArgsObj(c), m, c.error || c.errorFull || '', c.summary));
+        } else {
+          rawSum = extractConciseErrorReason(c.error || c.summary || 'Error');
+        }
+      } else if (Array.isArray(c.summaryTokens) && c.summaryTokens.length) {
+        rawSum = summaryTokensToText(c.summaryTokens);
+      } else if (c.summary) {
+        rawSum = String(c.summary);
+      } else if (c.tool) {
+        rawSum = summaryTokensToText(buildCallSummaryTokens(c.tool, parseCallArgsObj(c), m, ''));
+      } else {
+        rawSum = String(c.tool || '');
       }
-      const sum = rawSum.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+      if (c.ok && m.detached && m.jobId && !rawSum.includes('Dispatched to ') && !rawSum.includes('Coalesced → ')) {
+        rawSum += (m.coalesced ? ' · Coalesced → ' : ' · Dispatched to ') + formatDetachedJobLabel(m.jobId);
+      } else if (c.ok && !m.detached && !rawSum.includes('Idempotent') && !rawSum.includes('Cached') && !rawSum.includes('Coalesced')) {
+        if (m.idempotent) rawSum += ' · Idempotent';
+        else if (m.cached) rawSum += ' · Cached';
+        else if (m.coalesced) rawSum += ' · Coalesced';
+      }
+      const sum = String(rawSum || c.tool || '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
       return '| #' + c.id + ' | ' + (c.ts || '') + ' | ' + (c.source || 'MCP') + ' | ' + (c.ms ?? 0) + ' ms | ' + (c.ok ? 'OK' : 'ERROR') + ' | ' + sum + ' |';
     })
   ];

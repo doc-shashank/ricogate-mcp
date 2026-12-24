@@ -331,9 +331,12 @@ function createToolRegistry({
     return { text, meta, isError, error };
   }
 
+  const recentEditLedger = new Map();
+
   const deps = {
     pathGuard,
     snapshots,
+    recentEditLedger,
     getProjectRoot,
     getExtraRoots,
     setProjectAsync,

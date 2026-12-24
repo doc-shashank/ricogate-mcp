@@ -148,14 +148,59 @@ function createProcessRunner({
     }
   });
 
+  const activeStatusWaiters = new Map();
+
   const jobStore = createJobStore({
     redactSecrets,
     onJobsChanged,
     onJobActivity,
     onJobKilled: (jobId) => coalescer.releaseByJobId(jobId),
-    onReset: () => coalescer.clearActiveRuns(),
+    onReset: () => {
+      activeStatusWaiters.clear();
+      coalescer.clearActiveRuns();
+    },
     now
   });
+
+  function normalizeShellKey(shellOpt) {
+    const s = String(shellOpt || 'auto').trim().toLowerCase();
+    if (!s || s === 'auto') return process.platform === 'win32' ? 'cmd' : 'sh';
+    return s;
+  }
+
+  async function waitForJobCoalesced(id, waitMs = 0, waiterKey = '', signal = null) {
+    const key = waiterKey || `${id}:default`;
+    const existing = activeStatusWaiters.get(key);
+    if (existing) {
+      if (signal && signal.aborted) {
+        return { job: jobStore.jobs.get(id) || null, coalesced: true };
+      }
+      if (signal) {
+        await new Promise((resolve) => {
+          const onAbort = () => resolve();
+          signal.addEventListener('abort', onAbort, { once: true });
+          existing.promise.then(() => {
+            try { signal.removeEventListener('abort', onAbort); } catch {}
+            resolve();
+          }, () => {
+            try { signal.removeEventListener('abort', onAbort); } catch {}
+            resolve();
+          });
+        });
+      } else {
+        await existing.promise;
+      }
+      return { job: jobStore.jobs.get(id) || null, coalesced: true };
+    }
+    const p = jobStore.waitForJob(id, waitMs, signal).finally(() => {
+      if (activeStatusWaiters.get(key)?.promise === p) {
+        activeStatusWaiters.delete(key);
+      }
+    });
+    activeStatusWaiters.set(key, { promise: p });
+    const job = await p;
+    return { job, coalesced: false };
+  }
 
   function ensureEntryPromoted(entry) {
     if (entry && !entry.jobId && typeof entry.promoteNow === 'function') {
@@ -229,7 +274,7 @@ function createProcessRunner({
       throw new Error(`Too many concurrent background jobs (limit ${MAX_RUNNING_JOBS}); stop an existing job first`);
     }
     const effCwd = cwd || getProjectRoot();
-    const normCmd = `${canonKeyPath(effCwd)}::shell:${shellOpt || 'auto'}::${normalizeShellCmd(command)}`;
+    const normCmd = `${canonKeyPath(effCwd)}::shell:${normalizeShellKey(shellOpt)}::${normalizeShellCmd(command)}`;
     const reg = acquireRunSlot(normCmd, command, { force, allowCompletedCache: false });
     if (reg.coalesced && reg.running) {
       return {
@@ -574,7 +619,7 @@ function createProcessRunner({
 
   async function runCommand(command, timeoutMs = 120000, detachAfterMs = DEFAULT_DETACH_AFTER_MS, keepTimeoutAfterDetach = false, { signal = null, shell = 'auto', appendLiveOutput = null, onDetachedJob = null, force = false, cwd = null, cwdRel = '.' } = {}) {
     const effCwd = cwd || getProjectRoot();
-    const normCmd = `${canonKeyPath(effCwd)}::shell:${shell || 'auto'}::${normalizeShellCmd(command)}`;
+    const normCmd = `${canonKeyPath(effCwd)}::shell:${normalizeShellKey(shell)}::${normalizeShellCmd(command)}`;
     return await executeManagedRun({
       cmdNorm: normCmd,
       rawCmd: command,
@@ -690,6 +735,7 @@ function createProcessRunner({
     jobs: jobStore.jobs,
     getJobLog: jobStore.getJobLog,
     waitForJob: jobStore.waitForJob,
+    waitForJobCoalesced,
     pruneFinishedJobs: jobStore.pruneFinishedJobs,
     stopJob: jobStore.stopJob,
     killJob: jobStore.killJob,

@@ -334,7 +334,7 @@ describe('createWorkspaceManager unit behavior', () => {
     ws.telemetry.recordCall('read_file', true, 10, { id: 121, startedAt: now - 4000, args: { path: 'b.js' } });
     assert.deepEqual(ws.telemetry.recentCalls.map(c => c.id), [122, 121, 120, 119]);
     assert.equal(ws.telemetry.recentCalls[3].startedAt, now - 9000);
-    assert.match(ws.telemetry.recentCalls[3].summary, /Dispatched to Job#1/);
+    assert.match(ws.telemetry.recentCalls[3].summary, /Dispatched to job#1/);
   });
 
   it('enforces primaryReadOnly policy gating, ecosystem tool writability, setProfileId normalization, autoSwitchByProject sync, and tunnel overrides', async (t) => {

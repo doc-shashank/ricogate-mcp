@@ -10,28 +10,43 @@ function renderSummaryTokensHtml(tokens, cat){
       case 'range': return '<span class="sum-range">' + esc(s) + '</span>';
       case 'add': return '<span class="sum-add">' + esc(s) + '</span>';
       case 'del': return '<span class="sum-del">' + esc(s) + '</span>';
+      case 'err': return '<span class="sum-del">' + esc(s) + '</span>';
       case 'detach': return '<span class="sum-detach">' + esc(s) + '</span>';
+      case 'badge': return '<span class="sum-badge">' + esc(s) + '</span>';
       default: return esc(s);
     }
   }).join('');
 }
 
+function parseCallArgsObj(c){
+  if (!c || typeof c !== 'object') return {};
+  if (c.argsObj && typeof c.argsObj === 'object') return c.argsObj;
+  if (typeof c.args === 'string' && c.args.trim()) {
+    try { const parsed = JSON.parse(c.args); if (parsed && typeof parsed === 'object') return parsed; } catch {}
+  }
+  return {};
+}
+
 function formatCallTableSummaryHtml(c){
   if (!c) return '';
-  if (c.ok === false) {
-    return '<span class="sum-del">' + esc(c.error || c.summary || 'Error') + '</span>';
-  }
   const tool = c.tool || '';
+  const m = (c.meta && typeof c.meta === 'object') ? c.meta : {};
+  if (c.ok === false) {
+    if (Array.isArray(c.summaryTokens) && c.summaryTokens.some(tok => tok && tok.t === 'err')) {
+      return renderSummaryTokensHtml(c.summaryTokens, 'err');
+    }
+    const errText = c.error || c.errorFull || c.summary || 'Error';
+    if (tool) {
+      const a = parseCallArgsObj(c);
+      return renderSummaryTokensHtml(buildErrorSummaryTokens(tool, a, m, errText, c.summary), 'err');
+    }
+    return '<span class="sum-del">' + esc(extractConciseErrorReason(errText)) + '</span>';
+  }
   const cat = TOOL_ICON_CAT[tool] || '';
   if (Array.isArray(c.summaryTokens) && c.summaryTokens.length) {
     return renderSummaryTokensHtml(c.summaryTokens, cat);
   }
-  let a = {};
-  if (c.argsObj && typeof c.argsObj === 'object') a = c.argsObj;
-  else if (typeof c.args === 'string' && c.args.trim()) {
-    try { const parsed = JSON.parse(c.args); if (parsed && typeof parsed === 'object') a = parsed; } catch {}
-  }
-  const m = (c.meta && typeof c.meta === 'object') ? c.meta : {};
+  const a = parseCallArgsObj(c);
   const tokens = buildCallSummaryTokens(tool, a, m, c.summary);
   return renderSummaryTokensHtml(tokens, cat);
 }
@@ -1452,11 +1467,13 @@ function formatBatchRowHeadHtml(c, isLive){
   const dels = Number(m.removedLines || 0);
   const statsHtml = (adds > 0 ? ' <span class="sum-add">+' + adds + '</span>' : '') +
     (dels > 0 ? ' <span class="sum-del">-' + dels + '</span>' : '');
+  const badgeLabel = m.idempotent ? 'Idempotent' : (m.cached ? 'Cached' : (m.coalesced ? 'Coalesced' : ''));
+  const badgeHtml = badgeLabel ? '<span class="sum-rest"> · </span><span class="sum-badge">' + esc(badgeLabel) + '</span>' : '';
   if (c.ok === false) {
     const okCnt = m.okCount != null ? Number(m.okCount) : steps.filter(s => s && s.ok && !s.skipped).length;
-    return '<span class="sum-verb ico-err">' + label + '</span><span class="sum-rest"> (' + okCnt + '/' + n + ' succeeded)</span>' + statsHtml;
+    return '<span class="sum-verb ico-err">' + label + '</span><span class="sum-rest"> (' + okCnt + '/' + n + ' succeeded)</span>' + statsHtml + badgeHtml;
   }
-  return '<span class="sum-verb ico-workflow">' + label + '</span><span class="sum-rest"> (' + n + ' call' + (n === 1 ? '' : 's') + ')</span>' + statsHtml;
+  return '<span class="sum-verb ico-workflow">' + label + '</span><span class="sum-rest"> (' + n + ' call' + (n === 1 ? '' : 's') + ')</span>' + statsHtml + badgeHtml;
 }
 
 function renderBatchCallCellHtml(c, isLive){
@@ -1499,6 +1516,7 @@ const WEB_SHIMMER_TOOLS = new Set(['fetch_url']);
 function getCommandFinishShimmer(c){
   if (!c || typeof c !== 'object') return '';
   const m = (c.meta && typeof c.meta === 'object') ? c.meta : null;
+  if (m && (m.coalesced || m.cached || m.idempotent)) return '';
   if (WEB_SHIMMER_TOOLS.has(c.tool)) {
     if (c.ok === false) return 'row-finish-err';
     if (m && m.statusCode !== undefined && m.statusCode !== null && Number(m.statusCode) >= 400) {

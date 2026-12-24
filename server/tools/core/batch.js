@@ -132,11 +132,11 @@ function buildCompactBatchStepPreview(r) {
   let lightMeta = null;
   if (m) {
     lightMeta = {};
-    for (const k of ['path', 'startLine', 'endLine', 'totalLines', 'ranged', 'query', 'pattern', 'matchCount', 'action', 'staged', 'stat_only', 'limit', 'commitCount', 'id', 'command', 'count', 'url', 'lines', 'addedLines', 'removedLines', 'created', 'from', 'to', 'renamed', 'name', 'project', 'target', 'configuration', 'filter', 'verifyNoChanges', 'identifier', 'mode', 'detached', 'jobId', 'dryRun', 'partialErrors', 'replacements', 'fileCount']) {
+    for (const k of ['path', 'startLine', 'endLine', 'totalLines', 'ranged', 'query', 'pattern', 'matchCount', 'action', 'staged', 'stat_only', 'limit', 'commitCount', 'id', 'command', 'count', 'url', 'lines', 'addedLines', 'removedLines', 'created', 'createdCount', 'overwrittenCount', 'coalesced', 'cached', 'idempotent', 'from', 'to', 'renamed', 'name', 'project', 'target', 'configuration', 'filter', 'verifyNoChanges', 'identifier', 'mode', 'detached', 'jobId', 'dryRun', 'partialErrors', 'replacements', 'fileCount']) {
       if (m[k] !== undefined) lightMeta[k] = m[k];
     }
     if (Array.isArray(m.files)) {
-      lightMeta.files = m.files.slice(0, 6).map(f => ({ path: f?.path, startLine: f?.startLine, endLine: f?.endLine, ranged: f?.ranged, lines: f?.lines }));
+      lightMeta.files = m.files.slice(0, 6).map(f => ({ path: f?.path, startLine: f?.startLine, endLine: f?.endLine, ranged: f?.ranged, lines: f?.lines, created: f?.created, addedLines: f?.addedLines, removedLines: f?.removedLines }));
     }
     if (Array.isArray(m.paths)) lightMeta.paths = m.paths.slice(0, 6);
   }
@@ -161,11 +161,13 @@ function compactStepArgs(toolName, argsObj) {
   const src = (argsObj && typeof argsObj === 'object') ? argsObj : {};
   if (toolName === 'write_files' && Array.isArray(src.files)) {
     return {
+      ...(src.overwrite !== undefined ? { overwrite: !!src.overwrite } : {}),
       files: src.files.slice(0, 20).map(f => {
         const c = typeof f?.content === 'string' ? f.content : '';
         const trunc = c.length > BATCH_STEP_CONTENT_CAP;
         return {
           path: f?.path,
+          ...(f?.overwrite !== undefined ? { overwrite: !!f.overwrite } : {}),
           content: trunc ? c.slice(0, BATCH_STEP_CONTENT_CAP) : c,
           ...(trunc ? { contentTruncated: true } : {})
         };
