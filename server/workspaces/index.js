@@ -8,6 +8,12 @@ const { createSnapshotStore } = require('../snapshots');
 const { createToolRegistry } = require('../tools');
 const { createSessionStore } = require('../mcp/session-store');
 const { RESULT_PREVIEW_TOOLS, createCallHistory } = require('../telemetry/call-history');
+const { createContextFootprint } = require('../telemetry/context-footprint');
+const {
+  sanitizeWorkspaceBackendOverrides,
+  sanitizeWorkspaceLspConfig
+} = require('../backends/backend-store');
+const { createWorkspaceBackendBridge } = require('../backends/services');
 const {
   WORKSPACES_SCHEMA_VERSION,
   DEFAULT_WORKSPACE_ID,
@@ -51,6 +57,8 @@ function createWorkspaceManager({
   initialIncludeTokenInLink = false,
   legacyRecentProjects = [],
   profileManager,
+  backendStore = null,
+  lspManager = null,
   loadPresetsDetailedForRoot = () => ({ globalPresets: {}, workspacePresets: {}, effectivePresets: {}, projectKey: '' }),
   registerRedactSecret = () => {},
   redactLogSecrets = (s) => String(s ?? ''),
@@ -122,6 +130,7 @@ function createWorkspaceManager({
     const resolvedRoot = rawPrimary ? path.resolve(rawPrimary) : '';
 
     const sessions = createSessionStore({ scheduleDashboardPush });
+    const contextFootprint = createContextFootprint({ scheduleDashboardPush });
     const telemetry = createCallHistory({
       workspaceId: cfg.id,
       allocateCallId,
@@ -151,9 +160,12 @@ function createWorkspaceManager({
       includeTokenInLink: !!cfg.includeTokenInLink,
       disabledTools: sanitizeDisabledTools(cfg.disabledTools),
       instantToken: cfg.instantToken || null,
+      backendOverrides: sanitizeWorkspaceBackendOverrides(cfg.backendOverrides),
+      lspConfig: sanitizeWorkspaceLspConfig(cfg.lspConfig),
 
       sessions,
       telemetry,
+      contextFootprint,
 
       // Collaborator-backed views
       recentCalls: telemetry.recentCalls,
@@ -309,6 +321,9 @@ function createWorkspaceManager({
           } catch {}
         }
         save();
+        if (lspManager && typeof lspManager.stopWorkspace === 'function') {
+          lspManager.stopWorkspace(ws.id).catch(() => {});
+        }
         sessions.broadcastToolsListChanged();
         sessions.broadcastResourcesListChanged();
       }
@@ -456,11 +471,17 @@ function createWorkspaceManager({
 
     ws.softRestart = () => {
       ws.stopActiveReplSessions('soft-restart');
+      if (lspManager && typeof lspManager.stopWorkspace === 'function') {
+        lspManager.stopWorkspace(ws.id).catch(() => {});
+      }
       if (ws.toolRegistry && typeof ws.toolRegistry.resetJobs === 'function') {
         ws.toolRegistry.resetJobs();
       }
       sessions.clear();
       telemetry.reset();
+      if (ws.contextFootprint && typeof ws.contextFootprint.reset === 'function') {
+        ws.contextFootprint.reset();
+      }
       if (ws.snapshots && typeof ws.snapshots.clearSnapshots === 'function') {
         ws.snapshots.clearSnapshots();
       }
@@ -469,6 +490,9 @@ function createWorkspaceManager({
     };
 
     ws.dispose = () => {
+      if (lspManager && typeof lspManager.stopWorkspace === 'function') {
+        lspManager.stopWorkspace(ws.id).catch(() => {});
+      }
       if (ws.toolRegistry && ws.toolRegistry.cliRunner && typeof ws.toolRegistry.cliRunner.dispose === 'function') {
         ws.toolRegistry.cliRunner.dispose();
       } else {
@@ -495,6 +519,21 @@ function createWorkspaceManager({
       getProjectRoot: () => ws.projectRoot,
       pushServerLog
     });
+
+    const backendBridge = backendStore
+      ? createWorkspaceBackendBridge({
+          backendStore,
+          workspace: ws,
+          onLog: (level, text) => pushServerLog(level || 'info', 'server', text, { workspaceId: ws.id })
+        })
+      : null;
+
+    const lspBridge = lspManager
+      ? {
+          queryToolActionAsync: (args, signal) => lspManager.queryToolActionAsync(ws, args, signal),
+          collectPostEditDiagnosticsAsync: (editedFiles, signal) => lspManager.collectPostEditDiagnosticsAsync(ws, editedFiles, signal)
+        }
+      : null;
 
     ws.toolRegistry = createToolRegistry({
       pathGuard: ws.pathGuard,
@@ -525,7 +564,10 @@ function createWorkspaceManager({
       onReplStateChanged: () => scheduleDashboardPush('repl'),
       onCallStarted: telemetry.recordCallStarted,
       onBatchProgress: () => scheduleDashboardPush('batch'),
-      onCallCompleted: telemetry.recordCallCompleted
+      onCallCompleted: telemetry.recordCallCompleted,
+      backends: backendBridge,
+      lsp: lspBridge,
+      hasEnabledLsp: () => Boolean(ws.lspConfig && Array.isArray(ws.lspConfig.enabledServers) && ws.lspConfig.enabledServers.length > 0)
     });
 
     return ws;
@@ -589,6 +631,8 @@ function createWorkspaceManager({
       includeTokenInLink: (savedDefault && typeof savedDefault.includeTokenInLink === 'boolean')
         ? savedDefault.includeTokenInLink
         : !!initialIncludeTokenInLink,
+      backendOverrides: sanitizeWorkspaceBackendOverrides(savedDefault?.backendOverrides),
+      lspConfig: sanitizeWorkspaceLspConfig(savedDefault?.lspConfig),
       instantToken: (() => {
         const savedTok = typeof savedDefault?.instantToken === 'string' ? savedDefault.instantToken.trim() : '';
         if (VALID_TOKEN_RE.test(savedTok)) return savedTok;
@@ -645,6 +689,8 @@ function createWorkspaceManager({
         includeTokenInLink: typeof item.includeTokenInLink === 'boolean'
           ? item.includeTokenInLink
           : false,
+        backendOverrides: sanitizeWorkspaceBackendOverrides(item.backendOverrides),
+        lspConfig: sanitizeWorkspaceLspConfig(item.lspConfig),
         instantToken: token,
         createdAt: (typeof item.createdAt === 'string' && item.createdAt)
           ? item.createdAt

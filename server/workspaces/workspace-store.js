@@ -7,6 +7,10 @@ const crypto = require('crypto');
 const security = require('../security');
 const { HttpError, realpathOrAncestor } = security;
 const { writePrivateJsonAtomic } = require('../storage/atomic-file');
+const {
+  sanitizeWorkspaceBackendOverrides,
+  sanitizeWorkspaceLspConfig
+} = require('../backends/backend-store');
 
 const WORKSPACES_SCHEMA_VERSION = 1;
 const DEFAULT_WORKSPACE_ID = 'default';
@@ -215,6 +219,8 @@ function serializeWorkspaceForDisk(ws) {
     tunnelMode: normalizeTunnelMode(ws.tunnelMode, ws.isDefault ? 'cloudflare' : 'none'),
     includeTokenInLink: !!ws.includeTokenInLink,
     instantToken: ws.instantToken || null,
+    ...(ws.backendOverrides ? { backendOverrides: sanitizeWorkspaceBackendOverrides(ws.backendOverrides) } : {}),
+    ...(ws.lspConfig ? { lspConfig: sanitizeWorkspaceLspConfig(ws.lspConfig) } : {}),
     createdAt: ws.createdAt
   };
 }

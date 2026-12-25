@@ -33,6 +33,8 @@ const { createOAuthManager, isOAuthPublicPath } = require('./auth/oauth');
 const { createLifecycleController } = require('./lifecycle/restart');
 const { createTunnelManager } = require('./tunnel');
 const { createProfileManager } = require('./profiles');
+const { createBackendStore } = require('./backends/backend-store');
+const { createLspManager } = require('./backends/lsp/manager');
 const { createWorkspaceManager } = require('./workspaces');
 const { createPresetStore } = require('./presets');
 const { createAdminRouter, isAdminRoutePath } = require('./routes/admin');
@@ -313,6 +315,19 @@ function createServer(options = {}) {
     onLog: (level, text) => pushServerLog(level || 'info', 'server', text)
   });
 
+  const backendStore = createBackendStore({
+    ricogateMcpHome,
+    registerRedactSecret,
+    scheduleDashboardPush
+  });
+
+  const lspManager = createLspManager({
+    ricogateMcpHome,
+    backendStore,
+    onLog: (level, text) => pushServerLog(level || 'info', 'server', text),
+    scheduleDashboardPush
+  });
+
   workspaceManager = createWorkspaceManager({
     ricogateMcpHome,
     initialProjectRoot: INITIAL_PROJECT_ROOT,
@@ -329,6 +344,8 @@ function createServer(options = {}) {
     initialIncludeTokenInLink: INITIAL_INCLUDE_TOKEN_IN_LINK,
     legacyRecentProjects: legacyRecentFolders,
     profileManager,
+    backendStore,
+    lspManager,
     loadPresetsDetailedForRoot: presets.loadPresetsDetailed,
     registerRedactSecret,
     redactLogSecrets,
@@ -735,6 +752,8 @@ function createServer(options = {}) {
     getTokenMeta: () => keyStore.getTokenMeta(),
     getWorkspaceManager: () => workspaceManager,
     getProfileManager: () => profileManager,
+    getBackendStore: () => backendStore,
+    getLspManager: () => lspManager,
     getOAuth: () => oauth,
     getTunnel: () => tunnel,
     presets,
@@ -925,6 +944,7 @@ function createServer(options = {}) {
     logger.restoreConsole();
     try { tunnel.stopTunnel(); } catch {}
     if (shouldWritePidFile) tunnel.clearPidFile();
+    try { lspManager.stopAll(); } catch {}
     workspaceManager.stopAll();
     adminRouter.closeAllDashboardSse();
     oauth.saveOAuthSync();

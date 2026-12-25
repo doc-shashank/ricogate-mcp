@@ -1,6 +1,6 @@
 {
   "name": "@doc-shashank/ricogate-mcp",
-  "version": "1.0.0",
+  "version": "0.0.30",
   "description": "Connect a local project folder to web AI clients over MCP, with a plain web dashboard. Zero dependencies.",
   "keywords": [
     "mcp",

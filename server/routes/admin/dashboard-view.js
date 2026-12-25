@@ -179,6 +179,12 @@ function buildDashboardData(wsId = 'default', ctx) {
     toolEfficiency: typeof ws.telemetry.getToolEfficiencyStats === 'function'
       ? ws.telemetry.getToolEfficiencyStats()
       : { tools: [], totals: { totalCalls: 0, totalErrors: 0, totalMs: 0, avgMs: 0, cachedHits: 0, coalescedHits: 0, truncatedCount: 0 } },
+    contextFootprint: (ws.contextFootprint && typeof ws.contextFootprint.getSnapshot === 'function')
+      ? ws.contextFootprint.getSnapshot(new Set([
+          ...(ws.sessions.mcpSessions ? ws.sessions.mcpSessions.keys() : []),
+          ...(ws.sessions.sseSessions ? ws.sessions.sseSessions.keys() : [])
+        ]))
+      : { aggregate: { totalTokens: 0, initTokens: 0, toolsListTokens: 0, latestToolsListTokens: 0, toolsListCount: 0, toolRequestTokens: 0, toolResponseTokens: 0, toolCallCount: 0, promptsResourcesTokens: 0, topTools: [] }, sessions: [] },
     changedFiles: typeof ws.snapshots.listChangedFiles === 'function'
       ? ws.snapshots.listChangedFiles()
       : [],

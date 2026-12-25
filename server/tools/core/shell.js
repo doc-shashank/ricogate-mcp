@@ -49,7 +49,7 @@ const tools = [
 
       },
       category: 'Shell',
-      description: 'Run a short-lived shell command in the project folder (pass shell: "powershell" on Windows for pipes/regexes/quoting; note that it falls back to Windows PowerShell 5.1 when pwsh is unavailable, where "&&" is invalid — use ";" or shell: "cmd"). For suspected long-running commands (builds, full test suites, installs, dev servers, watchers), call background_job(action: "start") directly instead of invoking execute_command and letting it auto-detach. Mandatory auto-detach safety net: commands running past detach_after_ms (default 20s, max 25s, cannot be disabled) detach to background_job — inspect with background_job(action: "status", id) instead of re-running. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
+      description: 'Run a short-lived shell command in the project folder (pass shell: "powershell" on Windows for pipes/regexes/quoting; note that it falls back to Windows PowerShell 5.1 when pwsh is unavailable, where "&&" is invalid — use ";" or shell: "cmd"). For suspected long-running commands (builds, full test suites, installs, dev servers, watchers), call background_job(action: "start") directly instead of invoking execute_command and letting it auto-detach. Mandatory auto-detach safety net: commands running past detach_after_ms (default 20s, max 25s, cannot be disabled) detach to background_job — inspect with check_jobs(id) instead of re-running. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -99,14 +99,13 @@ const tools = [
 
       friendlyName: "Background Job",
 
-      summary: "Start, inspect, list, or stop long-running background shell jobs.",
+      summary: "Start or stop long-running background shell jobs.",
 
-      shellRead: true,
+      shellExec: true,
 
       isPolicyHidden({ effReadOnly, effDisableShell, activeJobsCount, hasDetachable }) {
-        return effReadOnly
-          ? (activeJobsCount === 0 && !hasDetachable)
-          : (effDisableShell && activeJobsCount === 0 && !hasDetachable);
+        if (effReadOnly) return true;
+        return effDisableShell && activeJobsCount === 0 && !hasDetachable;
       },
 
       checkPolicy(args, { effReadOnly, effDisableShell, profile, authCtx, overrideProfile, buildReadOnlyErr, permittedProfileExecTools }) {
@@ -132,43 +131,32 @@ const tools = [
 
       annotations: {"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false},
 
-      formatSummary(a, m, { isDot, fileNameOf }) {
-      const act = m.action || a.action || '';
-      if (act === 'start') {
-        const rawCmd = String(m.command ?? a.command ?? '').replace(/\s+/g, ' ').trim();
-        const cmd = rawCmd.length > 70 ? rawCmd.slice(0, 69).trimEnd() + '…' : rawCmd;
-        if (m.id) return `Started ${m.id}${cmd ? ': ' + cmd : ''}`;
-        return `Started job${cmd ? ': ' + cmd : ''}`;
-      }
-      if (act === 'stop') return `Stopped ${m.id || a.id || '(unknown)'}`;
-      if (act === 'status') return `Checked job status for ${m.id || a.id || '(unknown)'}`;
-      if (act === 'list') {
-        if (m.count === 0) return 'Listed jobs: 0 found';
-        if (m.count != null) return `Listed jobs: ${m.count} found`;
-        return 'Listed jobs';
-      }
-      return `Background job${act ? ': ' + act : ''}`;
-
+      formatSummary(a, m) {
+        const act = m.action || a.action || '';
+        if (act === 'start') {
+          const rawCmd = String(m.command ?? a.command ?? '').replace(/\s+/g, ' ').trim();
+          const cmd = rawCmd.length > 70 ? rawCmd.slice(0, 69).trimEnd() + '…' : rawCmd;
+          if (m.id) return `Started ${m.id}${cmd ? ': ' + cmd : ''}`;
+          return `Started job${cmd ? ': ' + cmd : ''}`;
+        }
+        if (act === 'stop') return `Stopped ${m.id || a.id || '(unknown)'}`;
+        return `Background job${act ? ': ' + act : ''}`;
       },
       category: 'Shell',
-      description: 'Manage long-running or auto-detached background jobs. Prefer action: "start" directly for any suspected long-running command (builds, full test suites, installs, dev servers, watchers; optional cwd) instead of calling execute_command and letting it auto-detach. Use action: "status" (with id; non-blocking by default — omit wait_ms to return current progress and output immediately without hanging; only pass a brief wait_ms if explicitly waiting for a short job to exit, plus incremental offset and max_output_chars); use action: "stop" (with id) to terminate; use action: "list" to inspect active/recent jobs.',
+      description: 'Start or stop long-running background shell jobs. Prefer action: "start" directly for any suspected long-running command (builds, full test suites, installs, dev servers, watchers; optional cwd) instead of calling execute_command and letting it auto-detach. Use action: "stop" (with id) to terminate a running job. To list jobs or inspect status and output tail, use the read-only check_jobs tool.',
       inputSchema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['start', 'status', 'stop', 'list'], description: 'Operation to perform: start, status, stop, or list.' },
+          action: { type: 'string', enum: ['start', 'stop'], description: 'Operation to perform: start or stop.' },
           command: { type: 'string', minLength: 1, description: 'Shell command to launch (required when action="start").' },
           cwd: { type: 'string', description: 'Optional working directory relative to the project root or a mounted @alias root when action="start" (jail-checked).' },
-          id: { type: 'string', minLength: 1, description: 'Job identifier such as "job#1" (required when action="status" or "stop").' },
+          id: { type: 'string', minLength: 1, description: 'Job identifier such as "job#1" (required when action="stop").' },
           shell: { type: 'string', enum: ['auto', 'powershell', 'cmd', 'sh', 'bash'], description: 'Optional shell override when action="start".' },
-          wait_ms: { type: 'number', minimum: 0, maximum: 25000, description: 'When action="status", optional milliseconds to block waiting for exit (0–25000; defaults to 0 — omit this parameter to return current progress immediately without hanging).' },
-          offset: { type: 'integer', minimum: 0, description: 'When action="status", optional character offset from a previous log_offset to read only newly appended output.' },
-          max_output_chars: { type: 'integer', minimum: 2000, maximum: 60000, description: 'When action="status", optional max output chars before diagnostic-preserving slicing (2000–60000, default 20000).' },
-          active_only: { type: 'boolean', description: 'When action="list", return only currently running jobs.' },
           force: { type: 'boolean', description: 'When action="start", bypass duplicate-command coalescing and force a fresh run.' }
         },
         required: ['action']
       },
-      async run({ action, command, cwd, id, shell, wait_ms, offset, max_output_chars, active_only, force }, ctx, deps) {
+      async run({ action, command, cwd, id, shell, force }, _ctx, deps) {
         if (action === 'start') {
           if (typeof command !== 'string' || !command.trim()) throw codedError('VALIDATION_ERROR', 'command must be a non-empty string for action="start"');
           const { cwdAbs, cwdRel } = await resolveShellCwdAsync(deps, cwd);
@@ -176,8 +164,8 @@ const tools = [
           const job = await deps.runner.startJob(command, shell || 'auto', { force: !!force, cwd: cwdAbs, cwdRel });
           if (job.coalesced) {
             const msg = job.id
-              ? `[Coalesced: exact same command is already running as ${job.id} (pid ${job.pid}, started ${formatDurationMs(job.elapsedMs)} ago). Use background_job(action: "status", id: "${job.id}") to inspect it, or pass force: true.]`
-              : `[Coalesced: exact same command is already running (pid ${job.pid ?? 'unknown'}, started ${formatDurationMs(job.elapsedMs)} ago). Wait for it to finish or inspect background_job(action: "list"), or pass force: true.]`;
+              ? `[Coalesced: exact same command is already running as ${job.id} (pid ${job.pid}, started ${formatDurationMs(job.elapsedMs)} ago). Use check_jobs(id: "${job.id}") to inspect it, or pass force: true.]`
+              : `[Coalesced: exact same command is already running (pid ${job.pid ?? 'unknown'}, started ${formatDurationMs(job.elapsedMs)} ago). Wait for it to finish or inspect check_jobs(), or pass force: true.]`;
             return {
               text: deps.redactSecrets(msg),
               meta: { action: 'start', ...cwdMeta, coalesced: true, id: job.id, pid: job.pid, command, shell: shell || 'auto' }
@@ -186,8 +174,59 @@ const tools = [
           const warnPrefix = job.overlapWarning ? `${job.overlapWarning}\n\n` : '';
           return { text: deps.redactSecrets(`${warnPrefix}Started ${job.id} (pid ${job.pid}): ${command}`), meta: { action: 'start', ...cwdMeta, id: job.id, pid: job.pid, command, shell: shell || 'auto' } };
         }
-        if (action === 'status') {
-          if (typeof id !== 'string' || !id.trim()) throw codedError('VALIDATION_ERROR', 'id must be a non-empty string for action="status"');
+        if (action === 'stop') {
+          if (typeof id !== 'string' || !id.trim()) throw codedError('VALIDATION_ERROR', 'id must be a non-empty string for action="stop"');
+          const res = deps.runner.stopJob(id);
+          if (res.alreadyFinished) {
+            return {
+              text: `Job ${id} already ${res.status}${res.exitCode != null ? ` (exit ${res.exitCode})` : ''}`,
+              meta: { action: 'stop', id, status: res.status, exitCode: res.exitCode, alreadyFinished: true }
+            };
+          }
+          return { text: `Stopped ${id}`, meta: { action: 'stop', id } };
+        }
+        throw codedError('VALIDATION_ERROR', `Invalid action: ${action}. Use "start" or "stop" (use check_jobs to list or inspect jobs).`);
+      }
+    },
+    {
+      name: 'check_jobs',
+
+      friendlyName: 'Check Background Jobs',
+
+      summary: 'List background jobs or inspect a job\'s live status and output tail (read-only).',
+
+      shellRead: true,
+
+      isPolicyHidden({ effReadOnly, effDisableShell, activeJobsCount, hasDetachable }) {
+        return activeJobsCount === 0 && !hasDetachable && (effReadOnly || effDisableShell);
+      },
+
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+
+      formatSummary(a, m) {
+        const id = m.id || a.id;
+        if (id) return `Checked job status for ${id}`;
+        if (m.count === 0) return 'Listed jobs: 0 found';
+        if (m.count != null) return `Listed jobs: ${m.count} found`;
+        return 'Listed jobs';
+      },
+      category: 'Shell',
+      description: 'Read-only background job inspector. Omit id to list active and recent jobs (pass active_only: true for running jobs only). Pass id (e.g. "job#1") to get instant status and output tail without blocking (wait_ms defaults to 0; optionally pass wait_ms up to 25000 ms to wait for exit, plus offset from log_offset for incremental output).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', minLength: 1, description: 'Optional job identifier such as "job#1". Omit to list all jobs; pass to inspect status and output tail.' },
+          wait_ms: { type: 'number', minimum: 0, maximum: 25000, description: 'When id is provided, optional milliseconds to wait for exit (0–25000; defaults to 0 for instant non-blocking status).' },
+          offset: { type: 'integer', minimum: 0, description: 'When id is provided, optional character offset from a previous log_offset to read only newly appended output.' },
+          max_output_chars: { type: 'integer', minimum: 2000, maximum: 60000, description: 'When id is provided, optional max output chars before diagnostic-preserving slicing (2000–60000, default 20000).' },
+          active_only: { type: 'boolean', description: 'When listing jobs (no id), return only currently running jobs.' }
+        }
+      },
+      async run({ id, wait_ms, offset, max_output_chars, active_only } = {}, ctx, deps) {
+        if (id !== undefined && id !== null) {
+          if (typeof id !== 'string' || !id.trim()) {
+            throw codedError('VALIDATION_ERROR', 'id must be a non-empty string');
+          }
           if (wait_ms !== undefined && (!Number.isFinite(wait_ms) || wait_ms < 0 || wait_ms > 25000)) {
             throw codedError('VALIDATION_ERROR', 'wait_ms must be a number between 0 and 25000');
           }
@@ -248,38 +287,24 @@ const tools = [
             }
           };
         }
-        if (action === 'stop') {
-          if (typeof id !== 'string' || !id.trim()) throw codedError('VALIDATION_ERROR', 'id must be a non-empty string for action="stop"');
-          const res = deps.runner.stopJob(id);
-          if (res.alreadyFinished) {
-            return {
-              text: `Job ${id} already ${res.status}${res.exitCode != null ? ` (exit ${res.exitCode})` : ''}`,
-              meta: { action: 'stop', id, status: res.status, exitCode: res.exitCode, alreadyFinished: true }
-            };
-          }
-          return { text: `Stopped ${id}`, meta: { action: 'stop', id } };
-        }
-        if (action === 'list') {
-          const allJobs = [...deps.runner.jobs.values()];
-          const filtered = active_only ? allJobs.filter(j => j.status === 'running') : allJobs;
-          const nowMs = Date.now();
-          const lines = filtered.map(j => {
-            const startMs = Date.parse(j.startedAt) || nowMs;
-            const endMs = j.finishedAt ? (Date.parse(j.finishedAt) || nowMs) : nowMs;
-            const dur = formatDurationMs(endMs - startMs);
-            const parts = [j.status];
-            if (j.exitCode !== null && j.exitCode !== undefined) parts.push(`exit ${j.exitCode}`);
-            if (j.status === 'running' && j.pid) parts.push(`pid ${j.pid}`);
-            if (j.startedAt) parts.push(`started ${j.startedAt}`);
-            parts.push(j.status === 'running' ? `elapsed ${dur}` : `duration ${dur}`);
-            return `${j.id} [${parts.join(', ')}] — ${deps.redactSecrets(j.command)}`;
-          });
-          return {
-            text: lines.length ? lines.join('\n') : 'No jobs.',
-            meta: { action: 'list', count: filtered.length, totalCount: allJobs.length, activeOnly: !!active_only }
-          };
-        }
-        throw codedError('VALIDATION_ERROR', `Invalid action: ${action}`);
+        const allJobs = [...deps.runner.jobs.values()];
+        const filtered = active_only ? allJobs.filter(j => j.status === 'running') : allJobs;
+        const nowMs = Date.now();
+        const lines = filtered.map(j => {
+          const startMs = Date.parse(j.startedAt) || nowMs;
+          const endMs = j.finishedAt ? (Date.parse(j.finishedAt) || nowMs) : nowMs;
+          const dur = formatDurationMs(endMs - startMs);
+          const parts = [j.status];
+          if (j.exitCode !== null && j.exitCode !== undefined) parts.push(`exit ${j.exitCode}`);
+          if (j.status === 'running' && j.pid) parts.push(`pid ${j.pid}`);
+          if (j.startedAt) parts.push(`started ${j.startedAt}`);
+          parts.push(j.status === 'running' ? `elapsed ${dur}` : `duration ${dur}`);
+          return `${j.id} [${parts.join(', ')}] — ${deps.redactSecrets(j.command)}`;
+        });
+        return {
+          text: lines.length ? lines.join('\n') : 'No jobs.',
+          meta: { action: 'list', count: filtered.length, totalCount: allJobs.length, activeOnly: !!active_only }
+        };
       }
     },
     {
@@ -298,7 +323,7 @@ const tools = [
 
       },
       category: 'Shell',
-      description: 'Run a human-allowlisted preset command from ~/.ricogate-mcp/config.json (shell: false). Mandatory auto-detach: presets running past detach_after_ms (default 20s, max 25s) detach to background_job — poll background_job(action: "status", id) instead of re-running. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
+      description: 'Run a human-allowlisted preset command from ~/.ricogate-mcp/config.json (shell: false). Mandatory auto-detach: presets running past detach_after_ms (default 20s, max 25s) detach to background_job — inspect with check_jobs(id) instead of re-running. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
       inputSchema: {
         type: 'object',
         properties: {

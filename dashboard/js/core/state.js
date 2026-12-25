@@ -1,6 +1,11 @@
 const ADMIN = (typeof document !== 'undefined' && document.querySelector('meta[name="ricogate-mcp-admin"]')?.content) || '';
 
-const VALID_WORKSPACE_TABS = new Set(['mcp', 'tool-calls', 'security', 'profiles']);
+const VALID_WORKSPACE_TABS = new Set(['mcp', 'tool-calls', 'security', 'profiles', 'backend']);
+function normalizeWorkspaceTabId(tab){
+  const t = String(tab || '').trim().toLowerCase();
+  if (t === 'activity') return 'tool-calls';
+  return VALID_WORKSPACE_TABS.has(t) ? t : '';
+}
 const DASHBOARD_THEMES = [
   { id: 'original', name: 'Original', swatch: '#f59e0b' },
   { id: 'olive', name: 'Olive Green', swatch: '#a3b856' },
@@ -46,8 +51,20 @@ let changedFilesSelectedPath = '';
 let changedFilesSearch = '';
 let changedFilesDiffSeq = 0;
 let changedFilesLastRenderedKey = '';
+let changedFilesLastRenderedSig = '';
+let changedFilesLeftAt = 0;
+let changedFilesDirtyWhileAway = false;
+let changedFilesAwaitingReturnTick = false;
+let changedFilesRefreshSeq = 0;
+let changedFilesLoadingTimer = null;
+let changedFilesIsReloading = false;
+let changedFilesHydrated = false;
+const changedFilesSeenMeta = new Map();
+const changedFilesCollapsedRoots = new Set();
 let prevToolEfficiencyKey = '';
 let toolEfficiencySort = 'calls'; // 'calls' | 'avgMs' | 'totalMs' | 'errors'
+let contextFootprintSelectedSession = 'all';
+let prevContextFootprintKey = '';
 let dispatchSelectedTool = '';
 let dispatchMode = 'form'; // 'form' | 'json'
 let dispatchFormValues = {};
@@ -55,7 +72,6 @@ let dispatchRawJson = '{}';
 let dispatchRunning = false;
 let dispatchLastResult = null;
 let dispatchToolSearch = '';
-let dispatchOverrideProfile = true;
 let dispatchHintPinnedBtn = null;
 let dispatchHintActiveBtn = null;
 let dispatchHintHideTimer = null;
@@ -174,7 +190,8 @@ if (typeof window !== 'undefined') {
     if (fromUrl) {
       selectedWorkspaceId = fromUrl;
       currentView = 'workspace';
-      if (VALID_WORKSPACE_TABS.has(rawTab)) currentWorkspaceTab = rawTab;
+      const normTab = normalizeWorkspaceTabId(rawTab);
+      if (normTab) currentWorkspaceTab = normTab;
     } else {
       selectedWorkspaceId = 'default';
       currentView = 'landing';
@@ -268,7 +285,22 @@ function resetTransientWorkspaceState(){
   changedFilesSearch = '';
   changedFilesDiffSeq++;
   changedFilesLastRenderedKey = '';
+  changedFilesLastRenderedSig = '';
+  changedFilesLeftAt = 0;
+  changedFilesDirtyWhileAway = false;
+  changedFilesAwaitingReturnTick = false;
+  changedFilesRefreshSeq++;
+  if (changedFilesLoadingTimer) {
+    clearTimeout(changedFilesLoadingTimer);
+    changedFilesLoadingTimer = null;
+  }
+  changedFilesIsReloading = false;
+  changedFilesHydrated = false;
+  changedFilesSeenMeta.clear();
+  changedFilesCollapsedRoots.clear();
   prevToolEfficiencyKey = '';
+  contextFootprintSelectedSession = 'all';
+  prevContextFootprintKey = '';
   prevDispatchKey = '';
   dispatchSelectedTool = '';
   dispatchFormValues = {};
@@ -327,6 +359,7 @@ function resetTransientWorkspaceState(){
   cliPathStatusesCache = {};
   presetEditingOrig = null;
   lastPresetsProject = '';
+  if (typeof backendStatusCache !== 'undefined') backendStatusCache = null;
   if (typeof syncMasterTokenInputDisplay === 'function') syncMasterTokenInputDisplay();
   if (typeof document !== 'undefined') {
     const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };

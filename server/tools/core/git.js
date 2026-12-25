@@ -60,7 +60,7 @@ function parsePositiveInt(raw, fieldName) {
   return raw;
 }
 
-function runGit(deps, gitArgs, timeoutMs = 30000, cwd = deps.getProjectRoot()) {
+async function runGit(deps, gitArgs, timeoutMs = 30000, cwd = deps.getProjectRoot()) {
   const safeArgs = ['--no-pager', '-c', 'core.pager=cat', '-c', 'core.fsmonitor=false', '-c', 'diff.external=', ...gitArgs];
   const env = buildSafeChildEnv();
   const projectRoot = deps.getProjectRoot();
@@ -69,8 +69,15 @@ function runGit(deps, gitArgs, timeoutMs = 30000, cwd = deps.getProjectRoot()) {
     const ceilingRoot = owning ? owning.canonicalPath : deps.pathGuard.realpathOrAncestor(projectRoot);
     env.GIT_CEILING_DIRECTORIES = path.dirname(ceilingRoot);
   }
-  return new Promise((resolve) => {
-    execFile('git', safeArgs, { cwd, shell: false, windowsHide: true, timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, env }, (err, stdout, stderr) => {
+  let gitBin = 'git';
+  if (deps.backends && typeof deps.backends.resolveServiceBinaryAsync === 'function') {
+    try {
+      const resolved = await deps.backends.resolveServiceBinaryAsync('git', cwd);
+      if (resolved) gitBin = resolved;
+    } catch {}
+  }
+  return await new Promise((resolve) => {
+    execFile(gitBin, safeArgs, { cwd, shell: false, windowsHide: true, timeout: timeoutMs, maxBuffer: 10 * 1024 * 1024, env }, (err, stdout, stderr) => {
       if (err && err.code === 'ENOENT') return resolve({ exitCode: -1, output: 'git not found on this machine', stdout: '' });
       resolve({
         exitCode: err ? (typeof err.code === 'number' ? err.code : -1) : 0,

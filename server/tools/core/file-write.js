@@ -131,6 +131,13 @@ const tools = [
 
         await deps.fs.writeFilesAtomically(validated, ctx, { mkdir: true, snapReason });
 
+        let lspDiag = null;
+        if (deps.lsp && typeof deps.lsp.collectPostEditDiagnosticsAsync === 'function') {
+          try {
+            lspDiag = await deps.lsp.collectPostEditDiagnosticsAsync(validated, ctx?.signal || null);
+          } catch {}
+        }
+
         const metaFiles = [];
         const linesOut = [];
         let createdCount = 0;
@@ -147,8 +154,15 @@ const tools = [
         const addedLines = metaFiles.reduce((s, f) => s + (f.addedLines || 0), 0);
         const removedLines = metaFiles.reduce((s, f) => s + (f.removedLines || 0), 0);
         return {
-          text: linesOut.join('\n'),
-          meta: { files: metaFiles, createdCount, overwrittenCount, addedLines, removedLines }
+          text: linesOut.join('\n') + (lspDiag && lspDiag.text ? `\n\n${lspDiag.text}` : ''),
+          meta: {
+            files: metaFiles,
+            createdCount,
+            overwrittenCount,
+            addedLines,
+            removedLines,
+            ...(lspDiag && lspDiag.meta ? { lspDiagnostics: lspDiag.meta } : {})
+          }
         };
       });
     }

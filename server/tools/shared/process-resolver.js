@@ -3,6 +3,14 @@
 const fs = require('fs');
 const path = require('path');
 
+const BINARY_LOOKUP_CACHE_TTL_MS = 60_000;
+const BINARY_LOOKUP_CACHE_MAX = 256;
+const binaryLookupCache = new Map();
+
+function clearBinaryLookupCache() {
+  binaryLookupCache.clear();
+}
+
 async function isRegularFileAsync(p) {
   try {
     const st = await fs.promises.stat(p);
@@ -54,10 +62,30 @@ async function searchSystemPathForBinary(binName, projectRoot, exts) {
 /**
  * Resolve a trusted system executable from PATH while explicitly excluding
  * CWD and projectRoot so a cloned repo cannot hijack `rg` or `git`.
+ * Results (including misses) are cached with a short TTL to avoid repeated
+ * PATH scans on Windows.
  */
 async function findSystemBinaryAsync(binName, projectRoot) {
+  const normKey = (p) => {
+    if (!p) return '';
+    const r = path.resolve(p);
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  const pathEnv = process.env.PATH || process.env.Path || '';
+  const cacheKey = `${String(binName || '')}\0${normKey(projectRoot)}\0${normKey(process.cwd())}\0${pathEnv}`;
+  const now = Date.now();
+  const cached = binaryLookupCache.get(cacheKey);
+  if (cached && (now - cached.ts) < BINARY_LOOKUP_CACHE_TTL_MS) {
+    return cached.value;
+  }
   const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
-  return searchSystemPathForBinary(binName, projectRoot, exts);
+  const value = await searchSystemPathForBinary(binName, projectRoot, exts);
+  if (binaryLookupCache.size >= BINARY_LOOKUP_CACHE_MAX) {
+    const oldestKey = binaryLookupCache.keys().next().value;
+    if (oldestKey !== undefined) binaryLookupCache.delete(oldestKey);
+  }
+  binaryLookupCache.set(cacheKey, { value, ts: now });
+  return value;
 }
 
 async function resolveShellCommandAsync(command, shellOpt = 'auto', projectRoot = '') {
@@ -186,6 +214,8 @@ async function resolveProfileBinary(rawPath, fallbackBin, profileLabel, { settin
 }
 
 module.exports = {
+  BINARY_LOOKUP_CACHE_TTL_MS,
+  clearBinaryLookupCache,
   isRegularFileAsync,
   searchSystemPathForBinary,
   findSystemBinaryAsync,

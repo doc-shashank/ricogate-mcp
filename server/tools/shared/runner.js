@@ -95,8 +95,8 @@ function formatCommandRunResult(r, {
   const warnPrefix = r.overlapWarning ? `${r.overlapWarning}\n\n` : '';
   if (r.coalesced && r.running) {
     const prefix = r.jobId
-      ? `[Coalesced: ${subject} is already running as ${r.jobId} (pid ${r.pid}, started ${formatDurationMs(r.elapsedMs)} ago). Poll background_job(action: "status", id: "${r.jobId}") instead of re-running, or pass force: true.]\n\nPartial output so far:\n`
-      : `[Coalesced: ${subject} is already running (pid ${r.pid ?? 'unknown'}, started ${formatDurationMs(r.elapsedMs)} ago). Wait for it to finish or inspect background_job(action: "list"), or pass force: true.]\n\nPartial output so far:\n`;
+      ? `[Coalesced: ${subject} is already running as ${r.jobId} (pid ${r.pid}, started ${formatDurationMs(r.elapsedMs)} ago). Inspect with check_jobs(id: "${r.jobId}") instead of re-running, or pass force: true.]\n\nPartial output so far:\n`
+      : `[Coalesced: ${subject} is already running (pid ${r.pid ?? 'unknown'}, started ${formatDurationMs(r.elapsedMs)} ago). Wait for it to finish or inspect check_jobs(), or pass force: true.]\n\nPartial output so far:\n`;
     const text = formatWrappedCommandOutput(prefix, r.output, maxOutputChars, '(no output yet)', redactSecrets);
     return { text, meta: { ...metaBase, coalesced: true, detached: true, jobId: r.jobId, pid: r.pid } };
   }
@@ -111,7 +111,7 @@ function formatCommandRunResult(r, {
     };
   }
   if (r.detached) {
-    const prefix = `${warnPrefix}${detachSubject} is still running after ${detachAfterMs} ms — detached to background job ${r.jobId} (pid ${r.pid}).\nUse background_job(action: "status", id: "${r.jobId}") to check progress or action: "stop" to terminate it.\n\nPartial output so far:\n`;
+    const prefix = `${warnPrefix}${detachSubject} is still running after ${detachAfterMs} ms — detached to background job ${r.jobId} (pid ${r.pid}).\nUse check_jobs(id: "${r.jobId}") to check progress or background_job(action: "stop", id: "${r.jobId}") to terminate it.\n\nPartial output so far:\n`;
     const text = formatWrappedCommandOutput(prefix, r.output, maxOutputChars, '(no output yet)', redactSecrets);
     return {
       text,
@@ -223,7 +223,7 @@ function createProcessRunner({
       ensureEntryPromoted(entry);
       const ref = entry.jobId
         ? ` as ${entry.jobId}. Stop it with background_job(action: "stop", id: "${entry.jobId}") before re-running, or pass force: true to run concurrently.`
-        : `. Wait for it to finish, inspect background_job(action: "list"), or pass force: true to run concurrently.`;
+        : `. Wait for it to finish, inspect check_jobs(), or pass force: true to run concurrently.`;
       throw codedError(
         'STALE_COMMAND_RUNNING',
         `Stale pre-edit command ("${String(entry.rawCmd || '').slice(0, 80)}") started ${formatDurationMs(elapsedMs)} ago before recent file edits is still running${ref}`

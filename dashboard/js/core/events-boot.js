@@ -223,6 +223,9 @@ async function tick(){
       renderProfilesDrawer(d);
       ensureActiveProfileLoadedInEditor(d);
     }
+    if (currentView === 'workspace' && currentWorkspaceTab === 'backend' && typeof refreshBackendStatus === 'function') {
+      refreshBackendStatus();
+    }
     const toolDrawer = document.getElementById('toolDrawer');
     if (toolDrawer && toolDrawer.classList.contains('open')) {
       const nextToolKey = JSON.stringify([d.profilesSummary?.activeProfileName || 'Default', d.toolsCount, toolDrawerSearch, toolDrawerHideLocked, (d.allTools || []).map(t => [t.name, !!t.disabled, !!t.profileBlocked, !!t.policyHidden, !!t.hidden])]);
@@ -300,6 +303,7 @@ async function tick(){
     // Recent tool calls (live in-flight rows + filterable icon-prefixed clickable rows)
     renderCallsTable(d);
     if (typeof renderChangedFilesCard === 'function') renderChangedFilesCard(d);
+    if (typeof renderContextFootprint === 'function') renderContextFootprint(d);
     if (typeof renderToolEfficiency === 'function') renderToolEfficiency(d);
     if (currentToolCallsSection === 'dispatch' && typeof renderDispatchPanel === 'function') {
       renderDispatchPanel(d);
@@ -777,7 +781,8 @@ if (typeof document !== 'undefined') {
       if (isDraftUrl) {
         openNewWorkspaceDashboard({ skipHistory: true });
       } else if (fromUrl) {
-        enterWorkspaceView(fromUrl, VALID_WORKSPACE_TABS.has(rawTab) ? rawTab : 'mcp', { skipHistory: true, force: true });
+        const normTab = typeof normalizeWorkspaceTabId === 'function' ? normalizeWorkspaceTabId(rawTab) : (VALID_WORKSPACE_TABS.has(rawTab) ? rawTab : '');
+        enterWorkspaceView(fromUrl, normTab || 'mcp', { skipHistory: true, force: true });
       } else {
         showLandingView({ skipHistory: true, force: true });
       }
@@ -1193,6 +1198,11 @@ if (typeof document !== 'undefined') {
       }
       return;
     }
+    const cfGroupToggle = e.target.closest('#changedFilesList button[data-cf-group-toggle]');
+    if (cfGroupToggle && typeof toggleChangedFilesRootGroup === 'function') {
+      toggleChangedFilesRootGroup(cfGroupToggle.dataset.cfGroupToggle);
+      return;
+    }
     const cfSelectBtn = e.target.closest('#changedFilesList button[data-cf-select]');
     if (cfSelectBtn && typeof selectChangedFile === 'function') {
       selectChangedFile(cfSelectBtn.dataset.cfSelect);
@@ -1213,7 +1223,7 @@ if (typeof document !== 'undefined') {
       openCallInDispatch(rerunBtn.dataset.rerunTool, rerunBtn.dataset.rerunArgs || '{}');
       return;
     }
-    const effRowBtn = e.target.closest('#toolEfficiencyBody button[data-eff-tool]');
+    const effRowBtn = e.target.closest('#toolEfficiencyBody button[data-eff-tool], #contextFootprintBody button[data-eff-tool]');
     if (effRowBtn && typeof filterCallsByTool === 'function') {
       filterCallsByTool(effRowBtn.dataset.effTool);
       return;
@@ -1352,15 +1362,19 @@ if (typeof document !== 'undefined') {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      if (currentView === 'workspace' && currentWorkspaceTab === 'tool-calls' && typeof markCallsFeedLeft === 'function') {
-        markCallsFeedLeft();
+      if (currentView === 'workspace' && currentWorkspaceTab === 'tool-calls') {
+        if (typeof markCallsFeedLeft === 'function') markCallsFeedLeft();
+        if (typeof markChangedFilesLeft === 'function') markChangedFilesLeft();
       }
       if (!shouldKeepSseInBackground()) stopDashboardEvents();
     } else {
       tickClock();
       const onCallsFeed = currentView === 'workspace' && currentWorkspaceTab === 'tool-calls' && currentToolCallsSection === 'calls' && !callDetailOpen;
+      const onChangedFiles = currentView === 'workspace' && currentWorkspaceTab === 'tool-calls' && currentToolCallsSection === 'changes' && !callDetailOpen;
       if (onCallsFeed && (callsFeedLeftAt > 0 || callsFeedDirtyWhileAway) && typeof onCallsFeedRevisited === 'function') {
         onCallsFeedRevisited({ checkFresh: true });
+      } else if (onChangedFiles && (changedFilesLeftAt > 0 || changedFilesDirtyWhileAway) && typeof onChangedFilesRevisited === 'function') {
+        onChangedFilesRevisited({ checkFresh: true });
       } else {
         tick();
       }

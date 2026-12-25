@@ -76,7 +76,7 @@ describe('search_files and find_files integration', () => {
 
     const { registry } = createTestRegistry(t, { dir });
     const res = await registry.callToolDetailed('search_files', { query: 'FIND_FAST_TOKEN', context_lines: 1 });
-    assert.ok(['rg', 'js'].includes(res.meta?.backend), `Expected rg or js backend, got ${res.meta?.backend}`);
+    assert.ok(['rg', 'git', 'js'].includes(res.meta?.backend), `Expected rg, git, or js backend, got ${res.meta?.backend}`);
     assert.match(res.text, /src\/hello\.js/);
     assert.match(res.text, /2: const FIND_FAST_TOKEN = 42;/);
     assertNoSecretLeak(res.text, ['super_secret_value']);

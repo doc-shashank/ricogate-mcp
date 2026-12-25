@@ -75,8 +75,10 @@ describe('tool registry metadata invariants', () => {
     assert.equal(toolsMod.READ_ONLY_TOOLS.has('batch_read'), true);
     assert.equal(toolsMod.READ_ONLY_TOOLS.has('write_files'), false);
     assert.equal(toolsMod.SHELL_EXEC_TOOLS.has('execute_command'), true);
+    assert.equal(toolsMod.SHELL_EXEC_TOOLS.has('background_job'), true);
     assert.equal(toolsMod.SHELL_EXEC_TOOLS.has('run_preset'), true);
-    assert.equal(toolsMod.SHELL_READ_TOOLS.has('background_job'), true);
+    assert.equal(toolsMod.SHELL_READ_TOOLS.has('check_jobs'), true);
+    assert.equal(toolsMod.READ_ONLY_TOOLS.has('check_jobs'), true);
     assert.equal(toolsMod.PROFILE_EXEC_TOOLS.has('dotnet_build'), true);
     assert.equal(toolsMod.PROFILE_EXEC_TOOLS.has('execute'), true);
 

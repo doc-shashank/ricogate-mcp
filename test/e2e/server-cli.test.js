@@ -383,11 +383,11 @@ describe('CLI server process E2E smoke tests', () => {
     const cli = path.resolve(__dirname, '..', '..', 'ricogate-mcp.js');
     const verRun = spawnSync(process.execPath, [cli, '--version'], { encoding: 'utf8', windowsHide: true });
     assert.equal(verRun.status, 0);
-    assert.match(verRun.stdout, /^ricogate-mcp v1\.0\.0\b/);
+    assert.match(verRun.stdout, /^ricogate-mcp v0\.0\.30\b/);
 
     const shortVer = spawnSync(process.execPath, [cli, '-v'], { encoding: 'utf8', windowsHide: true });
     assert.equal(shortVer.status, 0);
-    assert.match(shortVer.stdout, /^ricogate-mcp v1\.0\.0\b/);
+    assert.match(shortVer.stdout, /^ricogate-mcp v0\.0\.30\b/);
 
     const helpRun = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8', windowsHide: true });
     assert.equal(helpRun.status, 0);
