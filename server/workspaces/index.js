@@ -510,6 +510,9 @@ function createWorkspaceManager({
       isProtectSecrets: () => ws.protectSecrets,
       getDisabledTools: () => ws.disabledTools,
       getActiveProfile: () => ws.getActiveProfile(),
+      getAllProfiles: () => (profileManager && typeof profileManager.getState === 'function')
+        ? (profileManager.getState().profiles || [])
+        : [],
       loadPresets: () => {
         const detailed = loadPresetsDetailedForRoot(ws.projectRoot, ws.id);
         return (detailed && detailed.effectivePresets) ? detailed.effectivePresets : {};

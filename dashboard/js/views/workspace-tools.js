@@ -59,7 +59,7 @@ function renderChangedFilesList(d){
     const subLabel = f.kind === 'move' && f.srcRel && f.dstRel
       ? ('from ' + f.srcRel)
       : (dirPart || (f.callCount > 1 ? (f.callCount + ' edits') : ('call #' + f.latestCallId)));
-    const fileIco = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(rawRel, 14) : toolIconSvg('edit_files');
+    const fileIco = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(rawRel, 18) : toolIconSvg('edit_files');
     return '<button type="button" class="dispatch-tool-item cf-list-item' + (isSel ? ' is-selected' : '') + (f.reverted ? ' is-reverted' : '') + '" data-cf-select="' + esc(rawRel) + '" title="' + esc(rawRel) + '">' +
       fileIco +
       '<span class="dispatch-tool-item-text">' +
@@ -104,13 +104,13 @@ async function loadChangedFileDetail(relPath, opts){
   changedFilesLastRenderedKey = targetKey;
 
   const seq = ++changedFilesDiffSeq;
-  const fileIco = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(relPath, 15) : toolIconSvg('edit_files');
+  const fileIco = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(relPath, 19) : toolIconSvg('edit_files');
   if (hdr) {
     hdr.innerHTML = '<div class="dispatch-head-row"><div class="dispatch-head-title">' + fileIco +
       '<strong class="mono">' + esc(relPath) + '</strong></div></div>' +
       '<div class="dispatch-head-desc">Loading session diff…</div>';
   }
-  if (body) body.innerHTML = '<div class="muted" style="padding:14px 2px;font-size:12.5px;">Loading file diff…</div>';
+  if (body) body.innerHTML = '<div class="cf-empty-state muted">Loading file diff…</div>';
   try {
     const r = await apiFetch(withCallWsQuery('/api/changed-files/diff?path=' + encodeURIComponent(relPath), selectedWorkspaceId));
     if (seq !== changedFilesDiffSeq) return;
@@ -130,7 +130,7 @@ async function loadChangedFileDetail(relPath, opts){
       hdr.innerHTML =
         '<div class="dispatch-head-row">' +
           '<div class="dispatch-head-title">' +
-            (typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(d.rel || relPath, 15) : toolIconSvg('edit_files')) +
+            (typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(d.rel || relPath, 19) : toolIconSvg('edit_files')) +
             '<strong class="cf-detail-title mono" title="' + esc(d.rel || relPath) + '">' + esc(d.rel || relPath) + '</strong>' +
             '<span class="cf-status-badge ' + st.cls + '">' + esc(st.label) + '</span>' +
           '</div>' +
@@ -387,6 +387,7 @@ function renderToolEfficiency(d){
             '<span class="eff-tool-friendly">' + esc(label) + '</span>' +
             '<span class="eff-tool-raw mono">' + esc(r.tool) + '</span>' +
           '</span>' +
+          (badges.length ? '<div class="eff-badges">' + badges.join('') + '</div>' : '') +
         '</div>' +
         '<div class="eff-metrics-col">' +
           '<span class="eff-metric"><strong>' + esc(r.calls) + '</strong> calls</span>' +
@@ -397,11 +398,11 @@ function renderToolEfficiency(d){
           '<span class="eff-metric-sep">·</span>' +
           '<span class="eff-metric">total ' + esc(formatDurationShort(r.totalMs)) + '</span>' +
         '</div>' +
-        (badges.length ? '<div class="eff-badges">' + badges.join('') + '</div>' : '') +
       '</div>' +
       '<div class="eff-bar-track"><div class="eff-bar-fill' + (toolEfficiencySort === 'errors' && r.errors > 0 ? ' is-err' : '') + '" style="width:' + pct + '%"></div></div>' +
     '</button>';
   }).join('') + '</div>';
+  if (typeof syncScrollFades === 'function') syncScrollFades(bodyEl);
 }
 
 // ---------------------------------------------------------------------------
@@ -462,31 +463,143 @@ function buildDispatchArgsFromForm(toolMeta, formValues){
   return args;
 }
 
-function getDispatchToolLockInfo(toolMeta, d){
-  if (!toolMeta) return { locked: false, reason: '' };
+function getDispatchToolLockInfo(toolMeta, d, opts){
+  if (!toolMeta) return { locked: false, profileOverride: false, reason: '' };
   if (toolMeta.disabled) {
-    return { locked: true, reason: 'Tool "' + toolMeta.name + '" is disabled in the Tools drawer.' };
+    return { locked: true, profileOverride: false, reason: 'Tool "' + toolMeta.name + '" is disabled in the Tools drawer.' };
   }
-  if (toolMeta.profileBlocked) {
-    const profName = d?.profilesSummary?.activeProfileName || 'Active Profile';
-    if (toolMeta.profileBlockReason === 'profile_shell_disabled') {
-      return { locked: true, reason: 'Shell tools are disabled by profile "' + profName + '".' };
+  const wantOverride = opts && opts.overrideProfile !== undefined ? !!opts.overrideProfile : !!dispatchOverrideProfile;
+  const canOverrideProfile = wantOverride && toolMeta.name !== 'set_project';
+  const checkWorkspacePolicyLock = () => {
+    if (toolMeta.name === 'set_project' && toolMeta.policyHidden) {
+      return { locked: true, profileOverride: false, reason: 'set_project is disabled while Folder Jail is ON (cannot be overridden).' };
     }
-    if (toolMeta.profileBlockReason === 'profile_read_only') {
-      return { locked: true, reason: 'Write/execution tools are locked by Read-Only profile "' + profName + '".' };
-    }
-    return { locked: true, reason: 'Not enabled in active profile "' + profName + '".' };
-  }
-  if (toolMeta.policyHidden) {
     if (d?.readOnly && (toolMeta.write || toolMeta.shell || toolMeta.profileExec)) {
-      return { locked: true, reason: 'Blocked while workspace Read-Only Mode is ON.' };
+      return { locked: true, profileOverride: false, reason: 'Blocked while workspace Read-Only Mode is ON.' };
     }
     if (d?.disableShell && toolMeta.shell) {
-      return { locked: true, reason: 'Shell execution is OFF (enable in Security tab to run).' };
+      return { locked: true, profileOverride: false, reason: 'Shell execution is OFF (enable in Security tab to run).' };
     }
-    return { locked: true, reason: 'Currently restricted by active workspace policy.' };
+    return null;
+  };
+  if (toolMeta.profileBlocked) {
+    const profName = d?.profilesSummary?.activeProfileName || 'Active Profile';
+    if (canOverrideProfile) {
+      const wsLock = checkWorkspacePolicyLock();
+      if (wsLock) return wsLock;
+      if (toolMeta.profileBlockReason === 'profile_shell_disabled') {
+        return { locked: false, profileOverride: true, reason: 'Shell is disabled by profile "' + profName + '" — will run with profile override.' };
+      }
+      if (toolMeta.profileBlockReason === 'profile_read_only') {
+        return { locked: false, profileOverride: true, reason: 'Profile "' + profName + '" enforces Read-Only — will run with profile override.' };
+      }
+      return { locked: false, profileOverride: true, reason: 'Not in active profile "' + profName + '" — will run with profile override.' };
+    }
+    if (toolMeta.profileBlockReason === 'profile_shell_disabled') {
+      return { locked: true, profileOverride: false, reason: 'Shell tools are disabled by profile "' + profName + '".' };
+    }
+    if (toolMeta.profileBlockReason === 'profile_read_only') {
+      return { locked: true, profileOverride: false, reason: 'Write/execution tools are locked by Read-Only profile "' + profName + '".' };
+    }
+    return { locked: true, profileOverride: false, reason: 'Not enabled in active profile "' + profName + '".' };
   }
-  return { locked: false, reason: '' };
+  if (toolMeta.policyHidden) {
+    const wsLock = checkWorkspacePolicyLock();
+    if (wsLock) return wsLock;
+    return { locked: true, profileOverride: false, reason: 'Currently restricted by active workspace policy.' };
+  }
+  return { locked: false, profileOverride: false, reason: '' };
+}
+
+function setDispatchOverrideProfile(checked){
+  dispatchOverrideProfile = !!checked;
+  prevDispatchKey = '';
+  if (lastDashboard) renderDispatchPanel(lastDashboard, { forceEditor: true });
+}
+
+function positionDispatchHintPopover(btn, pop){
+  if (typeof window === 'undefined' || !btn || !pop || typeof btn.getBoundingClientRect !== 'function') return;
+  const r = btn.getBoundingClientRect();
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 720;
+  const pad = 12;
+  const popW = pop.offsetWidth || 280;
+  const popH = pop.offsetHeight || 84;
+  let left = r.left + (r.width / 2) - (popW / 2);
+  if (left + popW > vw - pad) left = vw - pad - popW;
+  if (left < pad) left = pad;
+  let top = r.bottom + 8;
+  let placeAbove = false;
+  if (top + popH > vh - pad && r.top - popH - 8 >= pad) {
+    top = r.top - popH - 8;
+    placeAbove = true;
+  } else if (top + popH > vh - pad) {
+    top = Math.max(pad, vh - pad - popH);
+  }
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+  pop.classList.toggle('is-above', placeAbove);
+}
+
+function showDispatchHintPopover(btn, opts){
+  if (typeof document === 'undefined' || !btn) return;
+  const pop = document.getElementById('dispatchHintPopover');
+  if (!pop) return;
+  const hint = btn.getAttribute('data-dispatch-hint') || '';
+  if (!hint) return;
+  const title = btn.getAttribute('data-dispatch-hint-title') || '';
+  if (dispatchHintHideTimer) {
+    clearTimeout(dispatchHintHideTimer);
+    dispatchHintHideTimer = null;
+  }
+  if (dispatchHintActiveBtn && dispatchHintActiveBtn !== btn) {
+    dispatchHintActiveBtn.classList.remove('is-active');
+    dispatchHintActiveBtn.setAttribute('aria-expanded', 'false');
+  }
+  dispatchHintActiveBtn = btn;
+  if (opts && opts.pin) {
+    dispatchHintPinnedBtn = btn;
+  }
+  btn.classList.add('is-active');
+  btn.setAttribute('aria-expanded', 'true');
+  pop.innerHTML =
+    (title ? '<div class="dispatch-hint-pop-title mono">' + esc(title) + '</div>' : '') +
+    '<div class="dispatch-hint-pop-body">' + esc(hint) + '</div>';
+  pop.hidden = false;
+  pop.classList.add('is-open');
+  positionDispatchHintPopover(btn, pop);
+}
+
+function hideDispatchHintPopover(opts){
+  if (typeof document === 'undefined') return;
+  if (dispatchHintHideTimer) {
+    clearTimeout(dispatchHintHideTimer);
+    dispatchHintHideTimer = null;
+  }
+  const force = !!(opts && opts.force);
+  if (!force && dispatchHintPinnedBtn) return;
+  const pop = document.getElementById('dispatchHintPopover');
+  if (pop) {
+    pop.classList.remove('is-open', 'is-above');
+    pop.hidden = true;
+  }
+  if (dispatchHintActiveBtn) {
+    dispatchHintActiveBtn.classList.remove('is-active');
+    dispatchHintActiveBtn.setAttribute('aria-expanded', 'false');
+    dispatchHintActiveBtn = null;
+  }
+  if (force) {
+    dispatchHintPinnedBtn = null;
+  }
+}
+
+function toggleDispatchHintPopover(btn){
+  if (!btn) return;
+  if (dispatchHintPinnedBtn === btn) {
+    hideDispatchHintPopover({ force: true });
+    return;
+  }
+  showDispatchHintPopover(btn, { pin: true });
 }
 
 function getDispatchToolMeta(toolName, d){
@@ -656,13 +769,19 @@ function renderDispatchToolList(d){
       const isSel = t.name === dispatchSelectedTool;
       const lock = getDispatchToolLockInfo(t, d);
       const label = t.friendlyName || labels[t.name] || t.name;
-      html += '<button type="button" class="dispatch-tool-item' + (isSel ? ' is-selected' : '') + (lock.locked ? ' is-locked' : '') + '" data-dispatch-tool="' + esc(t.name) + '" title="' + esc(lock.locked ? lock.reason : (t.summary || label)) + '">' +
+      const itemTitle = lock.locked
+        ? lock.reason
+        : (lock.profileOverride ? lock.reason : (t.summary || label));
+      const statusDot = lock.locked
+        ? '<span class="dispatch-lock-dot" aria-label="Restricted"></span>'
+        : (lock.profileOverride ? '<span class="dispatch-override-dot" aria-label="Profile override"></span>' : '');
+      html += '<button type="button" class="dispatch-tool-item' + (isSel ? ' is-selected' : '') + (lock.locked ? ' is-locked' : '') + '" data-dispatch-tool="' + esc(t.name) + '" title="' + esc(itemTitle) + '">' +
         toolIconSvg(t.name) +
         '<span class="dispatch-tool-item-text">' +
           '<span class="dispatch-tool-item-name">' + esc(label) + '</span>' +
           '<span class="dispatch-tool-item-raw mono">' + esc(t.name) + '</span>' +
         '</span>' +
-        (lock.locked ? '<span class="dispatch-lock-dot" aria-label="Restricted"></span>' : '') +
+        statusDot +
       '</button>';
     }
   }
@@ -672,6 +791,7 @@ function renderDispatchToolList(d){
 
 function renderDispatchEditor(d){
   if (typeof document === 'undefined') return;
+  hideDispatchHintPopover({ force: true });
   const hdrEl = document.getElementById('dispatchToolHeader');
   const argsEl = document.getElementById('dispatchArgsPane');
   const runBtn = document.getElementById('dispatchRunBtn');
@@ -687,6 +807,11 @@ function renderDispatchEditor(d){
 
   const lock = getDispatchToolLockInfo(toolMeta, d);
   const label = toolMeta.friendlyName || (d?.toolLabels && d.toolLabels[toolMeta.name]) || toolMeta.name;
+  const bannerHtml = lock.locked
+    ? '<div class="dispatch-lock-banner">' + esc(lock.reason) + ' Dispatching will run through the live policy engine and show the exact server error.</div>'
+    : (lock.profileOverride
+      ? '<div class="dispatch-override-banner">' + esc(lock.reason) + '</div>'
+      : '');
   hdrEl.innerHTML =
     '<div class="dispatch-head-row">' +
       '<div class="dispatch-head-title">' +
@@ -700,7 +825,7 @@ function renderDispatchEditor(d){
       '</div>' +
     '</div>' +
     (toolMeta.summary ? '<div class="dispatch-head-desc">' + esc(toolMeta.summary) + '</div>' : '') +
-    (lock.locked ? '<div class="dispatch-lock-banner">' + esc(lock.reason) + ' Dispatching will run through the live policy engine and show the exact server error.</div>' : '');
+    bannerHtml;
 
   if (runBtn) runBtn.disabled = !!dispatchRunning;
 
@@ -761,14 +886,23 @@ function renderDispatchEditor(d){
       controlHtml = '<input type="' + inputType + '" id="' + esc(fieldId) + '" class="input-text' + (p.name === 'command' || p.name === 'path' || p.name === 'query' ? ' mono' : '') + '" value="' + esc(curVal) + '" placeholder="' + esc(ph) + '" data-dispatch-param="' + esc(p.name) + '">';
     }
     const isWide = p.type === 'array' || p.type === 'object' || p.name === 'command' || p.name === 'content' || p.name === 'url';
+    const hintBtn = p.description
+      ? '<button type="button" class="dispatch-hint-btn" data-dispatch-hint="' + esc(p.description) + '" data-dispatch-hint-title="' + esc(p.name) + '" aria-label="Hint for ' + esc(p.name) + '" aria-expanded="false">' +
+          '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true">' +
+            '<circle cx="8" cy="8" r="6.75" stroke="currentColor" stroke-width="1.35"/>' +
+            '<line x1="8" y1="7.2" x2="8" y2="11.2" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"/>' +
+            '<circle cx="8" cy="4.9" r="0.85" fill="currentColor"/>' +
+          '</svg>' +
+        '</button>'
+      : '';
     return '<div class="dispatch-field' + (isWide ? ' is-wide' : '') + '" data-dispatch-field-param="' + esc(p.name) + '">' +
       '<div class="dispatch-field-head">' +
         '<label class="dispatch-field-name mono" for="' + esc(fieldId) + '">' + esc(p.name) + '</label>' +
         reqBadge +
+        hintBtn +
         '<span class="dispatch-field-type">' + esc(p.type || 'any') + '</span>' +
       '</div>' +
       controlHtml +
-      (p.description ? '<div class="dispatch-field-desc">' + esc(p.description.length > 140 ? p.description.slice(0, 137) + '…' : p.description) + '</div>' : '') +
     '</div>';
   }).join('') + '</div>';
 }
@@ -838,12 +972,16 @@ function renderDispatchPanel(d, opts){
     }
   }
 
+  const overrideCb = document.getElementById('dispatchOverrideProfileCb');
+  if (overrideCb) overrideCb.checked = !!dispatchOverrideProfile;
+
   const nextKey = JSON.stringify([
     d.workspaceId,
     d.readOnly,
     d.disableShell,
     d.profilesSummary?.activeProfileId || '',
     dispatchSelectedTool,
+    !!dispatchOverrideProfile,
     presetNames,
     tools.map(t => [t.name, !!t.disabled, !!t.profileBlocked, !!t.policyHidden])
   ]);
@@ -901,7 +1039,8 @@ async function runManualDispatch(btn){
       json: {
         tool: toolMeta.name,
         arguments: argsObj,
-        workspaceId: selectedWorkspaceId
+        workspaceId: selectedWorkspaceId,
+        overrideProfile: toolMeta.name === 'set_project' ? false : !!dispatchOverrideProfile
       }
     });
     const out = await res.json();

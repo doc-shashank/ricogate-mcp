@@ -109,7 +109,7 @@ const tools = [
           : (effDisableShell && activeJobsCount === 0 && !hasDetachable);
       },
 
-      checkPolicy(args, { effReadOnly, effDisableShell, profile, authCtx, buildReadOnlyErr, permittedProfileExecTools }) {
+      checkPolicy(args, { effReadOnly, effDisableShell, profile, authCtx, overrideProfile, buildReadOnlyErr, permittedProfileExecTools }) {
         const act = args.action;
         if ((act === 'start' || act === 'stop') && authCtx && authCtx.scopes && !scopeAllowsShell(authCtx.scopes)) {
           throw new ScopeError(
@@ -121,7 +121,7 @@ const tools = [
           throw buildReadOnlyErr();
         }
         if (act === 'start' && effDisableShell) {
-          if (profile.shellPolicy === 'disabled') {
+          if (!overrideProfile && profile.shellPolicy === 'disabled') {
             const execAlt = permittedProfileExecTools(profile);
             const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
             throw codedError('PROFILE_BLOCKED', `Tool "background_job" action "start" is disabled by the active profile "${profile.name}".${hint}`);

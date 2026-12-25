@@ -7,7 +7,7 @@ function renderSummaryTokensHtml(tokens, cat){
       case 'v': return '<span class="sum-verb' + (cat ? ' ico-' + cat : '') + '">' + esc(s) + '</span>';
       case 'r': return '<span class="sum-rest">' + esc(s) + '</span>';
       case 'file': {
-        const ico = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(s, 13) : '';
+        const ico = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(s, 16) : '';
         return '<span class="sum-file">' + ico + '<span class="sum-file-name">' + esc(s) + '</span></span>';
       }
       case 'sp': return ' ';

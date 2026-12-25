@@ -626,6 +626,7 @@ if (typeof document !== 'undefined') {
     if (isOverlayVisible('releaseNotesOverlay')) { closeReleaseNotesModal(); return; }
     if (isOverlayVisible('introOverlay')) { closeIntro(); return; }
     if (shownToolName) { hideToolHoverCard(); return; }
+    if (dispatchHintActiveBtn && typeof hideDispatchHintPopover === 'function') { hideDispatchHintPopover({ force: true }); return; }
     if (isDrawerOpen('cliToolDrawer')) { closeCliToolDrawer(); return; }
     if (isDrawerOpen('toolDrawer')) { closeToolList(); return; }
     if (isDrawerOpen('consoleDrawer')) { closeConsoleDrawer(); return; }
@@ -637,6 +638,19 @@ if (typeof document !== 'undefined') {
     if (callDetailOpen) { closeCallDetail(); return; }
   });
   document.addEventListener('mouseover', (e) => {
+    const hintPop = e.target.closest && e.target.closest('#dispatchHintPopover');
+    if (hintPop) {
+      if (dispatchHintHideTimer) { clearTimeout(dispatchHintHideTimer); dispatchHintHideTimer = null; }
+      return;
+    }
+    const hintBtn = e.target.closest && e.target.closest('#dispatchArgsPane button.dispatch-hint-btn');
+    if (hintBtn && typeof showDispatchHintPopover === 'function') {
+      if (dispatchHintHideTimer) { clearTimeout(dispatchHintHideTimer); dispatchHintHideTimer = null; }
+      if (!dispatchHintPinnedBtn || dispatchHintPinnedBtn === hintBtn) {
+        showDispatchHintPopover(hintBtn, { pin: false });
+      }
+      return;
+    }
     const card = e.target.closest('#toolHoverCard');
     if (card) {
       if (toolHideTimer) { clearTimeout(toolHideTimer); toolHideTimer = null; }
@@ -666,6 +680,13 @@ if (typeof document !== 'undefined') {
     }, 250);
   });
   document.addEventListener('focusin', (e) => {
+    const hintBtn = e.target.closest && e.target.closest('#dispatchArgsPane button.dispatch-hint-btn');
+    if (hintBtn && typeof showDispatchHintPopover === 'function') {
+      if (!dispatchHintPinnedBtn || dispatchHintPinnedBtn === hintBtn) {
+        showDispatchHintPopover(hintBtn, { pin: false });
+      }
+      return;
+    }
     const info = e.target.closest && e.target.closest('#toolDrawerBody .tool-info-area');
     if (!info) return;
     const row = info.closest('[data-tool-hover]');
@@ -674,6 +695,13 @@ if (typeof document !== 'undefined') {
     showToolHoverCard(row.dataset.toolHover, row);
   });
   document.addEventListener('focusout', (e) => {
+    const hintBtn = e.target.closest && e.target.closest('#dispatchArgsPane button.dispatch-hint-btn');
+    if (hintBtn && typeof hideDispatchHintPopover === 'function') {
+      const next = e.relatedTarget;
+      if (next && next.closest && (next.closest('#dispatchHintPopover') || next.closest('#dispatchArgsPane button.dispatch-hint-btn'))) return;
+      if (!dispatchHintPinnedBtn) hideDispatchHintPopover();
+      return;
+    }
     const info = e.target.closest && e.target.closest('#toolDrawerBody .tool-info-area');
     if (!info) return;
     const next = e.relatedTarget;
@@ -685,6 +713,28 @@ if (typeof document !== 'undefined') {
     }, 180);
   });
   document.addEventListener('mouseout', (e) => {
+    const hintBtn = e.target.closest && e.target.closest('#dispatchArgsPane button.dispatch-hint-btn');
+    if (hintBtn && (!e.relatedTarget || !hintBtn.contains(e.relatedTarget))) {
+      if (!dispatchHintPinnedBtn && typeof hideDispatchHintPopover === 'function') {
+        if (dispatchHintHideTimer) clearTimeout(dispatchHintHideTimer);
+        dispatchHintHideTimer = setTimeout(() => {
+          dispatchHintHideTimer = null;
+          hideDispatchHintPopover();
+        }, 160);
+      }
+      return;
+    }
+    const hintPop = e.target.closest && e.target.closest('#dispatchHintPopover');
+    if (hintPop && (!e.relatedTarget || !hintPop.contains(e.relatedTarget))) {
+      if (!dispatchHintPinnedBtn && typeof hideDispatchHintPopover === 'function') {
+        if (dispatchHintHideTimer) clearTimeout(dispatchHintHideTimer);
+        dispatchHintHideTimer = setTimeout(() => {
+          dispatchHintHideTimer = null;
+          hideDispatchHintPopover();
+        }, 140);
+      }
+      return;
+    }
     const area = e.target.closest('#toolDrawerBody [data-tool-hover]');
     if (area && (!e.relatedTarget || !area.contains(e.relatedTarget))) {
       if (toolHoverTimer) { clearTimeout(toolHoverTimer); toolHoverTimer = null; }
@@ -709,6 +759,7 @@ if (typeof document !== 'undefined') {
   });
   document.addEventListener('scroll', (e) => {
     if (e.target && e.target.id === 'toolDrawer') hideToolHoverCard();
+    if (e.target && e.target.id === 'dispatchMainScroll' && typeof hideDispatchHintPopover === 'function') hideDispatchHintPopover({ force: true });
     if (e.target && e.target.classList && e.target.classList.contains('scroll-box')) syncScrollFades(e.target);
     if (e.target && (e.target.id === 'profilesList' || e.target.id === 'profileDetailContent' || e.target.id === 'landingWorkspaceList')) syncProfileScrollBlurs(e.target);
   }, true);
@@ -1166,6 +1217,15 @@ if (typeof document !== 'undefined') {
     if (effRowBtn && typeof filterCallsByTool === 'function') {
       filterCallsByTool(effRowBtn.dataset.effTool);
       return;
+    }
+    const dispHintBtn = e.target.closest('#dispatchArgsPane button.dispatch-hint-btn');
+    if (dispHintBtn && typeof toggleDispatchHintPopover === 'function') {
+      e.preventDefault();
+      toggleDispatchHintPopover(dispHintBtn);
+      return;
+    }
+    if (dispatchHintPinnedBtn && !e.target.closest('#dispatchHintPopover') && typeof hideDispatchHintPopover === 'function') {
+      hideDispatchHintPopover({ force: true });
     }
     const dispPresetBtn = e.target.closest('#dispatchPresetsBar button[data-dispatch-preset]');
     if (dispPresetBtn && typeof dispatchQuickPreset === 'function') {

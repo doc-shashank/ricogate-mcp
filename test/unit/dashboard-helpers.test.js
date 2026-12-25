@@ -547,8 +547,34 @@ describe('dashboard pure UI helper functions', () => {
     const noisyErr = 'Edit #1 (DraftCliCommand.cs): old_text not found in DraftCliCommand.cs.\nClosest region on disk (lines 10-40):\n' + 'x'.repeat(400);
     const errCall = { id: 542, ts: '2026-12-24T08:00:00.000Z', source: 'MCP', ms: 4, ok: false, tool: 'edit_files', argsObj: { path: 'src/DraftCliCommand.cs', edits: [{ old_text: 'a', new_text: 'b' }] }, error: noisyErr };
     const errHtml = ui.formatCallTableSummaryHtml(errCall);
-    assert.match(errHtml, />Edited<\/span>.*DraftCliCommand\.cs.*old_text not found/);
+    assert.match(errHtml, />Tried Editing<\/span>.*DraftCliCommand\.cs.*old_text not found/);
     assert.equal(errHtml.includes('Closest region on disk'), false);
+
+    // Error cards phrase every tool action in "Tried <Gerund>..." form
+    assert.match(
+      ui.formatCallTableSummaryHtml({ tool: 'read_files', ok: false, argsObj: { path: 'src/missing.js' }, error: 'ENOENT: no such file' }),
+      />Tried Reading<\/span>.*missing\.js.*ENOENT/
+    );
+    assert.match(
+      ui.formatCallTableSummaryHtml({ tool: 'write_files', ok: false, argsObj: { files: [{ path: 'src/a.js', content: 'x' }] }, error: 'FILE_EXISTS: already exists. Use edit_files' }),
+      />Tried Writing<\/span>.*a\.js.*file already exists/
+    );
+    assert.match(
+      ui.formatCallTableSummaryHtml({ tool: 'delete_file', ok: false, argsObj: { path: 'src/secret.env' }, error: 'Blocked by Secret Guard' }),
+      />Tried Deleting<\/span>.*secret\.env.*blocked by Secret Guard/
+    );
+    assert.match(
+      ui.formatCallTableSummaryHtml({ tool: 'execute_command', ok: false, argsObj: { command: 'npm test' }, error: 'Shell is off' }),
+      />Tried Running Command<\/span>.*npm test.*shell disabled/
+    );
+    assert.match(
+      ui.formatCallTableSummaryHtml({ tool: 'dotnet_build', ok: false, argsObj: { target: 'App.csproj' }, error: 'exit code 1' }),
+      />Tried Running dotnet build<\/span>.*App\.csproj.*exit 1/
+    );
+    assert.match(
+      ui.formatCallTableSummaryHtml({ tool: 'batch_read', ok: false, argsObj: { calls: [{ tool: 'read_files', arguments: { path: 'a.js' } }] }, error: 'Rate limited: slow down' }),
+      />Tried Batch Reading<\/span>.*rate limited/
+    );
 
     // Coalesced / Cached / Idempotent badges in HTML, Markdown export, and quiet shimmer
     const coalescedCall = { id: 543, ts: '2026-12-24T08:00:01.000Z', source: 'MCP', ms: 2, ok: true, tool: 'execute_command', meta: { command: 'dotnet build', detached: true, jobId: 'job#4', coalesced: true } };
@@ -562,7 +588,7 @@ describe('dashboard pure UI helper functions', () => {
     assert.match(ui.formatCallTableSummaryHtml(cachedCall), /class="sum-badge">Cached<\/span>/);
 
     const mdAudit = ui.formatAuditLogMarkdown([errCall, coalescedCall, idempotentCall, cachedCall], { project: 'C:\\repo', exportedAt: '2026-12-24T08:05:00.000Z' });
-    assert.match(mdAudit, /\| #542 \|[^\n]*ERROR \| Edited DraftCliCommand\.cs — old_text not found \|/);
+    assert.match(mdAudit, /\| #542 \|[^\n]*ERROR \| Tried Editing DraftCliCommand\.cs — old_text not found \|/);
     assert.equal(mdAudit.includes('Closest region on disk'), false);
     assert.match(mdAudit, /\| #543 \|[^\n]*Coalesced → job#4 \|/);
     assert.match(mdAudit, /\| #544 \|[^\n]*Idempotent \|/);
@@ -1015,6 +1041,49 @@ describe('dashboard pure UI helper functions', () => {
     const lockShell = ui.getDispatchToolLockInfo({ name: 'execute_command', shell: true, policyHidden: true }, { disableShell: true });
     assert.equal(lockShell.locked, true);
     assert.match(lockShell.reason, /Shell execution is OFF/i);
+
+    // Profile override unlocks inactive-profile tools, respects workspace locks, and never overrides set_project
+    const profOverrideOk = ui.getDispatchToolLockInfo(
+      { name: 'node_script', profileExec: true, profileBlocked: true },
+      { readOnly: false, disableShell: true, profilesSummary: { activeProfileName: 'Default' } },
+      { overrideProfile: true }
+    );
+    assert.equal(profOverrideOk.locked, false);
+    assert.equal(profOverrideOk.profileOverride, true);
+
+    const profOverrideOff = ui.getDispatchToolLockInfo(
+      { name: 'node_script', profileExec: true, profileBlocked: true },
+      { readOnly: false, disableShell: true, profilesSummary: { activeProfileName: 'Default' } },
+      { overrideProfile: false }
+    );
+    assert.equal(profOverrideOff.locked, true);
+    assert.equal(profOverrideOff.profileOverride, false);
+
+    const profOverrideWsReadOnly = ui.getDispatchToolLockInfo(
+      { name: 'node_script', profileExec: true, profileBlocked: true },
+      { readOnly: true, disableShell: true, profilesSummary: { activeProfileName: 'Default' } },
+      { overrideProfile: true }
+    );
+    assert.equal(profOverrideWsReadOnly.locked, true);
+    assert.match(profOverrideWsReadOnly.reason, /Read-Only Mode/i);
+
+    const setProjLocked = ui.getDispatchToolLockInfo(
+      { name: 'set_project', profileBlocked: true, policyHidden: true },
+      { readOnly: false, disableShell: false, profilesSummary: { activeProfileName: 'Custom' } },
+      { overrideProfile: true }
+    );
+    assert.equal(setProjLocked.locked, true);
+    assert.equal(setProjLocked.profileOverride, false);
+
+    // Dispatcher & Stats scroll panes use edge-scroll-flush (no negative right margin clipping) and include hint popover + override toggle
+    const dom = parseDashboardHtml(path.join(__dirname, '../../dashboard/index.html'));
+    assert.ok(dom.getElementById('dispatchHintPopover'), 'Missing #dispatchHintPopover');
+    assert.ok(dom.getElementById('dispatchOverrideProfileCb'), 'Missing #dispatchOverrideProfileCb');
+    assert.equal(dom.getElementById('dispatchMainScroll').classList.contains('edge-scroll-flush'), true);
+    assert.equal(dom.getElementById('dispatchMainScroll').classList.contains('edge-scroll'), false);
+    assert.equal(dom.getElementById('changedFilesDetailScroll').classList.contains('edge-scroll-flush'), true);
+    assert.equal(dom.getElementById('changedFilesDetailScroll').classList.contains('edge-scroll'), false);
+    assert.equal(dom.getElementById('toolEfficiencyBody').classList.contains('edge-scroll-flush'), true);
   });
 
   it('builds connector heads-up content with live port warnings and renders safe Markdown tables', () => {

@@ -190,7 +190,7 @@ function classifyFileType(filePathOrName){
 
 function fileTypeIconSvg(filePathOrName, size){
   const kind = classifyFileType(filePathOrName);
-  const px = Number(size) || 13;
+  const px = Number(size) || 16;
   let body = '';
   switch (kind) {
     case 'md':

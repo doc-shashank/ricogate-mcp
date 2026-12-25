@@ -685,7 +685,7 @@
                   </aside>
                   <div class="changes-main">
                     <div class="changes-detail-header" id="changedFilesDetailHeader"></div>
-                    <div class="changes-detail-scroll scroll-box scroll-no-x edge-scroll" id="changedFilesDetailScroll">
+                    <div class="changes-detail-scroll scroll-box scroll-no-x edge-scroll-flush" id="changedFilesDetailScroll">
                       <div id="changedFilesDetailBody"></div>
                     </div>
                   </div>
@@ -732,7 +732,7 @@
                       <button type="button" class="term-filter" data-eff-sort="errors" onclick="setToolEfficiencySort('errors')">Errors</button>
                     </div>
                   </div>
-                  <div class="eff-card-body" id="toolEfficiencyBody">
+                  <div class="eff-card-body scroll-box scroll-no-x edge-scroll-flush" id="toolEfficiencyBody">
                     <div class="eff-empty muted">No tool calls recorded in this workspace session yet.</div>
                   </div>
                 </div>
@@ -804,10 +804,16 @@
                   </aside>
                   <div class="dispatch-main">
                     <div class="dispatch-tool-header" id="dispatchToolHeader"></div>
-                    <div class="dispatch-main-scroll scroll-box scroll-no-x edge-scroll" id="dispatchMainScroll">
+                    <div class="dispatch-main-scroll scroll-box scroll-no-x edge-scroll-flush" id="dispatchMainScroll">
                       <div class="dispatch-args-pane" id="dispatchArgsPane"></div>
                       <div class="dispatch-action-bar">
-                        <span class="dispatch-shortcut-hint muted">Runs through active workspace policy · <kbd>Ctrl+Enter</kbd></span>
+                        <div class="dispatch-action-left">
+                          <label class="check-pill dispatch-override-toggle" title="Allow running tools from inactive profiles (never overrides set_project or global workspace security toggles)">
+                            <input type="checkbox" id="dispatchOverrideProfileCb" checked onchange="setDispatchOverrideProfile(this.checked)">
+                            <span>Override profile</span>
+                          </label>
+                          <span class="dispatch-shortcut-hint muted">Workspace policies still apply · <kbd>Ctrl+Enter</kbd></span>
+                        </div>
                         <button type="button" class="btn btn-primary dispatch-run-btn" id="dispatchRunBtn" onclick="runManualDispatch(this)">Run Tool</button>
                       </div>
                       <div class="dispatch-output-pane" id="dispatchOutputPane"></div>
@@ -1165,6 +1171,7 @@
   <div id="toolDrawerBody"></div>
 </aside>
 <div id="toolHoverCard" aria-hidden="true"></div>
+<div id="dispatchHintPopover" class="dispatch-hint-popover" role="tooltip" hidden></div>
 
 <div id="consoleDrawerOverlay" onclick="closeConsoleDrawer()"></div>
 <aside id="consoleDrawer" aria-hidden="true">

@@ -55,6 +55,10 @@ let dispatchRawJson = '{}';
 let dispatchRunning = false;
 let dispatchLastResult = null;
 let dispatchToolSearch = '';
+let dispatchOverrideProfile = true;
+let dispatchHintPinnedBtn = null;
+let dispatchHintActiveBtn = null;
+let dispatchHintHideTimer = null;
 let prevDispatchKey = '';
 
 // Call detail, revert modal, live polling, and shimmer tracking
@@ -272,6 +276,13 @@ function resetTransientWorkspaceState(){
   dispatchRunning = false;
   dispatchLastResult = null;
   dispatchToolSearch = '';
+  dispatchHintPinnedBtn = null;
+  dispatchHintActiveBtn = null;
+  if (dispatchHintHideTimer) {
+    clearTimeout(dispatchHintHideTimer);
+    dispatchHintHideTimer = null;
+  }
+  if (typeof hideDispatchHintPopover === 'function') hideDispatchHintPopover({ force: true });
   if (callsRenderQueueTimer) {
     clearTimeout(callsRenderQueueTimer);
     callsRenderQueueTimer = null;
