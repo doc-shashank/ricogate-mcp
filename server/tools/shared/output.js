@@ -1,5 +1,7 @@
 'use strict';
 
+const { compactCommandOutput } = require('./output-compactor');
+
 function formatBytesShort(n) {
   const b = Number(n) || 0;
   if (b < 1024) return `${b} B`;
@@ -27,14 +29,34 @@ function safeSuffix(text, limit) {
   return s.slice(s.length - n).replace(/^[\uDC00-\uDFFF]/, '');
 }
 
-function formatWrappedCommandOutput(prefix, rawOutput, maxOut, emptyFallback, redactFn) {
+function formatWrappedCommandOutputDetailed(prefix, rawOutput, maxOut, emptyFallback, redactFn, compactOpts = null) {
   const pfx = String(prefix ?? '');
   const cap = Math.max(0, Math.floor(Number(maxOut) || 0));
   const avail = cap - pfx.length;
-  if (avail <= 0) return safePrefix(pfx, cap);
+  if (avail <= 0) {
+    const text = safePrefix(pfx, cap);
+    return { text, rawChars: text.length, compactedChars: text.length, compactor: 'none', appliedRules: [] };
+  }
   const cleanRaw = redactFn ? redactFn(stripAnsi(rawOutput || '')) : stripAnsi(rawOutput || '');
-  if (!cleanRaw) return pfx + safePrefix(emptyFallback, avail);
-  return pfx + sliceCommandOutput(cleanRaw, avail);
+  if (!cleanRaw) {
+    const text = pfx + safePrefix(emptyFallback, avail);
+    return { text, rawChars: 0, compactedChars: 0, compactor: 'none', appliedRules: [] };
+  }
+  const compactResult = compactOpts === false
+    ? { text: cleanRaw, rawChars: cleanRaw.length, compactedChars: cleanRaw.length, compactor: 'none', appliedRules: [] }
+    : compactCommandOutput(cleanRaw, compactOpts || {});
+  const sliced = sliceCommandOutput(compactResult.text, avail);
+  return {
+    text: pfx + sliced,
+    rawChars: compactResult.rawChars,
+    compactedChars: sliced.length,
+    compactor: compactResult.compactor,
+    appliedRules: compactResult.appliedRules
+  };
+}
+
+function formatWrappedCommandOutput(prefix, rawOutput, maxOut, emptyFallback, redactFn, compactOpts = null) {
+  return formatWrappedCommandOutputDetailed(prefix, rawOutput, maxOut, emptyFallback, redactFn, compactOpts).text;
 }
 
 const DIAGNOSTIC_LINE_PATTERNS = [
@@ -233,6 +255,7 @@ module.exports = {
   safePrefix,
   safeSuffix,
   formatWrappedCommandOutput,
+  formatWrappedCommandOutputDetailed,
   DIAGNOSTIC_LINE_PATTERNS,
   isDiagnosticLine,
   sliceCommandOutput,

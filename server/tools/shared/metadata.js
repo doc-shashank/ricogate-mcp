@@ -94,10 +94,14 @@ function deriveToolMetadata(toolSpecs) {
   function compactToolMeta(tool, meta) {
     if (!meta || typeof meta !== 'object') return meta;
     const spec = specByName.get(tool);
-    if (spec && typeof spec.compactMeta === 'function') {
-      return spec.compactMeta(meta);
+    const out = (spec && typeof spec.compactMeta === 'function')
+      ? spec.compactMeta(meta)
+      : meta;
+    if (out && typeof out === 'object' && '_tokenSavings' in out) {
+      const { _tokenSavings: _ignored, ...rest } = out;
+      return rest;
     }
-    return meta;
+    return out;
   }
 
   return {

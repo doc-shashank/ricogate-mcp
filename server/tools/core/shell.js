@@ -4,11 +4,12 @@ const fs = require('fs');
 const { ScopeError, codedError } = require('../../security');
 const { scopeAllowsShell } = require('../../auth/scopes');
 const { normalizePresetSpec } = require('../../presets');
-const { formatWrappedCommandOutput } = require('../shared/output');
+const { formatWrappedCommandOutputDetailed } = require('../shared/output');
 const {
   formatDurationMs,
   buildExecSchemaProps,
   parseExecOptions,
+  buildCompactOptsFromOptimizer,
   formatCommandRunResult
 } = require('../shared/runner');
 
@@ -49,26 +50,28 @@ const tools = [
 
       },
       category: 'Shell',
-      description: 'Run a short-lived shell command in the project folder (pass shell: "powershell" on Windows for pipes/regexes/quoting; note that it falls back to Windows PowerShell 5.1 when pwsh is unavailable, where "&&" is invalid — use ";" or shell: "cmd"). For suspected long-running commands (builds, full test suites, installs, dev servers, watchers), call background_job(action: "start") directly instead of invoking execute_command and letting it auto-detach. Mandatory auto-detach safety net: commands running past detach_after_ms (default 20s, max 25s, cannot be disabled) detach to background_job — inspect with check_jobs(id) instead of re-running. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
+      description: 'Run a short-lived shell command in the project folder. For long-running tasks (builds, full tests, installs, servers), use background_job(action: "start") directly. Exceeding detach_after_ms auto-detaches to background_job (inspect via check_jobs, never re-run). Identical calls coalesce unless force: true.',
       inputSchema: {
         type: 'object',
         properties: {
-          command: { type: 'string', minLength: 1, description: 'Shell command string to execute in the project root (or cwd if specified).' },
-          cwd: { type: 'string', description: 'Optional working directory relative to the project root or a mounted @alias root (jail-checked).' },
-          shell: { type: 'string', enum: ['auto', 'powershell', 'cmd', 'sh', 'bash'], description: 'Optional shell override ("auto", "powershell", "cmd", "sh", "bash"). Use "powershell" on Windows for quoted regexes/pipes (uses Windows PowerShell 5.1 if pwsh is absent — chain statements with ";" instead of "&&", or use "cmd").' },
+          command: { type: 'string', minLength: 1, description: 'Shell command string to run.' },
+          cwd: { type: 'string', description: 'Working directory relative to project root or @alias root.' },
+          shell: { type: 'string', enum: ['auto', 'powershell', 'cmd', 'sh', 'bash'], description: 'Shell override. On Windows, use "powershell" for pipes/quoting (uses ";" not "&&" on PS 5.1) or "cmd".' },
           ...buildExecSchemaProps({ minTimeoutMs: 1, includeDetach: true, subject: 'command' })
         },
         required: ['command']
       },
       shell: true,
-      async run({ command, cwd, timeout_ms, detach_after_ms, shell, max_output_chars, force }, ctx, deps) {
+      async run({ command, cwd, timeout_ms, detach_after_ms, shell, max_output_chars, force, raw_output }, ctx, deps) {
         if (!String(command).trim()) throw codedError('VALIDATION_ERROR', 'command must be a non-empty string');
+        const optCfg = typeof deps.getOptimizerConfig === 'function' ? deps.getOptimizerConfig() : null;
+        const defaultMaxOut = (optCfg && optCfg.budgetMode === 'economy') ? 10000 : 20000;
         const {
           timeoutMs: effTimeout,
           detachAfterMs: effDetach,
           maxOutputChars: effMaxOut,
           hasExplicitTimeout
-        } = parseExecOptions({ timeout_ms, detach_after_ms, max_output_chars }, { minTimeoutMs: 1 });
+        } = parseExecOptions({ timeout_ms, detach_after_ms, max_output_chars }, { minTimeoutMs: 1, defaultMaxOutputChars: defaultMaxOut });
         const { cwdAbs, cwdRel } = await resolveShellCwdAsync(deps, cwd);
         const cwdMeta = cwdRel && cwdRel !== '.' ? { cwd: cwdRel } : {};
         const r = await deps.runner.runCommand(command, effTimeout, effDetach, hasExplicitTimeout, {
@@ -77,6 +80,7 @@ const tools = [
           appendLiveOutput: ctx?.appendLiveOutput || null,
           onDetachedJob: ctx?.onDetachedJob || null,
           force: !!force,
+          rawOutput: !!raw_output,
           cwd: cwdAbs,
           cwdRel
         });
@@ -90,7 +94,8 @@ const tools = [
           maxOutputChars: effMaxOut,
           metaBase: { command, ...cwdMeta, shell: shell || 'auto' },
           outputSuffix: ps51Hint,
-          redactSecrets: deps.redactSecrets
+          redactSecrets: deps.redactSecrets,
+          compactOpts: buildCompactOptsFromOptimizer(optCfg, { rawOutput: !!raw_output, usedRtk: !!r.usedRtk })
         });
       }
     },
@@ -219,10 +224,11 @@ const tools = [
           wait_ms: { type: 'number', minimum: 0, maximum: 25000, description: 'When id is provided, optional milliseconds to wait for exit (0–25000; defaults to 0 for instant non-blocking status).' },
           offset: { type: 'integer', minimum: 0, description: 'When id is provided, optional character offset from a previous log_offset to read only newly appended output.' },
           max_output_chars: { type: 'integer', minimum: 2000, maximum: 60000, description: 'When id is provided, optional max output chars before diagnostic-preserving slicing (2000–60000, default 20000).' },
-          active_only: { type: 'boolean', description: 'When listing jobs (no id), return only currently running jobs.' }
+          active_only: { type: 'boolean', description: 'When listing jobs (no id), return only currently running jobs.' },
+          raw_output: { type: 'boolean', description: 'Return uncompressed raw output (bypasses built-in compaction).' }
         }
       },
-      async run({ id, wait_ms, offset, max_output_chars, active_only } = {}, ctx, deps) {
+      async run({ id, wait_ms, offset, max_output_chars, active_only, raw_output } = {}, ctx, deps) {
         if (id !== undefined && id !== null) {
           if (typeof id !== 'string' || !id.trim()) {
             throw codedError('VALIDATION_ERROR', 'id must be a non-empty string');
@@ -239,7 +245,9 @@ const tools = [
           const job = deps.runner.jobs.get(id);
           if (!job) throw codedError('UNKNOWN_JOB', `Unknown job: ${id}`);
           const effWaitMs = wait_ms !== undefined ? wait_ms : 0;
-          const effMaxOut = max_output_chars !== undefined ? max_output_chars : 20000;
+          const optCfg = typeof deps.getOptimizerConfig === 'function' ? deps.getOptimizerConfig() : null;
+          const defaultMaxOut = (optCfg && optCfg.budgetMode === 'economy') ? 10000 : 20000;
+          const effMaxOut = max_output_chars !== undefined ? max_output_chars : defaultMaxOut;
           const waitStart = Date.now();
           let statusCoalesced = false;
           if (effWaitMs > 0 && job.status === 'running') {
@@ -270,9 +278,13 @@ const tools = [
             }
             emptyFallback = '(no new output)';
           }
-          const text = formatWrappedCommandOutput(header + evictedNote, rawSlice, effMaxOut, emptyFallback, deps.redactSecrets);
+          const compactOpts = buildCompactOptsFromOptimizer(optCfg, { rawOutput: !!raw_output });
+          const detailed = formatWrappedCommandOutputDetailed(header + evictedNote, rawSlice, effMaxOut, emptyFallback, deps.redactSecrets, compactOpts);
+          const tokenSavings = (detailed.rawChars > detailed.compactedChars && detailed.compactor !== 'none')
+            ? { rawChars: detailed.rawChars, sentChars: detailed.compactedChars, compactor: detailed.compactor }
+            : null;
           return {
-            text,
+            text: detailed.text,
             meta: {
               action: 'status',
               id: job.id,
@@ -283,7 +295,8 @@ const tools = [
               log_offset: logEndOffset,
               ...(offset !== undefined ? { offset } : {}),
               ...(effWaitMs > 0 ? { waitedMs } : {}),
-              ...(statusCoalesced ? { coalesced: true } : {})
+              ...(statusCoalesced ? { coalesced: true } : {}),
+              ...(tokenSavings ? { _tokenSavings: tokenSavings } : {})
             }
           };
         }
@@ -345,19 +358,22 @@ const tools = [
       formatDescription(baseDesc, { visiblePresets, formatPresetsListForDescription }) {
         return `${baseDesc} Available presets: ${formatPresetsListForDescription(visiblePresets)}.`;
       },
-      async run({ name, timeout_ms, detach_after_ms, max_output_chars, force }, ctx, deps) {
+      async run({ name, timeout_ms, detach_after_ms, max_output_chars, force, raw_output }, ctx, deps) {
         if (!String(name).trim()) throw codedError('VALIDATION_ERROR', 'name must be a non-empty string');
+        const optCfg = typeof deps.getOptimizerConfig === 'function' ? deps.getOptimizerConfig() : null;
+        const defaultMaxOut = (optCfg && optCfg.budgetMode === 'economy') ? 10000 : 20000;
         const {
           timeoutMs: effTimeout,
           detachAfterMs: effDetach,
           maxOutputChars: effMaxOut,
           hasExplicitTimeout
-        } = parseExecOptions({ timeout_ms, detach_after_ms, max_output_chars }, { minTimeoutMs: 1 });
+        } = parseExecOptions({ timeout_ms, detach_after_ms, max_output_chars }, { minTimeoutMs: 1, defaultMaxOutputChars: defaultMaxOut });
         const r = await deps.runner.runPreset(String(name), effTimeout, effDetach, hasExplicitTimeout, {
           signal: ctx?.signal || null,
           appendLiveOutput: ctx?.appendLiveOutput || null,
           onDetachedJob: ctx?.onDetachedJob || null,
-          force: !!force
+          force: !!force,
+          rawOutput: !!raw_output
         });
         const extraMeta = {
           ...(r.presetCwd ? { cwd: r.presetCwd } : {}),
@@ -369,7 +385,8 @@ const tools = [
           detachAfterMs: effDetach,
           maxOutputChars: effMaxOut,
           metaBase: { name, ...extraMeta },
-          redactSecrets: deps.redactSecrets
+          redactSecrets: deps.redactSecrets,
+          compactOpts: buildCompactOptsFromOptimizer(optCfg, { rawOutput: !!raw_output, usedRtk: !!r.usedRtk })
         });
       }
     },

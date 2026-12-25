@@ -1180,6 +1180,17 @@
               </span>
             </span>
           </button>
+
+          <button type="button" class="landing-rail-btn" id="backendRailOptimizer" role="tab" aria-selected="false" aria-controls="backendPanelOptimizer" aria-label="Token Optimizer" title="Token Optimizer" onclick="setBackendSection('optimizer')">
+            <span class="landing-rail-icon-wrap" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </span>
+            <span class="landing-rail-expand">
+              <span class="landing-rail-expand-inner">
+                <span class="landing-rail-label">Optimizer</span>
+              </span>
+            </span>
+          </button>
         </nav>
 
         <div class="tc-stage-content backend-stage-content">
@@ -1192,6 +1203,12 @@
           <section id="backendPanelLsp" class="tc-panel" role="tabpanel" aria-labelledby="backendRailLsp" hidden>
             <div id="backendLspBody" class="backend-panel-stack">
               <div class="card"><div class="muted">Loading language servers…</div></div>
+            </div>
+          </section>
+
+          <section id="backendPanelOptimizer" class="tc-panel" role="tabpanel" aria-labelledby="backendRailOptimizer" hidden>
+            <div id="backendOptimizerBody" class="backend-panel-stack">
+              <div class="card"><div class="muted">Loading token optimizer…</div></div>
             </div>
           </section>
         </div>

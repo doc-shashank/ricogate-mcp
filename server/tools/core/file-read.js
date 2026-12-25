@@ -13,6 +13,8 @@ const {
   findOutlineSymbol
 } = require('../shared/fs-helpers');
 const { formatBytesShort, safePrefix, sanitizeFsError, allocateWaterFillingBudget } = require('../shared/output');
+const { extractAstOutlineAsync, buildSkeletonContent, foldLongLines } = require('../shared/ast-outline');
+const { sha256Text } = require('../../telemetry/read-dedup');
 
 function parsePositiveLineNum(v, fallback) {
   if (v === undefined || v === null) return fallback;
@@ -250,54 +252,74 @@ const tools = [
       return `Read ${items.length} file${items.length === 1 ? '' : 's'}${parts.length ? ' : ' + parts.join(', ') + more : ''}`;
     },
     category: 'File Read',
-    description: 'Read one or more UTF-8 text files from the project folder in compact N|line format. Pass path (with optional start_line/end_line or symbol) for a single file (soft-capped at 350 lines / 25 KB full, 1,000 lines / 60 KB ranged), paths: [string] (up to 20 whole files), or ranges: [{ path?, start_line?, end_line?, symbol? }] (up to 20 targeted slices; top-level path acts as default for slices that omit path; fairly budgeted up to 60 KB total).',
+    description: 'Read UTF-8 text files in N|line format. Pass path (with optional start_line/end_line or symbol), paths: [...] (up to 20 files), or ranges: [{ path?, start_line?, end_line?, symbol? }] (up to 20 slices; top-level path is default).',
     inputSchema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
           minLength: 1,
-          description: 'Relative path to a single file to read, or default file path for ranges entries that omit path.'
+          description: 'Relative file path (or default path for ranges).'
         },
         start_line: {
           type: 'number',
-          description: 'Optional 1-based starting line number (inclusive) when reading a single file via path.'
+          description: '1-based start line (inclusive, with path).'
         },
         end_line: {
           type: 'number',
-          description: 'Optional 1-based ending line number (inclusive; must be >= start_line) when reading a single file via path.'
+          description: '1-based end line (inclusive, >= start_line, with path).'
         },
         symbol: {
           type: 'string',
           minLength: 1,
-          description: 'Optional symbol name (function, class, method, heading) resolved via file_outline when reading a single file via path. Cannot be combined with start_line/end_line/paths/ranges.'
+          description: 'Symbol name (function/class/heading) resolved via file_outline (mutually exclusive with start_line/end_line).'
         },
         paths: {
           type: 'array',
           minItems: 1,
           maxItems: MAX_READ_FILES_BATCH,
           items: { type: 'string', minLength: 1 },
-          description: 'List of relative file paths to read in full (up to 20; mutually exclusive with path and ranges).'
+          description: 'Up to 20 relative file paths to read (exclusive with path/ranges).'
         },
         ranges: {
           type: 'array',
           minItems: 1,
           maxItems: MAX_READ_FILES_BATCH,
-          description: 'List of targeted file slices to read (up to 20; mutually exclusive with paths, start_line, end_line, symbol).',
+          description: 'Up to 20 file slices to read (exclusive with paths/start_line/end_line/symbol).',
           items: {
             type: 'object',
             properties: {
-              path: { type: 'string', minLength: 1, description: 'Relative file path inside the project (optional when top-level path is set).' },
-              start_line: { type: 'number', description: 'Optional 1-based start line (inclusive).' },
-              end_line: { type: 'number', description: 'Optional 1-based end line (inclusive).' },
-              symbol: { type: 'string', minLength: 1, description: 'Optional symbol name resolved via file_outline (cannot be combined with start_line/end_line).' }
+              path: { type: 'string', minLength: 1, description: 'Relative file path (optional if top-level path is set).' },
+              start_line: { type: 'number', description: '1-based start line (inclusive).' },
+              end_line: { type: 'number', description: '1-based end line (inclusive).' },
+              symbol: { type: 'string', minLength: 1, description: 'Symbol name via file_outline (exclusive with start_line/end_line).' }
             }
           }
+        },
+        mode: {
+          type: 'string',
+          enum: ['full', 'skeleton'],
+          description: 'Read mode: "full" (default) or "skeleton" (imports + signatures with multi-line bodies elided).'
+        },
+        raw: {
+          type: 'boolean',
+          description: 'Disable automatic folding of very long (>600 char) lines.'
+        },
+        force: {
+          type: 'boolean',
+          description: 'Bypass session re-read deduplication and return full content.'
         }
       }
     },
-    async run(args, _ctx, deps) {
+    async run(args, ctx, deps) {
       const { items, isSingle } = normalizeReadItems(args);
+      const readMode = args.mode === 'skeleton' ? 'skeleton' : 'full';
+      const rawFlag = !!args.raw;
+      const forceFlag = !!args.force;
+      const optCfg = typeof deps.getOptimizerConfig === 'function' ? deps.getOptimizerConfig() : null;
+      const isEconomy = optCfg?.budgetMode === 'economy';
+      const isFullMode = optCfg?.budgetMode === 'full';
+      const useRereadDedup = !forceFlag && !!(optCfg && optCfg.rereadDedup) && !!(ctx && ctx.sessionId && deps.readDedup);
       const fileCache = new Map();
       const state = { totalBytes: 0 };
       const projectRoot = deps.getProjectRoot();
@@ -308,6 +330,10 @@ const tools = [
       let successCount = 0;
       let failedCount = 0;
       let firstError = '';
+      let savedFoldRawChars = 0;
+      let savedFoldSentChars = 0;
+      let savedDedupRawChars = 0;
+      let savedDedupSentChars = 0;
 
       for (const item of items) {
         try {
@@ -319,7 +345,7 @@ const tools = [
 
           successCount++;
           readPaths.push(rel);
-          const metaObj = { path: rel, startLine: start, endLine: end, ranged, ...(matchedSymbol ? { symbol: matchedSymbol } : {}) };
+          const metaObj = { path: rel, startLine: start, endLine: end, ranged, ...(readMode === 'skeleton' ? { mode: 'skeleton' } : {}), ...(matchedSymbol ? { symbol: matchedSymbol } : {}) };
           fileMetas.push(metaObj);
 
           if (pastEof) {
@@ -330,14 +356,82 @@ const tools = [
             continue;
           }
 
+          const canonKey = canonPathKey(abs);
+          const fileSha = (useRereadDedup || (optCfg && optCfg.rereadDedup && ctx && ctx.sessionId && deps.readDedup))
+            ? sha256Text(cached.rawText)
+            : '';
+
+          if (useRereadDedup && fileSha) {
+            const dedupHit = deps.readDedup.check({
+              sessionId: ctx.sessionId,
+              canonPath: canonKey,
+              startLine: start,
+              endLine: end,
+              mode: readMode,
+              sha256: fileSha
+            });
+            if (dedupHit.hit) {
+              const lineCount = dedupHit.lineCount || Math.max(1, end - start + 1);
+              const stub = `[Unchanged since call #${dedupHit.prevCallId} (${rel}, lines ${start}-${end}, ${lineCount} lines). Pass force: true to re-read full content.]`;
+              const block = isSingle ? stub : `===== ${rel} (unchanged) =====\n${stub}`;
+              if (dedupHit.savedChars > block.length) {
+                savedDedupRawChars += dedupHit.savedChars;
+                savedDedupSentChars += block.length;
+              }
+              metaObj.deduplicated = true;
+              entries.push({ kind: 'fixed', block, fullLen: block.length, total: cached.total, ranged, matchedSym: matchedSymbol, metaObj });
+              continue;
+            }
+          }
+
+          if (readMode === 'skeleton' && !ranged) {
+            const astRes = await extractAstOutlineAsync(abs, cached.rawText, deps, { maxChars: Infinity }).catch(() => null);
+            const skel = buildSkeletonContent(cached.rawText, abs, astRes ? astRes.spans : null);
+            const hdr = isSingle
+              ? `File: ${rel} (${cached.total} lines, skeleton view)`
+              : `===== ${rel} (${cached.total} lines, skeleton view) =====`;
+            const block = isSingle ? `${hdr}\n\n${skel.text}` : `${hdr}\n${skel.text}`;
+            if (cached.rawText.length > skel.text.length) {
+              savedFoldRawChars += cached.rawText.length;
+              savedFoldSentChars += skel.text.length;
+            }
+            if (fileSha && ctx && ctx.sessionId && deps.readDedup) {
+              deps.readDedup.record({
+                sessionId: ctx.sessionId,
+                canonPath: canonKey,
+                startLine: start,
+                endLine: end,
+                mode: 'skeleton',
+                sha256: fileSha,
+                callId: ctx.callId,
+                lineCount: cached.total,
+                charCount: block.length
+              });
+            }
+            entries.push({ kind: 'fixed', block, fullLen: block.length, total: cached.total, ranged: false, matchedSym: '', metaObj });
+            continue;
+          }
+
+          let effLines = cached.lines;
+          if (!rawFlag && !isFullMode && !ranged) {
+            const folded = foldLongLines(cached.lines, { maxLineLen: 600 });
+            if (folded.foldedChars > 0) {
+              effLines = folded.lines;
+              savedFoldRawChars += folded.foldedChars + 1;
+              savedFoldSentChars += 1;
+            }
+          }
+
           let bodyLen = 0;
           for (let ln = start; ln <= end; ln++) {
-            bodyLen += (ln > start ? 1 : 0) + String(ln).length + 1 + cached.lines[ln - 1].length;
+            bodyLen += (ln > start ? 1 : 0) + String(ln).length + 1 + effLines[ln - 1].length;
           }
           entries.push({
             kind: 'file',
             rel,
-            lines: cached.lines,
+            canonKey,
+            fileSha,
+            lines: effLines,
             total: cached.total,
             start,
             end,
@@ -358,8 +452,12 @@ const tools = [
       }
 
       const singleEntry = isSingle ? entries[0] : null;
-      const totalChars = isSingle ? (singleEntry.ranged ? 60000 : 25000) : 60000;
-      const maxLines = isSingle ? (singleEntry.ranged ? 1000 : 350) : Infinity;
+      const singleFullCap = isEconomy ? 12000 : 25000;
+      const singleFullLines = isEconomy ? 200 : 350;
+      const rangedCap = isEconomy ? 30000 : 60000;
+      const rangedLines = isEconomy ? 500 : 1000;
+      const totalChars = isSingle ? (singleEntry.ranged ? rangedCap : singleFullCap) : rangedCap;
+      const maxLines = isSingle ? (singleEntry.ranged ? rangedLines : singleFullLines) : Infinity;
       const header = (!isSingle && failedCount > 0 && successCount > 0)
         ? `read_files: ${successCount} succeeded, ${failedCount} failed (see [error] entries below)\n\n`
         : '';
@@ -402,10 +500,28 @@ const tools = [
         });
         metaObj.endLine = actualEnd;
         entry.block = block;
+        if (entry.fileSha && ctx && ctx.sessionId && deps.readDedup) {
+          deps.readDedup.record({
+            sessionId: ctx.sessionId,
+            canonPath: entry.canonKey,
+            startLine: start,
+            endLine: end,
+            mode: readMode,
+            sha256: entry.fileSha,
+            callId: ctx.callId,
+            lineCount: Math.max(1, actualEnd - start + 1),
+            charCount: block.length
+          });
+        }
         return entry.block.length;
       });
 
       const text = header + entries.map(e => e.block).join('\n\n');
+      const tokenSavings = savedDedupRawChars > savedDedupSentChars
+        ? { rawChars: savedDedupRawChars, sentChars: savedDedupSentChars, compactor: 'rereadDedup' }
+        : (savedFoldRawChars > savedFoldSentChars
+          ? { rawChars: savedFoldRawChars, sentChars: savedFoldSentChars, compactor: 'readFold' }
+          : null);
       if (isSingle) {
         const fm = fileMetas[0];
         return {
@@ -418,7 +534,10 @@ const tools = [
             endLine: fm.endLine,
             totalLines: singleEntry.total,
             ranged: fm.ranged,
-            ...(fm.symbol ? { symbol: fm.symbol } : {})
+            ...(readMode === 'skeleton' ? { mode: 'skeleton' } : {}),
+            ...(fm.deduplicated ? { deduplicated: true } : {}),
+            ...(fm.symbol ? { symbol: fm.symbol } : {}),
+            ...(tokenSavings ? { _tokenSavings: tokenSavings } : {})
           }
         };
       }
@@ -432,7 +551,8 @@ const tools = [
           totalBytes: state.totalBytes,
           hadError: failedCount > 0,
           partialErrors: (failedCount > 0 && successCount > 0) ? failedCount : 0,
-          skippedCount: 0
+          skippedCount: 0,
+          ...(tokenSavings ? { _tokenSavings: tokenSavings } : {})
         },
         isError: allFailed,
         error: allFailed ? firstError : ''
@@ -482,22 +602,44 @@ const tools = [
       const headerEstLen = `Outline: ${rel} (200 symbols, ${totalLinesEst} lines${qSuffix})`.length;
       const bodyBudget = Math.max(0, 15000 - headerEstLen - 2 - noteStr.length);
 
-      let result;
-      if (!qNorm) {
-        result = extractFileOutline(rawText, abs, bodyBudget);
-      } else {
-        const full = extractFileOutline(rawText, abs, Infinity);
-        const kept = [];
-        let chars = 0;
-        let truncated = false;
-        for (const s of full.symbols) {
-          if (!s.toLowerCase().includes(qNorm)) continue;
-          const next = chars + (kept.length ? 1 : 0) + s.length;
-          if (kept.length >= 200 || next > bodyBudget) { truncated = true; break; }
-          kept.push(s);
-          chars = next;
+      let result = null;
+      let outlineBackend = 'regex';
+      const astFull = await extractAstOutlineAsync(abs, rawText, deps, { maxChars: qNorm ? Infinity : bodyBudget }).catch(() => null);
+      if (astFull && Array.isArray(astFull.symbols) && astFull.symbols.length > 0) {
+        outlineBackend = 'ast-grep';
+        if (!qNorm) {
+          result = astFull;
+        } else {
+          const kept = [];
+          let chars = 0;
+          let truncated = false;
+          for (const s of astFull.symbols) {
+            if (!s.toLowerCase().includes(qNorm)) continue;
+            const next = chars + (kept.length ? 1 : 0) + s.length;
+            if (kept.length >= 200 || next > bodyBudget) { truncated = true; break; }
+            kept.push(s);
+            chars = next;
+          }
+          result = { symbols: kept, truncated, totalLines: astFull.totalLines };
         }
-        result = { symbols: kept, truncated, totalLines: full.totalLines };
+      }
+      if (!result) {
+        if (!qNorm) {
+          result = extractFileOutline(rawText, abs, bodyBudget);
+        } else {
+          const full = extractFileOutline(rawText, abs, Infinity);
+          const kept = [];
+          let chars = 0;
+          let truncated = false;
+          for (const s of full.symbols) {
+            if (!s.toLowerCase().includes(qNorm)) continue;
+            const next = chars + (kept.length ? 1 : 0) + s.length;
+            if (kept.length >= 200 || next > bodyBudget) { truncated = true; break; }
+            kept.push(s);
+            chars = next;
+          }
+          result = { symbols: kept, truncated, totalLines: full.totalLines };
+        }
       }
 
       const { symbols, truncated, totalLines } = result;
@@ -505,7 +647,7 @@ const tools = [
       const header = `Outline: ${rel} (${symbols.length} symbol${symbols.length === 1 ? '' : 's'}, ${totalLines} lines${qSuffix})`;
       return {
         text: `${header}\n\n${symbols.length ? symbols.join('\n') : emptyBody}${truncated ? noteStr : ''}`,
-        meta: { path: rel, symbolCount: symbols.length, totalLines, ...(qNorm ? { query: qTrim } : {}) }
+        meta: { path: rel, symbolCount: symbols.length, totalLines, backend: outlineBackend, ...(qNorm ? { query: qTrim } : {}) }
       };
     }
   }

@@ -23,90 +23,111 @@ function decodeHtmlEntities(str) {
   });
 }
 
-function htmlToReadableText(html, baseUrl = '') {
+function htmlToReadableText(html, baseUrl = '', opts = {}) {
+  const stripChrome = opts.stripChrome !== false;
   let s = String(html ?? '');
   s = s.replace(/<!--[\s\S]*?-->/g, ' ');
-  s = s.replace(/<(script|style|svg|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, '\n');
+  s = s.replace(/<(script|style|svg|noscript|template)\b[^>]*>[\s\S]*?<\/\1>/gi, '\n');
 
-  // Preserve <pre> / <pre><code> blocks verbatim with fenced Markdown
-  const preBlocks = [];
-  s = s.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_m, inner) => {
-    let lang = '';
-    const codeTag = inner.match(/<code\b([^>]*)>/i);
-    if (codeTag && codeTag[1]) {
-      const lm = codeTag[1].match(/\b(?:language|lang)-([a-z0-9_+#.-]+)/i);
-      if (lm) lang = lm[1].toLowerCase();
+  const convertFragment = (frag) => {
+    let f = String(frag ?? '');
+    // Preserve <pre> / <pre><code> blocks verbatim with fenced Markdown
+    const preBlocks = [];
+    f = f.replace(/<pre\b[^>]*>([\s\S]*?)<\/pre>/gi, (_m, inner) => {
+      let lang = '';
+      const codeTag = inner.match(/<code\b([^>]*)>/i);
+      if (codeTag && codeTag[1]) {
+        const lm = codeTag[1].match(/\b(?:language|lang)-([a-z0-9_+#.-]+)/i);
+        if (lm) lang = lm[1].toLowerCase();
+      }
+      let code = inner.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
+      code = decodeHtmlEntities(code).replace(/\r\n/g, '\n');
+      const codeLines = code.split('\n');
+      while (codeLines.length && !codeLines[0].trim()) codeLines.shift();
+      while (codeLines.length && !codeLines[codeLines.length - 1].trim()) codeLines.pop();
+      const fence = codeLines.some(l => l.includes('```')) ? '~~~~' : '```';
+      const token = `\uE000PRE_${preBlocks.length}\uE001`;
+      preBlocks.push(`${fence}${lang}\n${codeLines.join('\n')}\n${fence}`);
+      return `\n\n${token}\n\n`;
+    });
+
+    // Preserve headings as Markdown # .. ######
+    f = f.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, level, inner) => {
+      const clean = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+      if (!clean) return '\n';
+      return `\n\n${'#'.repeat(Number(level))} ${clean}\n\n`;
+    });
+
+    // Preserve <a href="...">text</a> as Markdown links
+    f = f.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (_m, attrs, inner) => {
+      const text = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+      const hm = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const rawHref = hm ? decodeHtmlEntities((hm[1] ?? hm[2] ?? hm[3] ?? '').trim()) : '';
+      if (!rawHref || rawHref.startsWith('#') || /^(?:javascript|data|vbscript):/i.test(rawHref)) {
+        return text;
+      }
+      let resolvedHref = rawHref;
+      if (baseUrl) {
+        try { resolvedHref = new URL(rawHref, baseUrl).toString(); } catch {}
+      }
+      if (!text) return resolvedHref;
+      if (text === resolvedHref) return text;
+      return `[${text}](${resolvedHref})`;
+    });
+
+    // Preserve inline <code>...</code>
+    f = f.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner) => {
+      const clean = decodeHtmlEntities(inner.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+      if (!clean) return '';
+      return clean.includes('`') ? `\`\` ${clean} \`\`` : `\`${clean}\``;
+    });
+
+    f = f.replace(/<br\s*\/?>/gi, '\n');
+    f = f.replace(/<li\b[^>]*>/gi, '\n- ');
+    f = f.replace(/<\/(p|div|li|tr|h[1-6]|section|article|header|footer|nav|main|aside|blockquote|pre|dt|dd|table)>/gi, '\n');
+    f = f.replace(/<(p|div|tr)\b[^>]*>/gi, '\n');
+    f = f.replace(/<[^>]+>/g, '');
+    f = decodeHtmlEntities(f);
+
+    const lines = f.split(/\r?\n/);
+    const out = [];
+    let blankRun = 0;
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      const preMatch = trimmed.match(/^\uE000PRE_(\d+)\uE001$/);
+      if (preMatch) {
+        blankRun = 0;
+        out.push(preBlocks[Number(preMatch[1])]);
+        continue;
+      }
+      const cleanLine = rawLine.replace(/[ \t]+/g, ' ').trim();
+      if (!cleanLine) {
+        blankRun++;
+        if (blankRun <= 2) out.push('');
+      } else {
+        blankRun = 0;
+        out.push(cleanLine);
+      }
     }
-    let code = inner.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '');
-    code = decodeHtmlEntities(code).replace(/\r\n/g, '\n');
-    const codeLines = code.split('\n');
-    while (codeLines.length && !codeLines[0].trim()) codeLines.shift();
-    while (codeLines.length && !codeLines[codeLines.length - 1].trim()) codeLines.pop();
-    const fence = codeLines.some(l => l.includes('```')) ? '~~~~' : '```';
-    const token = `\uE000PRE_${preBlocks.length}\uE001`;
-    preBlocks.push(`${fence}${lang}\n${codeLines.join('\n')}\n${fence}`);
-    return `\n\n${token}\n\n`;
-  });
+    return out.join('\n').trim();
+  };
 
-  // Preserve headings as Markdown # .. ######
-  s = s.replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, level, inner) => {
-    const clean = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-    if (!clean) return '\n';
-    return `\n\n${'#'.repeat(Number(level))} ${clean}\n\n`;
-  });
+  if (!stripChrome) {
+    return convertFragment(s);
+  }
 
-  // Preserve <a href="...">text</a> as Markdown links
-  s = s.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (_m, attrs, inner) => {
-    const text = decodeHtmlEntities(inner.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-    const hm = attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-    const rawHref = hm ? decodeHtmlEntities((hm[1] ?? hm[2] ?? hm[3] ?? '').trim()) : '';
-    if (!rawHref || rawHref.startsWith('#') || /^(?:javascript|data|vbscript):/i.test(rawHref)) {
-      return text;
-    }
-    let resolvedHref = rawHref;
-    if (baseUrl) {
-      try { resolvedHref = new URL(rawHref, baseUrl).toString(); } catch {}
-    }
-    if (!text) return resolvedHref;
-    if (text === resolvedHref) return text;
-    return `[${text}](${resolvedHref})`;
-  });
+  const stripped = s.replace(/<(nav|footer|aside|header|form)\b[^>]*>[\s\S]*?<\/\1>/gi, '\n');
+  const fullClean = convertFragment(stripped);
 
-  // Preserve inline <code>...</code>
-  s = s.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_m, inner) => {
-    const clean = decodeHtmlEntities(inner.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
-    if (!clean) return '';
-    return clean.includes('`') ? `\`\` ${clean} \`\`` : `\`${clean}\``;
-  });
-
-  s = s.replace(/<br\s*\/?>/gi, '\n');
-  s = s.replace(/<li\b[^>]*>/gi, '\n- ');
-  s = s.replace(/<\/(p|div|li|tr|h[1-6]|section|article|header|footer|nav|main|aside|blockquote|pre|dt|dd|table)>/gi, '\n');
-  s = s.replace(/<(p|div|tr)\b[^>]*>/gi, '\n');
-  s = s.replace(/<[^>]+>/g, '');
-  s = decodeHtmlEntities(s);
-
-  const lines = s.split(/\r?\n/);
-  const out = [];
-  let blankRun = 0;
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    const preMatch = trimmed.match(/^\uE000PRE_(\d+)\uE001$/);
-    if (preMatch) {
-      blankRun = 0;
-      out.push(preBlocks[Number(preMatch[1])]);
-      continue;
-    }
-    const cleanLine = rawLine.replace(/[ \t]+/g, ' ').trim();
-    if (!cleanLine) {
-      blankRun++;
-      if (blankRun <= 2) out.push('');
-    } else {
-      blankRun = 0;
-      out.push(cleanLine);
+  const mainMatch = stripped.match(/<main\b[^>]*>([\s\S]*?)<\/main>/i)
+    || stripped.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
+  if (mainMatch && mainMatch[1]) {
+    const mainClean = convertFragment(mainMatch[1]);
+    if (mainClean.length >= 300 && mainClean.length >= Math.floor(fullClean.length * 0.25)) {
+      return mainClean;
     }
   }
-  return out.join('\n').trim();
+  return fullClean;
 }
 
 function fetchUrl(url, hops = 0, maxDownloadBytes = 500000, totalTimeoutMs = 30000, deadlineMs = 0, ioDeps = {}) {
@@ -241,7 +262,9 @@ const tools = [
         if (offset !== undefined && (!Number.isInteger(offset) || offset < 0)) {
           throw new Error('offset must be a non-negative integer');
         }
-        const cap = max_chars !== undefined ? max_chars : 25000;
+        const optCfg = (deps && typeof deps.getOptimizerConfig === 'function') ? deps.getOptimizerConfig() : null;
+        const defaultCap = (optCfg && optCfg.budgetMode === 'economy') ? 15000 : 25000;
+        const cap = max_chars !== undefined ? max_chars : defaultCap;
         const effOffset = offset !== undefined ? offset : 0;
         let res = null;
         if (!raw && deps && deps.backends && typeof deps.backends.fetchWebContent === 'function') {
@@ -253,7 +276,18 @@ const tools = [
         }
         const providerTag = res.provider ? `, via ${res.provider}` : '';
         const isHtml = /text\/html|application\/xhtml/i.test(res.contentType || '');
-        const fullText = (!raw && isHtml) ? htmlToReadableText(res.body, res.finalUrl || url) : res.body;
+        const stripChrome = !raw
+          && (!optCfg || (optCfg.budgetMode !== 'full' && (!optCfg.builtinCompactor || optCfg.builtinCompactor.enabled !== false && optCfg.builtinCompactor.stripWebChrome !== false)));
+        const fullText = (!raw && isHtml)
+          ? htmlToReadableText(res.body, res.finalUrl || url, { stripChrome })
+          : res.body;
+        let webSavings = null;
+        if (!raw && isHtml && stripChrome) {
+          const unstripped = htmlToReadableText(res.body, res.finalUrl || url, { stripChrome: false });
+          if (unstripped.length > fullText.length) {
+            webSavings = { rawChars: unstripped.length, sentChars: fullText.length, compactor: 'webClean' };
+          }
+        }
         const totalChars = fullText.length;
         const offsetTag = effOffset > 0 ? `, offset ${effOffset.toLocaleString('en-US')}` : '';
         const header = `URL: ${res.finalUrl} (HTTP ${res.statusCode}, ${res.contentType || 'unknown'}${isHtml && !raw ? ', extracted text' : ''}${providerTag}${offsetTag})`;
@@ -290,7 +324,8 @@ const tools = [
             totalChars,
             ...(res.provider ? { provider: res.provider } : {}),
             ...(effOffset > 0 ? { offset: effOffset } : {}),
-            ...(nextOffset !== null ? { nextOffset } : {})
+            ...(nextOffset !== null ? { nextOffset } : {}),
+            ...(webSavings ? { _tokenSavings: webSavings } : {})
           },
           isError: isHttpErr,
           error: isHttpErr ? `HTTP ${res.statusCode}: ${res.finalUrl}` : ''

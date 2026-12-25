@@ -18,6 +18,7 @@ const {
 } = require('./shared/runner');
 const { deriveToolMetadata } = require('./shared/metadata');
 const { createPromptsAndResources } = require('./prompts-resources');
+const { createReadDedup } = require('../telemetry/read-dedup');
 
 // Core tool modules
 const fileReadMod = require('./core/file-read');
@@ -119,6 +120,9 @@ function createToolRegistry({
   backends = null,
   lsp = null,
   hasEnabledLsp = () => false,
+  hasGitRepo = () => true,
+  getOptimizerConfig = () => null,
+  ricogateMcpHome = '',
   nextCallId
 }) {
   const DEFAULT_FALLBACK_PROFILE = {
@@ -201,6 +205,8 @@ function createToolRegistry({
     onJobsChanged,
     onJobActivity,
     getCliRunner: () => cliRunner,
+    getOptimizerConfig,
+    ricogateMcpHome,
     now
   });
 
@@ -344,9 +350,13 @@ function createToolRegistry({
   }
 
   async function runSingleToolCore(tool, normalizedArgs, subCtx, projectRoot, canonicalRoot) {
-    const raw = await tool.run(normalizedArgs, subCtx);
+    const execCtx = subCtx && typeof subCtx === 'object'
+      ? { ...subCtx, rawOutput: !!normalizedArgs?.raw_output }
+      : { rawOutput: !!normalizedArgs?.raw_output };
+    const raw = await tool.run(normalizedArgs, execCtx);
     if (tool.write || tool.clearDedupOnRun) {
       runner.clearCommandDedupCache();
+      readDedup.clear();
     }
     const isRich = raw && typeof raw === 'object' && typeof raw.text === 'string';
     const rawText = isRich ? raw.text : String(raw);
@@ -369,6 +379,7 @@ function createToolRegistry({
   }
 
   const recentEditLedger = new Map();
+  const readDedup = createReadDedup({ now });
 
   const deps = {
     pathGuard,
@@ -406,7 +417,9 @@ function createToolRegistry({
     subcallMinIntervalMs,
     fetchUrl,
     backends,
-    lsp
+    lsp,
+    getOptimizerConfig,
+    readDedup
   };
 
   TOOLS = ALL_TOOL_SPECS.map(spec => ({
@@ -477,7 +490,7 @@ function createToolRegistry({
   function isToolVisibleInProfile(t, { profile, effReadOnly, effDisableShell, disabledTools, skipJail, visiblePresets, scopes }) {
     if (isToolBlockedByProfile(t, profile)) return false;
     const hasDetachable = hasDetachableToolsActive(profile, visiblePresets, disabledTools, effReadOnly);
-    if (isToolPolicyHidden(t, { effReadOnly, effDisableShell, skipJail, visiblePresets, activeJobsCount: runner.jobs.size, hasDetachable, hasEnabledLsp: !!hasEnabledLsp() })) {
+    if (isToolPolicyHidden(t, { effReadOnly, effDisableShell, skipJail, visiblePresets, activeJobsCount: runner.jobs.size, hasDetachable, hasEnabledLsp: !!hasEnabledLsp(), hasGitRepo: !!hasGitRepo() })) {
       return false;
     }
     if (disabledTools.has(t.name)) return false;
@@ -502,7 +515,8 @@ function createToolRegistry({
       visiblePresets,
       activeJobsCount: runner.jobs.size,
       hasDetachable,
-      hasEnabledLsp: !!hasEnabledLsp()
+      hasEnabledLsp: !!hasEnabledLsp(),
+      hasGitRepo: !!hasGitRepo()
     });
     return {
       profileBlocked,
@@ -533,12 +547,53 @@ function createToolRegistry({
     return out;
   }
 
+  function compactDescriptionForEconomy(rawDesc, maxLen = 110) {
+    const s = String(rawDesc || '').trim();
+    if (s.length <= maxLen) return s;
+    let compact = s
+      .replace(/\s*\((?:e\.g\.|for example|defaults? to|optional|mutually exclusive|cannot be|up to|when |pass |use |see )[^()]*\)/gi, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    const firstSentence = compact.match(/^[^.!?]+[.!?]/);
+    if (firstSentence && firstSentence[0].length >= 16 && firstSentence[0].length <= maxLen) {
+      compact = firstSentence[0].trim();
+    }
+    if (compact.length > maxLen) {
+      compact = compact.slice(0, maxLen - 1).trimEnd() + '…';
+    }
+    return compact || s.slice(0, 40);
+  }
+
+  function compactSchemaForEconomy(schema) {
+    if (!schema || typeof schema !== 'object' || Array.isArray(schema)) return schema;
+    const out = { ...schema };
+    if (typeof out.description === 'string' && out.description.length > 68) {
+      out.description = compactDescriptionForEconomy(out.description, 68);
+    }
+    if (out.properties && typeof out.properties === 'object') {
+      const nextProps = {};
+      for (const [k, v] of Object.entries(out.properties)) {
+        nextProps[k] = compactSchemaForEconomy(v);
+      }
+      out.properties = nextProps;
+    }
+    if (out.items && typeof out.items === 'object') {
+      out.items = compactSchemaForEconomy(out.items);
+    }
+    if (Array.isArray(out.oneOf)) {
+      out.oneOf = out.oneOf.map(compactSchemaForEconomy);
+    }
+    return out;
+  }
+
   function toolList(authCtx = null) {
     const disabledTools = getDisabledTools();
     const skipJail = isSkipJail();
     const { profile, effReadOnly, effDisableShell } = getEffectivePolicy();
     const visiblePresets = getVisiblePresetEntries(effReadOnly);
     const scopes = authCtx && authCtx.scopes ? authCtx.scopes : null;
+    const optCfg = typeof getOptimizerConfig === 'function' ? getOptimizerConfig() : null;
+    const useCompactSchemas = !!(optCfg && optCfg.compactSchemas);
     return TOOLS.filter(t => isToolVisibleInProfile(t, {
       profile,
       effReadOnly,
@@ -547,24 +602,28 @@ function createToolRegistry({
       skipJail,
       visiblePresets,
       scopes
-    })).map(t => ({
-      name: t.name,
-      title: FRIENDLY_TOOL_NAMES[t.name] || t.name,
-      description: typeof t.formatDescription === 'function'
+    })).map(t => {
+      const fullDesc = typeof t.formatDescription === 'function'
         ? t.formatDescription(t.description, { visiblePresets, formatPresetsListForDescription })
-        : t.description,
-      inputSchema: enforceStrictObjectSchema(t.inputSchema),
-      annotations: t.annotations ? { ...t.annotations } : (
-        READ_ONLY_TOOLS.has(t.name)
-          ? { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: t.name === 'fetch_url' }
-          : {
-              readOnlyHint: false,
-              destructiveHint: DESTRUCTIVE_TOOLS.has(t.name),
-              idempotentHint: IDEMPOTENT_TOOLS.has(t.name),
-              openWorldHint: false
-            }
-      )
-    }));
+        : t.description;
+      const strictSchema = enforceStrictObjectSchema(t.inputSchema);
+      return {
+        name: t.name,
+        title: FRIENDLY_TOOL_NAMES[t.name] || t.name,
+        description: useCompactSchemas ? compactDescriptionForEconomy(fullDesc, 120) : fullDesc,
+        inputSchema: useCompactSchemas ? compactSchemaForEconomy(strictSchema) : strictSchema,
+        annotations: t.annotations ? { ...t.annotations } : (
+          READ_ONLY_TOOLS.has(t.name)
+            ? { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: t.name === 'fetch_url' }
+            : {
+                readOnlyHint: false,
+                destructiveHint: DESTRUCTIVE_TOOLS.has(t.name),
+                idempotentHint: IDEMPOTENT_TOOLS.has(t.name),
+                openWorldHint: false
+              }
+        )
+      };
+    });
   }
 
   async function callToolDetailed(name, toolArgs, sessionId, source, userAgent, authCtx = null, opts = {}) {
@@ -680,6 +739,7 @@ function createToolRegistry({
     stopAllJobs: runner.stopAllJobs,
     resetJobs: runner.resetJobs,
     clearCommandDedupCache: runner.clearCommandDedupCache,
+    clearReadDedupCache: readDedup.clear,
     runPresetDirect: runner.runPresetArgv,
     buildDotnetArgv: dotnetMod.buildDotnetArgv,
     resolveDotnetTarget: (rawTarget, profile, opts) => dotnetMod.resolveDotnetTarget(pathGuard, rawTarget, profile, opts),

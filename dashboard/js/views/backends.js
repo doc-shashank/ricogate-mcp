@@ -1,18 +1,20 @@
 // Backend Tab: Configurable Backend Services (Tier-1 Binaries + Tier-2 Providers) & Optional LSP Support
 
-let backendSection = 'services'; // 'services' | 'lsp'
+let backendSection = 'services'; // 'services' | 'lsp' | 'optimizer'
 let backendServicesScope = 'global'; // 'global' | 'workspace'
+let backendOptimizerScope = 'global'; // 'global' | 'workspace'
 let backendStatusCache = null;
 let backendStatusInFlight = false;
 let backendAddCustomLspOpen = false;
 
 function setBackendSection(sec){
-  const next = sec === 'lsp' ? 'lsp' : 'services';
+  const next = sec === 'lsp' ? 'lsp' : (sec === 'optimizer' ? 'optimizer' : 'services');
   backendSection = next;
   if (typeof document === 'undefined') return;
   const pairs = [
     ['services', 'backendRailServices', 'backendPanelServices'],
-    ['lsp', 'backendRailLsp', 'backendPanelLsp']
+    ['lsp', 'backendRailLsp', 'backendPanelLsp'],
+    ['optimizer', 'backendRailOptimizer', 'backendPanelOptimizer']
   ];
   for (const [k, btnId, panelId] of pairs) {
     const isAct = k === next;
@@ -39,6 +41,11 @@ function setBackendServicesScope(scope){
   if (backendStatusCache) renderBackendServicesPanel(backendStatusCache);
 }
 
+function setBackendOptimizerScope(scope){
+  backendOptimizerScope = scope === 'workspace' ? 'workspace' : 'global';
+  if (backendStatusCache) renderBackendOptimizerPanel(backendStatusCache);
+}
+
 async function refreshBackendStatus(opts){
   if (typeof document === 'undefined') return null;
   if (backendStatusInFlight && !(opts && opts.force)) return backendStatusCache;
@@ -54,8 +61,10 @@ async function refreshBackendStatus(opts){
   } catch (e) {
     const sv = document.getElementById('backendServicesBody');
     const lp = document.getElementById('backendLspBody');
+    const op = document.getElementById('backendOptimizerBody');
     if (sv && !backendStatusCache) sv.innerHTML = '<div class="muted" style="padding:18px;">Could not load backend status: ' + esc(e.message) + '</div>';
     if (lp && !backendStatusCache) lp.innerHTML = '<div class="muted" style="padding:18px;">Could not load LSP status: ' + esc(e.message) + '</div>';
+    if (op && !backendStatusCache) op.innerHTML = '<div class="muted" style="padding:18px;">Could not load optimizer status: ' + esc(e.message) + '</div>';
     return null;
   } finally {
     backendStatusInFlight = false;
@@ -66,6 +75,7 @@ function renderBackendStatus(data){
   if (typeof document === 'undefined' || !data) return;
   renderBackendServicesPanel(data);
   renderBackendLspPanel(data);
+  renderBackendOptimizerPanel(data);
 }
 
 function formatBackendBinaryBadge(b){
@@ -698,6 +708,366 @@ async function deleteCustomLspServer(langId, btn){
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Could not delete custom LSP');
     showToast('Deleted custom LSP "' + langId + '"', 'ok');
+    await refreshBackendStatus({ force: true });
+  } catch (e) {
+    showToast(e.message, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Backend -> Optimizer (Budget Presets, Tier-0 Compactor, Optional RTK Plugin)
+// ---------------------------------------------------------------------------
+
+function formatRtkStatusBadge(probe, install){
+  if (install && install.installing) return '<span class="pill warn">Downloading…</span>';
+  if (probe && probe.installed) {
+    if (probe.source === 'custom') return '<span class="pill ok">Custom · Ready</span>';
+    if (probe.source === 'managed') return '<span class="pill ok">Managed · Ready</span>';
+    return '<span class="pill ok">PATH · Ready</span>';
+  }
+  if (probe && probe.source === 'custom-missing') return '<span class="pill err">Custom Missing</span>';
+  return '<span class="pill info">Not Installed</span>';
+}
+
+function renderBackendOptimizerPanel(data){
+  if (typeof document === 'undefined' || !data) return;
+  const body = document.getElementById('backendOptimizerBody');
+  if (!body) return;
+  const opt = data.optimizer || {};
+  const g = opt.global || { budgetMode: 'balanced', builtinCompactor: { enabled: true }, rtk: { enabled: false, scope: 'shell_and_presets', customPath: '' } };
+  const w = opt.workspace || { budgetMode: 'inherit', builtinCompactorEnabled: null, rtkEnabled: null, rtkScope: 'inherit', rtkCustomPath: '', rereadDedup: null };
+  const eff = opt.effective || { budgetMode: 'balanced', builtinCompactor: { enabled: true }, rtk: { enabled: false, scope: 'shell_and_presets', customPath: '' }, rereadDedup: false };
+  const probe = opt.rtkProbe || { installed: false, source: 'missing', path: '', version: '', error: '' };
+  const install = opt.rtkInstall || { installing: false, progress: '', error: '' };
+  const savings = opt.savings || { savedTokens: 0, savingsPct: 0, savingsBySource: {} };
+  const isWsScope = backendOptimizerScope === 'workspace';
+
+  const topBarHtml =
+    '<div class="backend-top-bar">' +
+      '<div class="backend-top-info">' +
+        '<h3>Token Optimizer</h3>' +
+        '<p class="muted">Reduce LLM token consumption across tool schemas, command logs, diffs, web pages, and repeated reads. Core Tier-0 compaction is zero-dependency; RTK is an optional Tier-1 plugin.</p>' +
+      '</div>' +
+      '<div class="tun-group backend-scope-switch" role="tablist" aria-label="Optimizer Configuration Scope">' +
+        '<button type="button" role="tab" class="tun-btn' + (!isWsScope ? ' active' : '') + '" aria-selected="' + (!isWsScope ? 'true' : 'false') + '" onclick="setBackendOptimizerScope(\'global\')">Global Defaults</button>' +
+        '<button type="button" role="tab" class="tun-btn' + (isWsScope ? ' active' : '') + '" aria-selected="' + (isWsScope ? 'true' : 'false') + '" onclick="setBackendOptimizerScope(\'workspace\')">This Workspace</button>' +
+      '</div>' +
+    '</div>';
+
+  // Live Session Savings Strip
+  const sourceLabels = {
+    builtin: 'Built-in',
+    rtk: 'RTK',
+    webClean: 'Web Clean',
+    gitCompact: 'Git',
+    findGroup: 'Find',
+    readFold: 'Read Fold',
+    rereadDedup: 'Re-Read Dedup'
+  };
+  const srcObj = savings.savingsBySource || {};
+  const srcPills = Object.keys(sourceLabels)
+    .filter(k => Number(srcObj[k]) > 0)
+    .map(k => '<span class="pill ok">' + esc(sourceLabels[k]) + ': ~' + esc(formatCompactTokens(srcObj[k])) + '</span>')
+    .join('');
+  const savingsStripHtml =
+    '<div class="card opt-savings-strip">' +
+      '<div class="opt-savings-main">' +
+        '<span class="opt-savings-title">Live Workspace Savings</span>' +
+        '<strong class="opt-savings-val">~' + esc(formatCompactTokens(savings.savedTokens || 0)) + ' tokens saved</strong>' +
+        (Number(savings.savingsPct) > 0 ? '<span class="pill ok">' + esc(savings.savingsPct) + '% reduction</span>' : '<span class="muted" style="font-size:11.5px;">Run commands, reads, or fetches to accumulate live savings</span>') +
+      '</div>' +
+      (srcPills ? '<div class="opt-source-pills">' + srcPills + '</div>' : '') +
+    '</div>';
+
+  // Budget Mode Card
+  const activeModeVal = isWsScope ? (w.budgetMode || 'inherit') : (g.budgetMode || 'balanced');
+  const modeMeta = {
+    economy: 'Aggressive caps (12 KB reads / 10 KB exec), compact tool schemas, grouped find_files, -U1 diffs, and session re-read dedup.',
+    balanced: 'Default. Lossless CR collapse, repeat folding, passing-test compaction, HTML nav stripping, diffstat overflow, and RLE git blame.',
+    full: 'Disables built-in compaction and HTML chrome stripping; returns full standard output caps (RTK stays opt-in).'
+  };
+  const modeButtons = (isWsScope ? [['inherit', 'Inherit (' + (g.budgetMode || 'balanced') + ')']] : [])
+    .concat([['economy', 'Economy'], ['balanced', 'Balanced'], ['full', 'Full']])
+    .map(([val, label]) =>
+      '<button type="button" role="tab" class="tun-btn' + (activeModeVal === val ? ' active' : '') + '" aria-selected="' + (activeModeVal === val ? 'true' : 'false') + '" onclick="saveOptimizerBudgetMode(\'' + val + '\')">' + esc(label) + '</button>'
+    ).join('');
+  const budgetCardHtml =
+    '<div class="card">' +
+      '<div class="card-header">' +
+        '<div class="card-title">Token Budget Mode</div>' +
+        '<span class="pill info">Effective: ' + esc(eff.budgetMode || 'balanced') + '</span>' +
+      '</div>' +
+      '<div class="opt-budget-controls">' +
+        '<div class="tun-group" role="tablist" aria-label="Token Budget Mode">' + modeButtons + '</div>' +
+        '<p class="muted" style="margin:8px 0 0;font-size:12px;">' + esc(modeMeta[eff.budgetMode] || modeMeta.balanced) + '</p>' +
+      '</div>' +
+    '</div>';
+
+  // Built-in Tier-0 Compactor Card
+  const bGlobal = g.builtinCompactor || {};
+  const bWsState = w.builtinCompactorEnabled;
+  const builtinChecked = isWsScope ? (bWsState !== null ? bWsState : !!bGlobal.enabled) : !!bGlobal.enabled;
+  const dedupVal = isWsScope ? w.rereadDedup : g.rereadDedup;
+  const dedupChecked = eff.rereadDedup === true;
+  const builtinCardHtml =
+    '<div class="card">' +
+      '<div class="card-header">' +
+        '<div class="card-title">Built-in Compactor (Tier-0 · Zero Dependency)</div>' +
+        '<span class="pill ' + (eff.builtinCompactor?.enabled ? 'ok' : 'info') + '">' + (eff.builtinCompactor?.enabled ? 'Active' : 'Off') + '</span>' +
+      '</div>' +
+      '<div class="toggle-item" style="padding-top:0;">' +
+        '<div class="toggle-meta">' +
+          '<div class="t-title">Enable Built-in Output Compaction</div>' +
+          '<div class="t-desc">Applies lossless CR collapse, repeat folding, and failure-first test/build/web compaction before output slicing. Always bypassable via <code>raw_output: true</code>.</div>' +
+        '</div>' +
+        '<label class="switch">' +
+          '<input type="checkbox" id="optBuiltinMasterCb"' + (builtinChecked ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'enabled\', this.checked)">' +
+          '<span class="slider"></span>' +
+        '</label>' +
+      '</div>' +
+      (!isWsScope
+        ? '<div class="opt-compactor-checks">' +
+            '<label class="opt-check"><input type="checkbox"' + (bGlobal.collapseCr !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'collapseCr\', this.checked)"> Collapse <code>\\r</code> progress bars &amp; spinners</label>' +
+            '<label class="opt-check"><input type="checkbox"' + (bGlobal.foldRepeats !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'foldRepeats\', this.checked)"> Fold consecutive repeated lines</label>' +
+            '<label class="opt-check"><input type="checkbox"' + (bGlobal.compactTests !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'compactTests\', this.checked)"> Failure-first test runner compaction (node, pytest, cargo, jest/vitest, go, dotnet)</label>' +
+            '<label class="opt-check"><input type="checkbox"' + (bGlobal.compactLintBuild !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'compactLintBuild\', this.checked)"> Compact Cargo crate lists &amp; repeated lint/compiler diagnostics</label>' +
+            '<label class="opt-check"><input type="checkbox"' + (bGlobal.stripWebChrome !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'stripWebChrome\', this.checked)"> Strip <code>&lt;nav&gt;/&lt;footer&gt;/&lt;aside&gt;</code> chrome in <code>fetch_url</code></label>' +
+          '</div>'
+        : '<div class="muted" style="font-size:11.5px;margin-top:6px;">Granular Tier-0 rules inherit from Global Defaults. ' + (bWsState !== null ? '<button type="button" class="btn" style="padding:2px 7px;font-size:11px;margin-left:6px;" onclick="saveOptimizerBuiltinToggle(\'enabled\', null)">Reset to Inherit</button>' : '') + '</div>') +
+      '<div class="toggle-item" style="border-bottom:none;padding-bottom:0;margin-top:6px;">' +
+        '<div class="toggle-meta">' +
+          '<div class="t-title">Session File Re-Read Deduplication</div>' +
+          '<div class="t-desc">Returns a compact unchanged stub if the same file slice is re-read unchanged in the same session (auto-ON in Economy; bypass via <code>force: true</code>).' + (dedupVal !== null ? ' <button type="button" class="btn" style="padding:1px 6px;font-size:10.5px;margin-left:4px;" onclick="saveOptimizerRereadDedup(null)">Auto</button>' : '') + '</div>' +
+        '</div>' +
+        '<label class="switch">' +
+          '<input type="checkbox" id="optRereadDedupCb"' + (dedupChecked ? ' checked' : '') + ' onchange="saveOptimizerRereadDedup(this.checked)">' +
+          '<span class="slider"></span>' +
+        '</label>' +
+      '</div>' +
+    '</div>';
+
+  // Optional RTK Tier-1 Plugin Card
+  const rtkEnabledVal = isWsScope ? (w.rtkEnabled !== null ? w.rtkEnabled : !!g.rtk?.enabled) : !!g.rtk?.enabled;
+  const rtkScopeVal = isWsScope ? (w.rtkScope || 'inherit') : (g.rtk?.scope || 'shell_and_presets');
+  const rtkPathVal = isWsScope ? (w.rtkCustomPath || '') : (g.rtk?.customPath || '');
+  const rtkScopeButtons = (isWsScope ? [['inherit', 'Inherit']] : [])
+    .concat([['shell_and_presets', 'Shell + Presets & Profiles'], ['shell_only', 'Shell Only']])
+    .map(([val, label]) =>
+      '<button type="button" role="tab" class="tun-btn' + (rtkScopeVal === val ? ' active' : '') + '" aria-selected="' + (rtkScopeVal === val ? 'true' : 'false') + '" onclick="saveOptimizerRtkScope(\'' + val + '\')">' + esc(label) + '</button>'
+    ).join('');
+
+  const rtkCardHtml =
+    '<div class="card">' +
+      '<div class="card-header">' +
+        '<div class="card-title">RTK — Rust Token Killer (Optional Tier-1 Plugin)</div>' +
+        formatRtkStatusBadge(probe, install) +
+      '</div>' +
+      '<div class="toggle-item" style="padding-top:0;">' +
+        '<div class="toggle-meta">' +
+          '<div class="t-title">Enable RTK Compression (Opt-In)</div>' +
+          '<div class="t-desc">Routes eligible CLI commands through <code>rtk</code> for 60–90% output savings. Never wraps <code>git.js</code> before Secret Guard; silently falls back to Tier-0 if unsupported or on pipes/redirects.</div>' +
+        '</div>' +
+        '<label class="switch">' +
+          '<input type="checkbox" id="optRtkEnabledCb"' + (rtkEnabledVal ? ' checked' : '') + ' onchange="saveOptimizerRtkToggle(this.checked)">' +
+          '<span class="slider"></span>' +
+        '</label>' +
+      '</div>' +
+      '<div class="backend-runtime-strip" style="margin:8px 0;">' +
+        '<span>Binary: <code class="mono">' + esc(probe.path || '(not detected)') + '</code></span>' +
+        (probe.version ? '<span class="muted">· ' + esc(probe.version) + '</span>' : '') +
+        (probe.error ? '<span class="backend-install-err">· ' + esc(probe.error) + '</span>' : '') +
+      '</div>' +
+      (install.installing
+        ? '<div class="backend-install-progress" style="margin-bottom:8px;"><span>' + esc(install.progress || 'Downloading RTK…') + '</span></div>'
+        : '') +
+      (install.error
+        ? '<div class="backend-install-err" style="margin-bottom:8px;">Install error: ' + esc(install.error) + '</div>'
+        : '') +
+      '<div class="backend-card-actions" style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+        '<button type="button" class="btn" id="optRtkProbeBtn" onclick="probeRtkBackend(this)">Test</button>' +
+        '<button type="button" class="btn btn-primary" id="optRtkInstallBtn"' + (install.installing ? ' disabled' : '') + ' onclick="installRtkBackend(this)">' + (probe.source === 'managed' ? 'Re-Download Managed RTK' : 'Download RTK') + '</button>' +
+        (probe.source === 'managed' ? '<button type="button" class="btn btn-danger-ghost" id="optRtkUninstallBtn" onclick="uninstallRtkBackend(this)">Remove Managed</button>' : '') +
+        (isWsScope && w.rtkEnabled !== null ? '<button type="button" class="btn" onclick="saveOptimizerRtkToggle(null)">Reset Toggle to Inherit</button>' : '') +
+      '</div>' +
+      '<div style="margin-bottom:10px;">' +
+        '<div class="profile-field-label" style="margin-bottom:4px;">Wrapping Scope</div>' +
+        '<div class="tun-group" role="tablist" aria-label="RTK Wrapping Scope">' + rtkScopeButtons + '</div>' +
+      '</div>' +
+      '<div style="margin-bottom:8px;">' +
+        '<label class="profile-field-label" for="optRtkCustomPathInput" style="margin-bottom:4px;">Custom Binary Path (optional)</label>' +
+        '<div class="input-row">' +
+          '<input type="text" class="input-text mono" id="optRtkCustomPathInput" value="' + esc(rtkPathVal) + '" placeholder="Auto-detect managed ~/.ricogate-mcp/bin/rtk or system PATH">' +
+          '<button type="button" class="btn" onclick="browseRtkCustomPath()">Browse</button>' +
+          '<button type="button" class="btn btn-primary" onclick="saveOptimizerRtkCustomPath(this)">Save</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="backend-sec-note muted">Privacy &amp; Safety: Ricogate always spawns <code>rtk</code> with <code>RTK_TELEMETRY_DISABLED=1</code>, preserves <code>shell: false</code> on presets/profiles, and redacts secrets &amp; host paths after execution.</div>' +
+    '</div>';
+
+  body.innerHTML = topBarHtml + savingsStripHtml + budgetCardHtml + builtinCardHtml + rtkCardHtml;
+}
+
+async function postOptimizerConfig(payload){
+  const res = await apiFetch('/api/backends/optimizer', {
+    method: 'POST',
+    json: { scope: backendOptimizerScope, workspaceId: selectedWorkspaceId, ...payload }
+  });
+  const d = await res.json();
+  if (!res.ok || !d.success) throw new Error(d.error || 'Could not update optimizer config');
+  if (backendStatusCache && d.optimizer) {
+    backendStatusCache.optimizer = d.optimizer;
+    renderBackendOptimizerPanel(backendStatusCache);
+  } else {
+    await refreshBackendStatus({ force: true });
+  }
+  return d;
+}
+
+async function saveOptimizerBudgetMode(mode){
+  try {
+    await postOptimizerConfig({ budgetMode: mode });
+    showToast('Token budget mode updated to ' + mode, 'ok');
+  } catch (e) {
+    showToast(e.message, 'err');
+  }
+}
+
+async function saveOptimizerBuiltinToggle(field, value){
+  try {
+    if (backendOptimizerScope === 'workspace') {
+      await postOptimizerConfig({ builtinCompactorEnabled: value });
+    } else {
+      await postOptimizerConfig({ builtinCompactor: { [field]: !!value } });
+    }
+    showToast('Built-in compactor updated', 'ok');
+  } catch (e) {
+    showToast(e.message, 'err');
+  }
+}
+
+async function saveOptimizerRereadDedup(value){
+  try {
+    await postOptimizerConfig({ rereadDedup: value });
+    showToast('Re-read deduplication updated', 'ok');
+  } catch (e) {
+    showToast(e.message, 'err');
+  }
+}
+
+async function saveOptimizerRtkToggle(enabled){
+  try {
+    if (backendOptimizerScope === 'workspace') {
+      await postOptimizerConfig({ rtkEnabled: enabled });
+    } else {
+      await postOptimizerConfig({ rtk: { enabled: !!enabled } });
+    }
+    showToast('RTK setting saved', 'ok');
+  } catch (e) {
+    showToast(e.message, 'err');
+  }
+}
+
+async function saveOptimizerRtkScope(scope){
+  try {
+    if (backendOptimizerScope === 'workspace') {
+      await postOptimizerConfig({ rtkScope: scope });
+    } else {
+      await postOptimizerConfig({ rtk: { scope } });
+    }
+    showToast('RTK scope updated', 'ok');
+  } catch (e) {
+    showToast(e.message, 'err');
+  }
+}
+
+async function saveOptimizerRtkCustomPath(btn){
+  if (btn) btn.disabled = true;
+  try {
+    const val = document.getElementById('optRtkCustomPathInput')?.value?.trim() || '';
+    if (backendOptimizerScope === 'workspace') {
+      await postOptimizerConfig({ rtkCustomPath: val });
+    } else {
+      await postOptimizerConfig({ rtk: { customPath: val } });
+    }
+    showToast('RTK binary path saved', 'ok');
+  } catch (e) {
+    showToast(e.message, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function browseRtkCustomPath(){
+  try {
+    const res = await apiFetch('/api/backends/pick-binary', {
+      method: 'POST',
+      json: { title: 'Select rtk executable' }
+    });
+    const d = await res.json();
+    if (res.ok && d.success && d.path) {
+      const inp = document.getElementById('optRtkCustomPathInput');
+      if (inp) inp.value = d.path;
+    }
+  } catch (e) {
+    showToast(e.message || 'Could not browse for binary', 'err');
+  }
+}
+
+async function probeRtkBackend(btn){
+  if (btn) btn.disabled = true;
+  try {
+    const customPath = document.getElementById('optRtkCustomPathInput')?.value?.trim();
+    const res = await apiFetch('/api/backends/optimizer/rtk/probe', {
+      method: 'POST',
+      json: { workspaceId: selectedWorkspaceId, ...(customPath !== undefined ? { customPath } : {}) }
+    });
+    const d = await res.json();
+    if (!res.ok || !d.success) throw new Error(d.error || 'Probe failed');
+    if (d.probe?.installed) {
+      showToast('RTK ready: ' + (d.probe.version || d.probe.path), 'ok');
+    } else {
+      showToast(d.probe?.error || 'RTK not found on PATH or managed folder', 'warn');
+    }
+    await refreshBackendStatus({ force: true });
+  } catch (e) {
+    showToast(e.message, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function installRtkBackend(btn){
+  if (btn) btn.disabled = true;
+  try {
+    showToast('Downloading RTK release…', 'info');
+    const res = await apiFetch('/api/backends/optimizer/rtk/install', {
+      method: 'POST',
+      json: { workspaceId: selectedWorkspaceId }
+    });
+    const d = await res.json();
+    if (!res.ok || !d.success) throw new Error(d.error || 'RTK download failed');
+    showToast('Installed RTK: ' + (d.probe?.version || 'ready'), 'ok');
+    await refreshBackendStatus({ force: true });
+  } catch (e) {
+    showToast(e.message, 'err');
+    await refreshBackendStatus({ force: true });
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function uninstallRtkBackend(btn){
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiFetch('/api/backends/optimizer/rtk/uninstall', {
+      method: 'POST',
+      json: { workspaceId: selectedWorkspaceId }
+    });
+    const d = await res.json();
+    if (!res.ok || !d.success) throw new Error(d.error || 'Remove failed');
+    showToast('Removed managed RTK binary', 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {
     showToast(e.message, 'err');

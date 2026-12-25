@@ -51,27 +51,27 @@ const tools = [
       };
     },
     category: 'File Write',
-    description: 'Apply search/replace edits (old_text -> new_text) atomically across one or more existing files (up to 25 files, 100 edits) with one combined Undo snapshot. Pass top-level path as a default for all edits, or per-item path for multi-file edits. Include 2–3 lines of surrounding context in old_text; matching tolerates CRLF/LF differences.',
+    description: 'Apply search/replace edits (old_text -> new_text) atomically across up to 25 files (100 edits) with Undo snapshot. Include 2–3 context lines in old_text; CRLF/LF tolerated.',
     inputSchema: {
       type: 'object',
       properties: {
         path: {
           type: 'string',
           minLength: 1,
-          description: 'Optional default relative file path (or @alias/path) applied to edits that omit path.'
+          description: 'Default relative file path (or @alias/path) for edits omitting path.'
         },
         edits: {
           type: 'array',
           minItems: 1,
           maxItems: 100,
-          description: 'Batch of search/replace edits across one or more files (up to 25 unique files, 100 total edits).',
+          description: 'List of search/replace edits (up to 25 files, 100 edits).',
           items: {
             type: 'object',
             properties: {
-              path: { type: 'string', minLength: 1, description: 'Relative file path (or @alias/path); optional when top-level path is set.' },
-              old_text: { type: 'string', minLength: 1, description: 'Exact text to find (include 2–3 surrounding lines for uniqueness).' },
-              new_text: { type: 'string', description: 'Replacement text (pass "" to delete matched text).' },
-              replace_all: { type: 'boolean', description: 'Replace all occurrences of old_text instead of requiring a unique match (default false).' }
+              path: { type: 'string', minLength: 1, description: 'Relative file path (optional when top-level path is set).' },
+              old_text: { type: 'string', minLength: 1, description: 'Exact text to find (include 2–3 surrounding lines).' },
+              new_text: { type: 'string', description: 'Replacement text ("" to delete).' },
+              replace_all: { type: 'boolean', description: 'Replace all occurrences instead of requiring a unique match (default false).' }
             },
             required: ['old_text', 'new_text']
           }

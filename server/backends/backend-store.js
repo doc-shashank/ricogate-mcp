@@ -9,8 +9,32 @@ const BACKENDS_SCHEMA_VERSION = 1;
 const SERVICE_BINARY_IDS = ['rg', 'fd', 'git', 'astGrep'];
 const VALID_WEB_PROVIDERS = new Set(['builtin', 'jina', 'firecrawl', 'tavily', 'custom']);
 const VALID_WS_WEB_PROVIDERS = new Set(['inherit', 'builtin', 'jina', 'firecrawl', 'tavily', 'custom']);
+const VALID_BUDGET_MODES = new Set(['economy', 'balanced', 'full']);
+const VALID_WS_BUDGET_MODES = new Set(['inherit', 'economy', 'balanced', 'full']);
+const VALID_RTK_SCOPES = new Set(['shell_and_presets', 'shell_only']);
+const VALID_WS_RTK_SCOPES = new Set(['inherit', 'shell_and_presets', 'shell_only']);
 const VALID_CUSTOM_LSP_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const MAX_CUSTOM_LSP_SERVERS = 16;
+
+function defaultOptimizerState() {
+  return {
+    budgetMode: 'balanced',
+    builtinCompactor: {
+      enabled: true,
+      collapseCr: true,
+      foldRepeats: true,
+      compactTests: true,
+      compactLintBuild: true,
+      stripWebChrome: true
+    },
+    rtk: {
+      enabled: false,
+      customPath: '',
+      scope: 'shell_and_presets'
+    },
+    rereadDedup: null // null = auto (ON in economy, OFF in balanced/full); boolean = explicit override
+  };
+}
 
 function defaultBackendState() {
   return {
@@ -41,7 +65,8 @@ function defaultBackendState() {
         maxRssMb: 0,
         autoRestartOnRss: false
       }
-    }
+    },
+    optimizer: defaultOptimizerState()
   };
 }
 
@@ -173,6 +198,60 @@ function sanitizeWorkspaceLspConfig(raw) {
   };
 }
 
+function sanitizeWorkspaceOptimizerConfig(raw) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const rawMode = String(src.budgetMode || 'inherit').trim().toLowerCase();
+  const rawScope = String(src.rtkScope || 'inherit').trim().toLowerCase();
+  return {
+    budgetMode: VALID_WS_BUDGET_MODES.has(rawMode) ? rawMode : 'inherit',
+    builtinCompactorEnabled: typeof src.builtinCompactorEnabled === 'boolean' ? src.builtinCompactorEnabled : null,
+    rtkEnabled: typeof src.rtkEnabled === 'boolean' ? src.rtkEnabled : null,
+    rtkScope: VALID_WS_RTK_SCOPES.has(rawScope) ? rawScope : 'inherit',
+    rtkCustomPath: sanitizePathString(src.rtkCustomPath, { strict: false }),
+    rereadDedup: typeof src.rereadDedup === 'boolean' ? src.rereadDedup : null
+  };
+}
+
+function resolveEffectiveOptimizerConfig(globalOpt, wsOpt) {
+  const g = (globalOpt && typeof globalOpt === 'object') ? globalOpt : defaultOptimizerState();
+  const w = sanitizeWorkspaceOptimizerConfig(wsOpt);
+  const budgetMode = w.budgetMode !== 'inherit'
+    ? w.budgetMode
+    : (VALID_BUDGET_MODES.has(g.budgetMode) ? g.budgetMode : 'balanced');
+  const gBuiltin = (g.builtinCompactor && typeof g.builtinCompactor === 'object') ? g.builtinCompactor : defaultOptimizerState().builtinCompactor;
+  const builtinMaster = budgetMode === 'full'
+    ? false
+    : (w.builtinCompactorEnabled !== null ? w.builtinCompactorEnabled : gBuiltin.enabled !== false);
+  const gRtk = (g.rtk && typeof g.rtk === 'object') ? g.rtk : defaultOptimizerState().rtk;
+  const rtkEnabled = w.rtkEnabled !== null ? w.rtkEnabled : !!gRtk.enabled;
+  const rtkScope = w.rtkScope !== 'inherit'
+    ? w.rtkScope
+    : (VALID_RTK_SCOPES.has(gRtk.scope) ? gRtk.scope : 'shell_and_presets');
+  const rtkCustomPath = w.rtkCustomPath || gRtk.customPath || '';
+  const rereadDedup = w.rereadDedup !== null
+    ? w.rereadDedup
+    : (typeof g.rereadDedup === 'boolean' ? g.rereadDedup : budgetMode === 'economy');
+
+  return {
+    budgetMode,
+    builtinCompactor: {
+      enabled: builtinMaster,
+      collapseCr: builtinMaster && gBuiltin.collapseCr !== false,
+      foldRepeats: builtinMaster && gBuiltin.foldRepeats !== false,
+      compactTests: builtinMaster && gBuiltin.compactTests !== false,
+      compactLintBuild: builtinMaster && gBuiltin.compactLintBuild !== false,
+      stripWebChrome: builtinMaster && gBuiltin.stripWebChrome !== false
+    },
+    rtk: {
+      enabled: rtkEnabled,
+      scope: rtkScope,
+      customPath: rtkCustomPath
+    },
+    rereadDedup,
+    compactSchemas: budgetMode === 'economy'
+  };
+}
+
 function maskSecretHint(secret) {
   const s = String(secret || '');
   if (!s) return '';
@@ -264,6 +343,35 @@ function createBackendStore({
       }
       next.lsp.limits = normalizeLspLimits(rawLsp.limits, def.lsp.limits, { strict: false });
     }
+    const rawOpt = raw.optimizer;
+    if (rawOpt && typeof rawOpt === 'object') {
+      const bm = String(rawOpt.budgetMode || 'balanced').trim().toLowerCase();
+      next.optimizer.budgetMode = VALID_BUDGET_MODES.has(bm) ? bm : 'balanced';
+      if (rawOpt.builtinCompactor && typeof rawOpt.builtinCompactor === 'object') {
+        const b = rawOpt.builtinCompactor;
+        next.optimizer.builtinCompactor = {
+          enabled: b.enabled !== false,
+          collapseCr: b.collapseCr !== false,
+          foldRepeats: b.foldRepeats !== false,
+          compactTests: b.compactTests !== false,
+          compactLintBuild: b.compactLintBuild !== false,
+          stripWebChrome: b.stripWebChrome !== false
+        };
+      }
+      if (rawOpt.rtk && typeof rawOpt.rtk === 'object') {
+        const rs = String(rawOpt.rtk.scope || 'shell_and_presets').trim().toLowerCase();
+        next.optimizer.rtk = {
+          enabled: !!rawOpt.rtk.enabled,
+          customPath: sanitizePathString(rawOpt.rtk.customPath, { strict: false }),
+          scope: VALID_RTK_SCOPES.has(rs) ? rs : 'shell_and_presets'
+        };
+      }
+      if (typeof rawOpt.rereadDedup === 'boolean') {
+        next.optimizer.rereadDedup = rawOpt.rereadDedup;
+      } else {
+        next.optimizer.rereadDedup = null;
+      }
+    }
     state = next;
     registerConfiguredSecrets(state);
     return state;
@@ -302,6 +410,12 @@ function createBackendStore({
         servers: JSON.parse(JSON.stringify(state.lsp.servers)),
         customServers: state.lsp.customServers.map(s => ({ ...s, args: [...s.args], extensions: [...s.extensions], rootMarkers: [...s.rootMarkers] })),
         limits: { ...state.lsp.limits }
+      },
+      optimizer: {
+        budgetMode: state.optimizer.budgetMode,
+        builtinCompactor: { ...state.optimizer.builtinCompactor },
+        rtk: { ...state.optimizer.rtk },
+        rereadDedup: state.optimizer.rereadDedup
       }
     };
   }
@@ -414,6 +528,51 @@ function createBackendStore({
     return getPublicState();
   }
 
+  function updateOptimizerGlobal({ budgetMode, builtinCompactor, rtk, rereadDedup } = {}) {
+    if (budgetMode !== undefined) {
+      const bm = String(budgetMode || '').trim().toLowerCase();
+      if (!VALID_BUDGET_MODES.has(bm)) {
+        throw new HttpError(400, `Invalid budgetMode: ${budgetMode}`);
+      }
+      state.optimizer.budgetMode = bm;
+    }
+    if (builtinCompactor && typeof builtinCompactor === 'object') {
+      const cur = state.optimizer.builtinCompactor;
+      state.optimizer.builtinCompactor = {
+        enabled: builtinCompactor.enabled !== undefined ? !!builtinCompactor.enabled : cur.enabled,
+        collapseCr: builtinCompactor.collapseCr !== undefined ? !!builtinCompactor.collapseCr : cur.collapseCr,
+        foldRepeats: builtinCompactor.foldRepeats !== undefined ? !!builtinCompactor.foldRepeats : cur.foldRepeats,
+        compactTests: builtinCompactor.compactTests !== undefined ? !!builtinCompactor.compactTests : cur.compactTests,
+        compactLintBuild: builtinCompactor.compactLintBuild !== undefined ? !!builtinCompactor.compactLintBuild : cur.compactLintBuild,
+        stripWebChrome: builtinCompactor.stripWebChrome !== undefined ? !!builtinCompactor.stripWebChrome : cur.stripWebChrome
+      };
+    }
+    if (rtk && typeof rtk === 'object') {
+      const cur = state.optimizer.rtk;
+      let nextScope = cur.scope;
+      if (rtk.scope !== undefined) {
+        const rs = String(rtk.scope || '').trim().toLowerCase();
+        if (!VALID_RTK_SCOPES.has(rs)) {
+          throw new HttpError(400, `Invalid rtk.scope: ${rtk.scope}`);
+        }
+        nextScope = rs;
+      }
+      const nextCustomPath = rtk.customPath !== undefined
+        ? sanitizePathString(rtk.customPath, { strict: true, fieldName: 'rtk.customPath' })
+        : cur.customPath;
+      state.optimizer.rtk = {
+        enabled: rtk.enabled !== undefined ? !!rtk.enabled : cur.enabled,
+        customPath: nextCustomPath,
+        scope: nextScope
+      };
+    }
+    if (rereadDedup !== undefined) {
+      state.optimizer.rereadDedup = typeof rereadDedup === 'boolean' ? rereadDedup : null;
+    }
+    save();
+    return getPublicState();
+  }
+
   load();
 
   return {
@@ -423,7 +582,8 @@ function createBackendStore({
     getState,
     getPublicState,
     updateGlobalServices,
-    updateLspGlobal
+    updateLspGlobal,
+    updateOptimizerGlobal
   };
 }
 
@@ -432,10 +592,17 @@ module.exports = {
   SERVICE_BINARY_IDS,
   VALID_WEB_PROVIDERS,
   VALID_WS_WEB_PROVIDERS,
+  VALID_BUDGET_MODES,
+  VALID_WS_BUDGET_MODES,
+  VALID_RTK_SCOPES,
+  VALID_WS_RTK_SCOPES,
   VALID_CUSTOM_LSP_ID_RE,
+  defaultOptimizerState,
   defaultBackendState,
   sanitizeWorkspaceBackendOverrides,
   sanitizeWorkspaceLspConfig,
+  sanitizeWorkspaceOptimizerConfig,
+  resolveEffectiveOptimizerConfig,
   normalizeCustomLspEntry,
   maskSecretHint,
   createBackendStore

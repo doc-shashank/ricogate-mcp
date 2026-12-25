@@ -9,18 +9,56 @@ const { safePrefix } = require('../shared/output');
 
 const MAX_GIT_OUTPUT_CHARS = 25000;
 
-function formatGitOutput(rawOut, { emptyFallback, truncHint, sensitiveCount = 0 }) {
+function formatGitOutput(rawOut, { emptyFallback, truncHint, sensitiveCount = 0, maxChars = MAX_GIT_OUTPUT_CHARS }) {
+  const cap = Math.max(1000, Math.floor(Number(maxChars) || MAX_GIT_OUTPUT_CHARS));
   let out = rawOut || emptyFallback;
   const secretNote = sensitiveCount > 0
     ? `\n\n[note: omitted ${sensitiveCount} protected secret file(s)]`
     : '';
-  const truncNote = `\n\n[output truncated at 25,000 chars — ${truncHint}]`;
-  if (out.length + secretNote.length > MAX_GIT_OUTPUT_CHARS) {
-    out = safePrefix(out, Math.max(0, MAX_GIT_OUTPUT_CHARS - secretNote.length - truncNote.length)) + secretNote + truncNote;
+  const truncNote = `\n\n[output truncated at ${cap.toLocaleString('en-US')} chars — ${truncHint}]`;
+  if (out.length + secretNote.length > cap) {
+    out = safePrefix(out, Math.max(0, cap - secretNote.length - truncNote.length)) + secretNote + truncNote;
   } else {
     out = out + secretNote;
   }
   return out;
+}
+
+/**
+ * Run-length encodes `git blame --date=short` output by grouping consecutive lines
+ * sharing the same commit hash, author, and date under a single header.
+ */
+function formatRleGitBlame(rawBlame) {
+  const s = String(rawBlame || '');
+  if (!s) return s;
+  const lines = s.split(/\r?\n/);
+  const blameRe = /^(\^?[0-9a-f]{6,40})(?:\s+[^\s(]+)?\s+\((.+?)\s+(\d{4}-\d{2}-\d{2})\s+(\d+)\)\s?(.*)$/;
+  const out = [];
+  let prevKey = '';
+  let parsedAny = false;
+  for (const line of lines) {
+    const m = blameRe.exec(line);
+    if (!m) {
+      prevKey = '';
+      out.push(line);
+      continue;
+    }
+    parsedAny = true;
+    const hash = m[1].slice(0, 8);
+    const author = m[2].trim();
+    const date = m[3];
+    const lineNum = m[4];
+    const code = m[5];
+    const key = `${hash}|${author}|${date}`;
+    if (key !== prevKey) {
+      out.push(`${hash} (${author} ${date}):`);
+      prevKey = key;
+    }
+    out.push(`  ${lineNum}| ${code}`);
+  }
+  if (!parsedAny) return s;
+  const candidate = out.join('\n');
+  return candidate.length < s.length ? candidate : s;
 }
 
 function toSecretExcludes(sensitivePaths) {
@@ -174,6 +212,10 @@ const tools = [
 
       annotations: {"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false},
 
+      isPolicyHidden({ hasGitRepo }) {
+        return hasGitRepo === false;
+      },
+
       formatSummary(a, m, { isDot, fileNameOf }) {
       const act = m.action || a.action || '';
       if (act === 'status') return 'Checked Git status';
@@ -207,27 +249,32 @@ const tools = [
 
       },
       category: 'Git',
-      description: 'Run read-only git inspection in the project folder or a nested submodule (via repo_path). action: "status", "diff" (optional base, ref, path, staged, stat_only; capped at 25 KB), "log" (optional limit 1-100, path, grep, search), "show" (optional ref, patch; capped at 25 KB), "blame" (path, optional start_line, end_line, ref; capped at 25 KB), or "branches".',
+      description: 'Read-only git inspection (project root or nested repo via repo_path): status, diff, log, show, blame, branches.',
       inputSchema: {
         type: 'object',
         properties: {
-          action: { type: 'string', enum: ['status', 'diff', 'log', 'show', 'blame', 'branches'], description: 'Git subcommand: status, diff, log, show, blame, or branches.' },
-          repo_path: { type: 'string', description: 'Optional relative path to a git submodule or nested repository inside the project folder (defaults to project root).' },
-          path: { type: 'string', description: 'Optional relative file or folder path filter (for diff and log; required for blame; relative to repo_path when repo_path is set).' },
-          staged: { type: 'boolean', description: 'Show staged (--cached) changes (for action="diff"; cannot be combined with base/ref).' },
-          stat_only: { type: 'boolean', description: 'Show compact --stat summary instead of full patch (for action="diff").' },
-          base: { type: 'string', description: 'Optional base commit, branch, or range (e.g. "main" or "main...HEAD") for action="diff". When combined with ref, diffs base against ref.' },
-          limit: { type: 'number', description: 'Number of commits to return, 1–100, default 20 (for action="log").' },
-          grep: { type: 'string', description: 'Optional commit-message filter (--grep, case-insensitive) for action="log".' },
-          search: { type: 'string', description: 'Optional pickaxe string filter (-S) matching commits that added/removed this text (for action="log").' },
-          ref: { type: 'string', description: 'Commit hash, branch, tag, or rev spec (defaults to HEAD for action="show"; optional target ref or range for action="diff"; optional commit ref for action="blame").' },
-          patch: { type: 'boolean', description: 'Include full commit patch in addition to diffstat (for action="show").' },
-          start_line: { type: 'number', description: 'Optional 1-based starting line number for action="blame" (-L).' },
-          end_line: { type: 'number', description: 'Optional 1-based ending line number for action="blame" (-L; must be >= start_line).' }
+          action: { type: 'string', enum: ['status', 'diff', 'log', 'show', 'blame', 'branches'], description: 'Git action to run.' },
+          repo_path: { type: 'string', description: 'Relative path to a nested repo/submodule (default project root).' },
+          path: { type: 'string', description: 'Relative file/folder filter (diff/log; required for blame).' },
+          staged: { type: 'boolean', description: 'Show staged (--cached) diff (exclusive with base/ref).' },
+          stat_only: { type: 'boolean', description: 'Return --stat summary only (diff).' },
+          base: { type: 'string', description: 'Base ref/range for diff (combine with ref for base..ref).' },
+          limit: { type: 'number', description: 'Max commits for log (1–100, default 20).' },
+          grep: { type: 'string', description: 'Case-insensitive commit-message filter (--grep) for log.' },
+          search: { type: 'string', description: 'Pickaxe filter (-S) for log.' },
+          ref: { type: 'string', description: 'Target commit/branch/rev (show default HEAD; optional for diff/blame).' },
+          patch: { type: 'boolean', description: 'Include full commit patch (show).' },
+          start_line: { type: 'number', description: '1-based start line for blame (-L).' },
+          end_line: { type: 'number', description: '1-based end line for blame (-L, >= start_line).' },
+          context_lines: { type: 'integer', minimum: 0, maximum: 10, description: 'Unified diff context lines (-U<n>; default 1 in Economy, 3 otherwise).' }
         },
         required: ['action']
       },
-      async run({ action, repo_path, path: p, staged, stat_only, base, limit, grep, search, ref, patch, start_line, end_line }, _ctx, deps) {
+      async run({ action, repo_path, path: p, staged, stat_only, base, limit, grep, search, ref, patch, start_line, end_line, context_lines }, _ctx, deps) {
+        const optCfg = typeof deps.getOptimizerConfig === 'function' ? deps.getOptimizerConfig() : null;
+        const isEconomy = optCfg?.budgetMode === 'economy';
+        const isFullMode = optCfg?.budgetMode === 'full';
+        const effMaxGitChars = isEconomy ? 15000 : MAX_GIT_OUTPUT_CHARS;
         let repoAbs = deps.getProjectRoot();
         let repoRel = '.';
         if (repo_path !== undefined && String(repo_path).trim()) {
@@ -286,7 +333,12 @@ const tools = [
 
           const gargs = ['diff', '--no-ext-diff', '--no-textconv'];
           if (staged) gargs.push('--cached');
-          if (stat_only) gargs.push('--stat');
+          if (stat_only) {
+            gargs.push('--stat');
+          } else {
+            const effCtx = context_lines !== undefined ? context_lines : (isEconomy ? 1 : 3);
+            if (effCtx !== 3) gargs.push(`-U${effCtx}`);
+          }
           gargs.push(...diffRefArgs);
 
           let sensitivePaths = [];
@@ -301,21 +353,34 @@ const tools = [
           }
 
           const secretExcludes = toSecretExcludes(sensitivePaths);
-          if (rel) {
-            gargs.push('--', rel, ...secretExcludes);
-          } else {
-            gargs.push('--', '.', ...LOCKFILE_EXCLUDES, ...secretExcludes);
-          }
+          const pathFilterArgs = rel
+            ? ['--', rel, ...secretExcludes]
+            : ['--', '.', ...LOCKFILE_EXCLUDES, ...secretExcludes];
+          gargs.push(...pathFilterArgs);
 
           const diffRes = await runGit(deps, gargs, 30000, repoAbs);
           if (diffRes.exitCode !== 0) throw new Error(diffRes.output || 'git diff failed');
-          const rawOut = deps.isProtectSecrets()
+          let rawOut = deps.isProtectSecrets()
             ? redactSensitiveDiffOutput(diffRes.output, sensitivePaths)
             : diffRes.output;
+          if (!stat_only && rawOut.length > effMaxGitChars) {
+            const statArgs = ['diff', '--no-ext-diff', '--no-textconv', '--stat'];
+            if (staged) statArgs.push('--cached');
+            statArgs.push(...diffRefArgs, ...pathFilterArgs);
+            const statRes = await runGit(deps, statArgs, 15000, repoAbs);
+            if (statRes.exitCode === 0 && statRes.output) {
+              const safeStat = deps.isProtectSecrets()
+                ? redactSensitiveDiffOutput(statRes.output, sensitivePaths)
+                : statRes.output;
+              const cappedStat = safeStat.length > 4000 ? safePrefix(safeStat, 4000) + '\n[... diffstat truncated]' : safeStat;
+              rawOut = `[Diffstat overview — full patch exceeds ${effMaxGitChars.toLocaleString('en-US')} char cap:]\n${cappedStat}\n\n[Truncated patch:]\n${rawOut}`;
+            }
+          }
           const out = formatGitOutput(rawOut, {
             emptyFallback: '(no diff)',
             truncHint: 'pass path or stat_only:true to narrow down',
-            sensitiveCount: sensitivePaths.length
+            sensitiveCount: sensitivePaths.length,
+            maxChars: effMaxGitChars
           });
           return {
             text: out,
@@ -378,9 +443,15 @@ const tools = [
           gargs.push('--', resolvedP.relRepo);
           const blameRes = await runGit(deps, gargs, 30000, repoAbs);
           if (blameRes.exitCode !== 0) throw new Error(blameRes.output || `git blame failed for "${resolvedP.relRepo}"`);
-          const out = formatGitOutput(blameRes.output, {
+          const rawBlame = blameRes.output || '';
+          const compactedBlame = (!isFullMode && rawBlame) ? formatRleGitBlame(rawBlame) : rawBlame;
+          const blameSavings = compactedBlame.length < rawBlame.length
+            ? { rawChars: rawBlame.length, sentChars: compactedBlame.length, compactor: 'gitCompact' }
+            : null;
+          const out = formatGitOutput(compactedBlame, {
             emptyFallback: '(empty)',
-            truncHint: 'pass start_line/end_line to narrow down'
+            truncHint: 'pass start_line/end_line to narrow down',
+            maxChars: effMaxGitChars
           });
           return {
             text: out,
@@ -390,7 +461,8 @@ const tools = [
               path: resolvedP.relRepo,
               ...(cleanRef ? { ref: cleanRef } : {}),
               ...(sLine !== null ? { startLine: sLine } : {}),
-              ...(eLine !== null ? { endLine: eLine } : {})
+              ...(eLine !== null ? { endLine: eLine } : {}),
+              ...(blameSavings ? { _tokenSavings: blameSavings } : {})
             }
           };
         }

@@ -9,7 +9,8 @@ const { HttpError, realpathOrAncestor } = security;
 const { writePrivateJsonAtomic } = require('../storage/atomic-file');
 const {
   sanitizeWorkspaceBackendOverrides,
-  sanitizeWorkspaceLspConfig
+  sanitizeWorkspaceLspConfig,
+  sanitizeWorkspaceOptimizerConfig
 } = require('../backends/backend-store');
 
 const WORKSPACES_SCHEMA_VERSION = 1;
@@ -221,6 +222,7 @@ function serializeWorkspaceForDisk(ws) {
     instantToken: ws.instantToken || null,
     ...(ws.backendOverrides ? { backendOverrides: sanitizeWorkspaceBackendOverrides(ws.backendOverrides) } : {}),
     ...(ws.lspConfig ? { lspConfig: sanitizeWorkspaceLspConfig(ws.lspConfig) } : {}),
+    ...(ws.optimizerConfig ? { optimizerConfig: sanitizeWorkspaceOptimizerConfig(ws.optimizerConfig) } : {}),
     createdAt: ws.createdAt
   };
 }

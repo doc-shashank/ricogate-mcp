@@ -11,7 +11,9 @@ const { RESULT_PREVIEW_TOOLS, createCallHistory } = require('../telemetry/call-h
 const { createContextFootprint } = require('../telemetry/context-footprint');
 const {
   sanitizeWorkspaceBackendOverrides,
-  sanitizeWorkspaceLspConfig
+  sanitizeWorkspaceLspConfig,
+  sanitizeWorkspaceOptimizerConfig,
+  resolveEffectiveOptimizerConfig
 } = require('../backends/backend-store');
 const { createWorkspaceBackendBridge } = require('../backends/services');
 const {
@@ -162,6 +164,7 @@ function createWorkspaceManager({
       instantToken: cfg.instantToken || null,
       backendOverrides: sanitizeWorkspaceBackendOverrides(cfg.backendOverrides),
       lspConfig: sanitizeWorkspaceLspConfig(cfg.lspConfig),
+      optimizerConfig: sanitizeWorkspaceOptimizerConfig(cfg.optimizerConfig),
 
       sessions,
       telemetry,
@@ -215,6 +218,72 @@ function createWorkspaceManager({
 
     ws.hasActiveFolder = () => Boolean(ws.projectRoot && ws.projectRoot.trim());
     ws.getActiveProfile = () => getActiveProfileForId(ws.profileId);
+    ws.getEffectiveOptimizerConfig = () => resolveEffectiveOptimizerConfig(
+      backendStore && typeof backendStore.getState === 'function' ? backendStore.getState().optimizer : null,
+      ws.optimizerConfig
+    );
+
+    let gitRepoCache = null;
+    ws.invalidateGitRepoCache = () => { gitRepoCache = null; };
+    ws.hasGitRepo = () => {
+      if (gitRepoCache !== null) return gitRepoCache;
+      const hasGitEntry = (dir) => {
+        if (!dir) return false;
+        try {
+          fs.lstatSync(path.join(dir, '.git'));
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      const checkRootWithParents = (dir, walkUp) => {
+        if (!dir || !dirExistsSync(dir)) return false;
+        if (hasGitEntry(dir)) return true;
+        if (walkUp) {
+          let cur = path.dirname(dir);
+          let prev = dir;
+          while (cur && cur !== prev) {
+            if (hasGitEntry(cur)) return true;
+            prev = cur;
+            cur = path.dirname(cur);
+          }
+        }
+        return false;
+      };
+      let found = false;
+      if (ws.projectRoot && dirExistsSync(ws.projectRoot)) {
+        if (checkRootWithParents(ws.projectRoot, !!ws.skipJail)) {
+          found = true;
+        } else {
+          // Check 1-level child directories for nested git repos / submodules
+          try {
+            const entries = fs.readdirSync(ws.projectRoot, { withFileTypes: true });
+            let scanned = 0;
+            for (const entry of entries) {
+              if (!entry || !entry.isDirectory()) continue;
+              const name = entry.name;
+              if (!name || name.startsWith('.') || name === 'node_modules') continue;
+              scanned++;
+              if (scanned > 200) break;
+              if (hasGitEntry(path.join(ws.projectRoot, name))) {
+                found = true;
+                break;
+              }
+            }
+          } catch {}
+        }
+      }
+      if (!found && Array.isArray(ws.extraRoots)) {
+        for (const r of ws.extraRoots) {
+          if (r && r.path && checkRootWithParents(r.path, false)) {
+            found = true;
+            break;
+          }
+        }
+      }
+      gitRepoCache = found;
+      return found;
+    };
 
     ws.getExtraRootsWithStatus = () => ws.extraRoots.map(r => {
       const missing = !dirExistsSync(r.path);
@@ -298,9 +367,13 @@ function createWorkspaceManager({
       ws.primaryReadOnly = false;
       ws.rootMissing = false;
       if (changed) {
+        ws.invalidateGitRepoCache();
         ws.stopActiveReplSessions('project-changed');
         if (ws.toolRegistry && typeof ws.toolRegistry.clearCommandDedupCache === 'function') {
           ws.toolRegistry.clearCommandDedupCache();
+        }
+        if (ws.toolRegistry && typeof ws.toolRegistry.clearReadDedupCache === 'function') {
+          ws.toolRegistry.clearReadDedupCache();
         }
         if (profileManager) {
           try {
@@ -348,6 +421,7 @@ function createWorkspaceManager({
       }
       if (typeof patch.skipJail === 'boolean' && patch.skipJail !== ws.skipJail) {
         ws.skipJail = patch.skipJail;
+        ws.invalidateGitRepoCache();
         policyChanged = true;
         anyChanged = true;
       }
@@ -477,6 +551,9 @@ function createWorkspaceManager({
       if (ws.toolRegistry && typeof ws.toolRegistry.resetJobs === 'function') {
         ws.toolRegistry.resetJobs();
       }
+      if (ws.toolRegistry && typeof ws.toolRegistry.clearReadDedupCache === 'function') {
+        ws.toolRegistry.clearReadDedupCache();
+      }
       sessions.clear();
       telemetry.reset();
       if (ws.contextFootprint && typeof ws.contextFootprint.reset === 'function') {
@@ -567,7 +644,10 @@ function createWorkspaceManager({
       onCallCompleted: telemetry.recordCallCompleted,
       backends: backendBridge,
       lsp: lspBridge,
-      hasEnabledLsp: () => Boolean(ws.lspConfig && Array.isArray(ws.lspConfig.enabledServers) && ws.lspConfig.enabledServers.length > 0)
+      hasEnabledLsp: () => Boolean(ws.lspConfig && Array.isArray(ws.lspConfig.enabledServers) && ws.lspConfig.enabledServers.length > 0),
+      hasGitRepo: () => ws.hasGitRepo(),
+      getOptimizerConfig: () => ws.getEffectiveOptimizerConfig(),
+      ricogateMcpHome
     });
 
     return ws;
@@ -633,6 +713,7 @@ function createWorkspaceManager({
         : !!initialIncludeTokenInLink,
       backendOverrides: sanitizeWorkspaceBackendOverrides(savedDefault?.backendOverrides),
       lspConfig: sanitizeWorkspaceLspConfig(savedDefault?.lspConfig),
+      optimizerConfig: sanitizeWorkspaceOptimizerConfig(savedDefault?.optimizerConfig),
       instantToken: (() => {
         const savedTok = typeof savedDefault?.instantToken === 'string' ? savedDefault.instantToken.trim() : '';
         if (VALID_TOKEN_RE.test(savedTok)) return savedTok;
@@ -691,6 +772,7 @@ function createWorkspaceManager({
           : false,
         backendOverrides: sanitizeWorkspaceBackendOverrides(item.backendOverrides),
         lspConfig: sanitizeWorkspaceLspConfig(item.lspConfig),
+        optimizerConfig: sanitizeWorkspaceOptimizerConfig(item.optimizerConfig),
         instantToken: token,
         createdAt: (typeof item.createdAt === 'string' && item.createdAt)
           ? item.createdAt
@@ -957,6 +1039,7 @@ function createWorkspaceManager({
       missing: false
     };
     ws.extraRoots.push(entry);
+    ws.invalidateGitRepoCache();
     save();
     ws.sessions.broadcastToolsListChanged();
     ws.sessions.broadcastResourcesListChanged();
@@ -998,6 +1081,7 @@ function createWorkspaceManager({
       throw new HttpError(404, `Extra root "${alias}" not found in workspace "${ws.id}"`);
     }
     const [removed] = ws.extraRoots.splice(idx, 1);
+    ws.invalidateGitRepoCache();
     save();
     ws.sessions.broadcastToolsListChanged();
     ws.sessions.broadcastResourcesListChanged();
@@ -1043,6 +1127,7 @@ function createWorkspaceManager({
       missing: false
     };
     ws.extraRoots.push(entry);
+    ws.invalidateGitRepoCache();
     save();
     ws.sessions.broadcastToolsListChanged();
     ws.sessions.broadcastResourcesListChanged();
@@ -1115,6 +1200,7 @@ function createWorkspaceManager({
       removedPath = removed.path;
     }
 
+    ws.invalidateGitRepoCache();
     save();
     ws.sessions.broadcastToolsListChanged();
     ws.sessions.broadcastResourcesListChanged();

@@ -2,6 +2,45 @@
 
 const MAX_FOOTPRINT_SESSIONS = 40;
 const MAX_TOP_TOOLS = 25;
+const SAVINGS_SOURCE_KEYS = ['rtk', 'builtin', 'webClean', 'gitCompact', 'findGroup', 'readFold', 'rereadDedup'];
+
+function emptySavingsBySource() {
+  return {
+    rtk: 0,
+    builtin: 0,
+    webClean: 0,
+    gitCompact: 0,
+    findGroup: 0,
+    readFold: 0,
+    rereadDedup: 0
+  };
+}
+
+function buildFootprintAdvisories({ initTokens, latestToolsListTokens, maxSingleResTokens }) {
+  const advisories = [];
+  if (initTokens > 2000) {
+    advisories.push({
+      id: 'init_bloat',
+      level: 'info',
+      message: `Initialize payload is ~${initTokens.toLocaleString('en-US')} tokens (consider setting AGENTS.md mode to Pointer).`
+    });
+  }
+  if (latestToolsListTokens > 5500) {
+    advisories.push({
+      id: 'tools_list_bloat',
+      level: 'info',
+      message: `tools/list schema is ~${latestToolsListTokens.toLocaleString('en-US')} tokens/turn (try Economy mode in Backend → Optimizer or disable unused tools).`
+    });
+  }
+  if (maxSingleResTokens > 4000) {
+    advisories.push({
+      id: 'large_tool_call',
+      level: 'info',
+      message: `A single tool response exceeded ${maxSingleResTokens.toLocaleString('en-US')} tokens (use ranges/symbol/skeleton reads or enable Economy mode).`
+    });
+  }
+  return advisories;
+}
 
 function estimateTokens(val) {
   if (val === undefined || val === null) return 0;
@@ -95,6 +134,10 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
         toolsListCount: 0,
         toolRequestTokens: 0,
         toolResponseTokens: 0,
+        rawToolResponseTokens: 0,
+        savedTokens: 0,
+        maxSingleResTokens: 0,
+        savingsBySource: emptySavingsBySource(),
         toolCallCount: 0,
         promptsResourcesTokens: 0,
         byTool: new Map()
@@ -133,25 +176,49 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
     return tok;
   }
 
-  function recordToolCall(sessionId, toolName, argsObj, resultText, isError = false, meta = {}) {
+  function recordToolCall(sessionId, toolName, argsObj, resultText, isError = false, meta = {}, savingsInfo = null) {
     const name = String(toolName || '(unknown)');
     const s = getOrCreateSession(sessionId, meta);
     const reqTokens = estimateTokens({ name, arguments: argsObj ?? {} });
     const resTokens = estimateTokens(resultText ?? '');
+    let deltaSaved = 0;
+    let sourceKey = '';
+    if (savingsInfo && typeof savingsInfo === 'object') {
+      const rawChars = Number(savingsInfo.rawChars) || 0;
+      const sentChars = Number(savingsInfo.sentChars) || 0;
+      const explicitSavedTokens = Number(savingsInfo.savedTokens) || 0;
+      if (explicitSavedTokens > 0) {
+        deltaSaved = Math.floor(explicitSavedTokens);
+      } else if (rawChars > sentChars) {
+        deltaSaved = Math.ceil((rawChars - sentChars) / 4);
+      }
+      const c = String(savingsInfo.compactor || '').trim();
+      if (SAVINGS_SOURCE_KEYS.includes(c)) sourceKey = c;
+      else if (deltaSaved > 0) sourceKey = 'builtin';
+    }
     s.toolCallCount += 1;
     s.toolRequestTokens += reqTokens;
     s.toolResponseTokens += resTokens;
+    s.rawToolResponseTokens += resTokens + deltaSaved;
+    if (resTokens > s.maxSingleResTokens) s.maxSingleResTokens = resTokens;
+    if (deltaSaved > 0) {
+      s.savedTokens += deltaSaved;
+      if (sourceKey && s.savingsBySource[sourceKey] !== undefined) {
+        s.savingsBySource[sourceKey] += deltaSaved;
+      }
+    }
     let tm = s.byTool.get(name);
     if (!tm) {
-      tm = { calls: 0, reqTokens: 0, resTokens: 0, maxResTokens: 0 };
+      tm = { calls: 0, reqTokens: 0, resTokens: 0, maxResTokens: 0, savedTokens: 0 };
       s.byTool.set(name, tm);
     }
     tm.calls += 1;
     tm.reqTokens += reqTokens;
     tm.resTokens += resTokens;
+    tm.savedTokens += deltaSaved;
     if (resTokens > tm.maxResTokens) tm.maxResTokens = resTokens;
     scheduleDashboardPush('footprint');
-    return { reqTokens, resTokens, isError: !!isError };
+    return { reqTokens, resTokens, savedTokens: deltaSaved, isError: !!isError };
   }
 
   function recordOtherPayload(sessionId, _kind, reqObj, resObj, meta = {}) {
@@ -173,6 +240,10 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
     let aggToolsListCount = 0;
     let aggToolReq = 0;
     let aggToolRes = 0;
+    let aggRawToolRes = 0;
+    let aggSaved = 0;
+    let aggMaxSingleRes = 0;
+    const aggSavingsBySource = emptySavingsBySource();
     let aggToolCalls = 0;
     let aggPromptsRes = 0;
 
@@ -186,20 +257,31 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
       aggToolsListCount += s.toolsListCount;
       aggToolReq += s.toolRequestTokens;
       aggToolRes += s.toolResponseTokens;
+      aggRawToolRes += s.rawToolResponseTokens;
+      aggSaved += s.savedTokens;
+      if (s.maxSingleResTokens > aggMaxSingleRes) aggMaxSingleRes = s.maxSingleResTokens;
+      for (const k of SAVINGS_SOURCE_KEYS) {
+        aggSavingsBySource[k] += s.savingsBySource[k] || 0;
+      }
       aggToolCalls += s.toolCallCount;
       aggPromptsRes += s.promptsResourcesTokens;
 
       for (const [tool, m] of s.byTool.entries()) {
         let am = aggByTool.get(tool);
         if (!am) {
-          am = { calls: 0, reqTokens: 0, resTokens: 0, maxResTokens: 0 };
+          am = { calls: 0, reqTokens: 0, resTokens: 0, maxResTokens: 0, savedTokens: 0 };
           aggByTool.set(tool, am);
         }
         am.calls += m.calls;
         am.reqTokens += m.reqTokens;
         am.resTokens += m.resTokens;
+        am.savedTokens += m.savedTokens || 0;
         if (m.maxResTokens > am.maxResTokens) am.maxResTokens = m.maxResTokens;
       }
+
+      const sessSavingsPct = s.rawToolResponseTokens > 0
+        ? Math.round((s.savedTokens / s.rawToolResponseTokens) * 1000) / 10
+        : 0;
 
       sessionList.push({
         sessionId: s.key,
@@ -216,8 +298,17 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
         toolsListCount: s.toolsListCount,
         toolRequestTokens: s.toolRequestTokens,
         toolResponseTokens: s.toolResponseTokens,
+        rawToolResponseTokens: s.rawToolResponseTokens,
+        savedTokens: s.savedTokens,
+        savingsPct: sessSavingsPct,
+        savingsBySource: { ...s.savingsBySource },
         toolCallCount: s.toolCallCount,
         promptsResourcesTokens: s.promptsResourcesTokens,
+        advisories: buildFootprintAdvisories({
+          initTokens: s.initTokens,
+          latestToolsListTokens: s.latestToolsListTokens,
+          maxSingleResTokens: s.maxSingleResTokens
+        }),
         topTools: buildTopTools(s.byTool, toolTotal)
       });
     }
@@ -229,6 +320,9 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
 
     const aggToolTotal = aggToolReq + aggToolRes;
     const aggTotal = aggInit + aggToolsList + aggToolTotal + aggPromptsRes;
+    const aggSavingsPct = aggRawToolRes > 0
+      ? Math.round((aggSaved / aggRawToolRes) * 1000) / 10
+      : 0;
 
     return {
       aggregate: {
@@ -239,8 +333,17 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
         toolsListCount: aggToolsListCount,
         toolRequestTokens: aggToolReq,
         toolResponseTokens: aggToolRes,
+        rawToolResponseTokens: aggRawToolRes,
+        savedTokens: aggSaved,
+        savingsPct: aggSavingsPct,
+        savingsBySource: aggSavingsBySource,
         toolCallCount: aggToolCalls,
         promptsResourcesTokens: aggPromptsRes,
+        advisories: buildFootprintAdvisories({
+          initTokens: aggInit,
+          latestToolsListTokens: aggLatestToolsList,
+          maxSingleResTokens: aggMaxSingleRes
+        }),
         topTools: buildTopTools(aggByTool, aggToolTotal)
       },
       sessions: sessionList

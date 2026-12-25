@@ -321,6 +321,13 @@ function createServer(options = {}) {
     scheduleDashboardPush
   });
 
+  const { createRtkInstaller } = require('./backends/rtk');
+  const rtkInstaller = createRtkInstaller({
+    ricogateMcpHome,
+    onLog: (level, text) => pushServerLog(level || 'info', 'server', text),
+    scheduleDashboardPush
+  });
+
   const lspManager = createLspManager({
     ricogateMcpHome,
     backendStore,
@@ -754,6 +761,8 @@ function createServer(options = {}) {
     getProfileManager: () => profileManager,
     getBackendStore: () => backendStore,
     getLspManager: () => lspManager,
+    getRtkInstaller: () => rtkInstaller,
+    ricogateMcpHome,
     getOAuth: () => oauth,
     getTunnel: () => tunnel,
     presets,

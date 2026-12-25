@@ -93,7 +93,11 @@ if (typeof module !== 'undefined' && module.exports && typeof require === 'funct
     'buildDispatchArgsFromForm',
     'getDispatchToolLockInfo',
     'getConnectorHeadsUpContent',
-    'renderConnectorHeadsUpMarkdown'
+    'renderConnectorHeadsUpMarkdown',
+    'setBackendSection',
+    'setBackendOptimizerScope',
+    'formatRtkStatusBadge',
+    'renderBackendOptimizerPanel'
   ];
 
   const combined = resolveDashboardScriptEntries()
