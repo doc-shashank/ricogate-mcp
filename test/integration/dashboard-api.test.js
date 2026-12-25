@@ -660,5 +660,39 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     assert.equal(revRes.status, 200);
     assert.equal(revRes.data.success, true);
     assert.equal(fs.readFileSync(path.join(app.workDir, 'note.txt'), 'utf8'), 'hello world\n');
+
+    // 4. Manual dispatch profile override: runs inactive-profile tools (e.g. node_script under Default), respects overrideProfile: false, and never overrides set_project
+    fs.writeFileSync(path.join(app.workDir, 'package.json'), JSON.stringify({ name: 'demo', scripts: { check: 'echo ok' } }), 'utf8');
+    const overrideRun = await app.admin('/api/dispatch', {
+      method: 'POST',
+      body: { tool: 'node_script', arguments: { list_only: true } }
+    });
+    assert.equal(overrideRun.status, 200);
+    assert.equal(overrideRun.data.ok, true);
+    assert.match(overrideRun.data.text, /check: echo ok/);
+
+    const noOverrideRun = await app.admin('/api/dispatch', {
+      method: 'POST',
+      body: { tool: 'node_script', arguments: { list_only: true }, overrideProfile: false }
+    });
+    assert.equal(noOverrideRun.status, 200);
+    assert.equal(noOverrideRun.data.ok, false);
+    assert.equal(noOverrideRun.data.code, 'PROFILE_BLOCKED');
+
+    // set_project cannot be overridden even when overrideProfile: true is explicitly passed
+    const setProjRun = await app.admin('/api/dispatch', {
+      method: 'POST',
+      body: { tool: 'set_project', arguments: { path: app.workDir }, overrideProfile: true }
+    });
+    assert.equal(setProjRun.status, 200);
+    assert.equal(setProjRun.data.ok, false);
+    assert.equal(setProjRun.data.code, 'TOOL_DISABLED');
+
+    // Error calls recorded in telemetry use "Tried ..." phrasing
+    const dashAfter = (await app.admin('/api/dashboard')).data;
+    const failedExec = dashAfter.recentCalls.find(c => c.tool === 'execute_command' && c.ok === false);
+    assert.ok(failedExec);
+    assert.match(failedExec.summary, /^Tried Running Command/);
+    assert.equal(failedExec.summaryTokens[0].s, 'Tried Running Command');
   });
 });

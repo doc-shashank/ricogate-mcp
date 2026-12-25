@@ -2097,13 +2097,23 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(effRows.length, 2);
     assert.equal(effRows[0].dataset.effTool, 'execute_command');
 
-    // 3. Manual Command Dispatcher runs selected tool via POST /api/dispatch and displays output
+    // 3. Manual Command Dispatcher renders "i" field hints (without inline descriptions), opens popover on click, and dispatches with overrideProfile
     app.eval("setToolCallsSection('dispatch')");
     await app.flush();
     app.eval("selectDispatchTool('read_file', { path: 'src/app.js' })");
+    const argsPaneHtml = app.document.getElementById('dispatchArgsPane').innerHTML;
+    assert.equal(argsPaneHtml.includes('dispatch-field-desc'), false);
+    const hintBtn = app.document.getElementById('dispatchArgsPane').querySelector('button.dispatch-hint-btn');
+    assert.ok(hintBtn, 'Expected "i" hint button for field description');
+    app.document.dispatchEvent({ type: 'click', target: hintBtn, preventDefault() {} });
+    const hintPop = app.document.getElementById('dispatchHintPopover');
+    assert.equal(hintPop.hidden, false);
+    assert.match(hintPop.innerHTML, /Path/);
+    app.document.dispatchEvent({ type: 'keydown', key: 'Escape', target: app.document.body, preventDefault() {} });
+    assert.equal(hintPop.hidden, true);
     await app.eval('runManualDispatch(null)');
     await app.flush();
-    assert.ok(apiPosts.some(p => p.url === '/api/dispatch' && p.body.tool === 'read_file' && p.body.arguments.path === 'src/app.js'));
+    assert.ok(apiPosts.some(p => p.url === '/api/dispatch' && p.body.tool === 'read_file' && p.body.arguments.path === 'src/app.js' && p.body.overrideProfile === true));
     assert.match(app.document.getElementById('dispatchOutputPane').innerHTML, /DISPATCH_OK_OUTPUT/);
     assert.match(app.document.getElementById('dispatchOutputPane').innerHTML, /Open Call #55/);
   });

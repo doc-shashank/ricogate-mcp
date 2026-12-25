@@ -613,6 +613,39 @@ function extractConciseErrorReason(errorStr) {
   return _sumClip(stripped || firstLine, 80);
 }
 
+const _ERROR_VERB_REWRITES = [
+  [/^Read\b/, 'Tried Reading'],
+  [/^Edited\b/, 'Tried Editing'],
+  [/^Created\b/, 'Tried Creating'],
+  [/^Overwrote\b/, 'Tried Overwriting'],
+  [/^Wrote\b/, 'Tried Writing'],
+  [/^Deleted\b/, 'Tried Deleting'],
+  [/^Moved\b/, 'Tried Moving'],
+  [/^Renamed\b/, 'Tried Renaming'],
+  [/^Searched\b/, 'Tried Searching'],
+  [/^Browsed\b/, 'Tried Browsing'],
+  [/^Listed\b/, 'Tried Listing'],
+  [/^Found\b/, 'Tried Finding'],
+  [/^Checked\b/, 'Tried Checking'],
+  [/^Started\b/, 'Tried Starting'],
+  [/^Stopped\b/, 'Tried Stopping'],
+  [/^Ran\b/, 'Tried Running'],
+  [/^Switched\b/, 'Tried Switching'],
+  [/^Batch Read\b/, 'Tried Batch Reading'],
+  [/^Batch\b/, 'Tried Running Batch'],
+  [/^Background job\b/, 'Tried Running background job']
+];
+
+function _toAttemptedVerb(label) {
+  const s = String(label || '').trim();
+  if (!s) return 'Tried Running';
+  if (/^Tried\b/i.test(s)) return s;
+  for (const [re, rep] of _ERROR_VERB_REWRITES) {
+    if (re.test(s)) return s.replace(re, rep);
+  }
+  return 'Tried Running ' + s;
+}
+
 function buildErrorSummaryTokens(tool, argsObj, metaObj, errorStr, fallbackSummary) {
   const reason = extractConciseErrorReason(errorStr);
   const name = String(tool || '').trim();
@@ -622,9 +655,15 @@ function buildErrorSummaryTokens(tool, argsObj, metaObj, errorStr, fallbackSumma
   const m = (metaObj && typeof metaObj === 'object') ? metaObj : {};
   const base = buildCallSummaryTokens(name, argsObj, m, fallbackSummary);
   if (!base.length) {
-    return [{ t: 'v', s: name }, { t: 'r', s: ' — ' }, { t: 'err', s: reason }];
+    return [{ t: 'v', s: _toAttemptedVerb(name) }, { t: 'r', s: ' — ' }, { t: 'err', s: reason }];
   }
-  return [...base, { t: 'r', s: ' — ' }, { t: 'err', s: reason }];
+  const attempted = base.map((tok, idx) => {
+    if (idx === 0 && tok && (tok.t === 'v' || tok.t === 'plain')) {
+      return { t: 'v', s: _toAttemptedVerb(tok.s) };
+    }
+    return tok;
+  });
+  return [...attempted, { t: 'r', s: ' — ' }, { t: 'err', s: reason }];
 }
 
 function summaryTokensToText(tokens) {

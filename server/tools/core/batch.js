@@ -239,11 +239,11 @@ async function executeBatch({ calls, mode, stop_on_error, max_output_chars, read
     const rawStep = calls[i];
     const stepToolName = String(rawStep.tool).trim();
     const stepId = rawStep.id != null ? safePrefix(String(rawStep.id), 80) : '';
-    const { tool: targetTool, normalizedArgs } = deps.validateToolInvocation(
+    const { tool: targetTool, normalizedArgs, effectiveProfile } = deps.validateToolInvocation(
       stepToolName,
       rawStep.arguments,
       ctx?.authCtx || null,
-      { argFieldPrefix: `calls[${i}].arguments`, disallowBatch: true }
+      { argFieldPrefix: `calls[${i}].arguments`, disallowBatch: true, overrideProfile: !!ctx?.overrideProfile }
     );
     const readOnly = isStepReadOnly(deps, stepToolName, normalizedArgs);
     if (readOnlyOnly && !readOnly) {
@@ -255,6 +255,7 @@ async function executeBatch({ calls, mode, stop_on_error, max_output_chars, read
       toolName: stepToolName,
       toolObj: targetTool,
       args: normalizedArgs,
+      effectiveProfile,
       readOnly
     });
   }
@@ -390,6 +391,8 @@ async function executeBatch({ calls, mode, stop_on_error, max_output_chars, read
       authCtx: ctx?.authCtx || null,
       signal: ctx?.signal || null,
       allowShellScope: !!(ctx?.allowShellScope),
+      overrideProfile: !!(ctx?.overrideProfile),
+      effectiveProfile: st.effectiveProfile || null,
       appendLiveOutput: (chunk) => {
         if (!chunk || !ctx?.appendLiveOutput) return;
         ctx.appendLiveOutput(chunk);

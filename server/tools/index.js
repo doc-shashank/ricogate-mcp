@@ -100,6 +100,7 @@ function createToolRegistry({
   isProtectSecrets,
   getDisabledTools,
   getActiveProfile = () => null,
+  getAllProfiles = () => [],
   loadPresets,
   redactSecrets = (s) => String(s ?? ''),
   onLog = () => {},
@@ -134,11 +135,36 @@ function createToolRegistry({
     return DEFAULT_FALLBACK_PROFILE;
   }
 
-  function getEffectivePolicy(profile = resolveActiveProfile()) {
+  function getEffectivePolicy(profile = resolveActiveProfile(), { overrideProfile = false } = {}) {
     const allRootsReadOnly = isPrimaryReadOnly() && !hasWritableExtraRoot();
-    const effReadOnly = isReadOnly() || allRootsReadOnly || profile.readOnlyOverride === 'force_read_only';
-    const effDisableShell = isDisableShell() || profile.shellPolicy === 'disabled';
+    const effReadOnly = isReadOnly() || allRootsReadOnly || (!overrideProfile && profile.readOnlyOverride === 'force_read_only');
+    const effDisableShell = isDisableShell() || (!overrideProfile && profile.shellPolicy === 'disabled');
     return { profile, effReadOnly, effDisableShell };
+  }
+
+  function resolveProfileForOverride(tool, activeProfile) {
+    if (!tool || !Array.isArray(tool.profileKinds) || !tool.profileKinds.length) {
+      return activeProfile;
+    }
+    if (activeProfile && tool.profileKinds.includes(activeProfile.kind)) {
+      return activeProfile;
+    }
+    let all = [];
+    try {
+      const raw = typeof getAllProfiles === 'function' ? getAllProfiles() : [];
+      if (Array.isArray(raw)) all = raw;
+    } catch {}
+    const matches = all.filter(p => p && tool.profileKinds.includes(p.kind));
+    if (tool.profileKinds.includes('cli_restricted')) {
+      const withEnabledCli = matches.find(p => Array.isArray(p.cliTools) && p.cliTools.some(e => e && e.enabled !== false));
+      if (withEnabledCli) return withEnabledCli;
+      const customCli = matches.find(p => !p.builtIn);
+      if (customCli) return customCli;
+    }
+    if (matches.length) {
+      return matches.find(p => p.builtIn) || matches[0];
+    }
+    return activeProfile;
   }
 
   function isToolBlockedByProfile(tool, profile = resolveActiveProfile()) {
@@ -248,17 +274,22 @@ function createToolRegistry({
     if (!activeRoot || !String(activeRoot).trim()) {
       throw codedError('NO_ACTIVE_FOLDER', NO_ACTIVE_FOLDER_ERROR);
     }
-    const { profile, effReadOnly, effDisableShell } = getEffectivePolicy();
+    const canOverrideProfile = !!opts.overrideProfile && name !== 'set_project';
+    const activeProfile = resolveActiveProfile();
+    const effectiveProfile = canOverrideProfile ? resolveProfileForOverride(tool, activeProfile) : activeProfile;
+    const { profile, effReadOnly, effDisableShell } = getEffectivePolicy(activeProfile, { overrideProfile: canOverrideProfile });
     const skipJail = isSkipJail();
-    const profileBlockReason = isToolBlockedByProfile(tool, profile);
-    if (profileBlockReason) {
-      const execAlt = tool.suggestProfileExecAlternatives ? permittedProfileExecTools(profile) : [];
-      const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
-      throw codedError('PROFILE_BLOCKED', `Tool "${name}" is not enabled in the active profile "${profile.name}".${hint}`);
+    if (!canOverrideProfile) {
+      const profileBlockReason = isToolBlockedByProfile(tool, profile);
+      if (profileBlockReason) {
+        const execAlt = tool.suggestProfileExecAlternatives ? permittedProfileExecTools(profile) : [];
+        const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
+        throw codedError('PROFILE_BLOCKED', `Tool "${name}" is not enabled in the active profile "${profile.name}".${hint}`);
+      }
     }
     if (getDisabledTools().has(name)) throw codedError('TOOL_DISABLED', `Tool "${name}" is currently disabled in the Ricogate MCP dashboard`);
     if (typeof tool.checkPreSchemaPolicy === 'function') {
-      tool.checkPreSchemaPolicy({ profile, effReadOnly, effDisableShell, skipJail, authCtx });
+      tool.checkPreSchemaPolicy({ profile, effReadOnly, effDisableShell, skipJail, authCtx, overrideProfile: canOverrideProfile });
     }
     const normalizedArgs = toolArgs === undefined ? {} : toolArgs;
     const preValidateForReadOnly = typeof tool.isReadOnlyCall === 'function';
@@ -270,7 +301,7 @@ function createToolRegistry({
       const hint = roPresets.length
         ? ` Read-only presets available via run_preset: ${roPresets.slice(0, 6).join(', ')}.`
         : ' Turn off Read-Only Mode in the Ricogate MCP dashboard to allow writes or commands.';
-      if (profile.readOnlyOverride === 'force_read_only' && !isReadOnly()) {
+      if (!canOverrideProfile && profile.readOnlyOverride === 'force_read_only' && !isReadOnly()) {
         return codedError('READ_ONLY', `Active profile "${profile.name}" enforces Read-Only mode (file writes and command execution are blocked).${hint}`);
       }
       return codedError('READ_ONLY', `Server is read-only (file writes and command execution are blocked).${hint}`);
@@ -282,7 +313,7 @@ function createToolRegistry({
       }
     }
     if (effDisableShell && tool.shell) {
-      if (profile.shellPolicy === 'disabled') {
+      if (!canOverrideProfile && profile.shellPolicy === 'disabled') {
         const execAlt = permittedProfileExecTools(profile);
         const hint = execAlt.length ? ` Use ${execAlt.join(', ')} instead.` : '';
         throw codedError('PROFILE_BLOCKED', `Tool "${name}" is disabled by the active profile "${profile.name}".${hint}`);
@@ -299,11 +330,12 @@ function createToolRegistry({
         effDisableShell,
         skipJail,
         authCtx,
+        overrideProfile: canOverrideProfile,
         buildReadOnlyErr,
         permittedProfileExecTools
       });
     }
-    return { tool, normalizedArgs };
+    return { tool, normalizedArgs, effectiveProfile, overrideProfile: canOverrideProfile };
   }
 
   async function runSingleToolCore(tool, normalizedArgs, subCtx, projectRoot, canonicalRoot) {
@@ -372,7 +404,12 @@ function createToolRegistry({
 
   TOOLS = ALL_TOOL_SPECS.map(spec => ({
     ...spec,
-    run: (args, ctx) => spec.run(args, ctx, deps)
+    run: (args, ctx) => {
+      const runDeps = (ctx && ctx.effectiveProfile)
+        ? { ...deps, resolveActiveProfile: () => ctx.effectiveProfile }
+        : deps;
+      return spec.run(args, ctx, runDeps);
+    }
   }));
 
   function toolSummaryOf(t) {
@@ -550,7 +587,10 @@ function createToolRegistry({
     const projectRoot = getProjectRoot() || '';
     const canonicalRoot = projectRoot ? pathGuard.realpathOrAncestor(projectRoot) : '';
     try {
-      const { tool, normalizedArgs } = validateToolInvocation(name, toolArgs, authCtx, { argFieldPrefix: 'arguments' });
+      const { tool, normalizedArgs, effectiveProfile, overrideProfile } = validateToolInvocation(name, toolArgs, authCtx, {
+        argFieldPrefix: 'arguments',
+        overrideProfile: !!opts?.overrideProfile
+      });
       const allowShellScope = !authCtx || !authCtx.scopes || scopeAllowsShell(authCtx.scopes);
       const MAX_LIVE_LOG_CHARS = 100000;
       const appendLiveOutput = (chunk) => {
@@ -579,6 +619,8 @@ function createToolRegistry({
         authCtx,
         signal: opts?.signal || null,
         allowShellScope,
+        overrideProfile,
+        effectiveProfile,
         appendLiveOutput,
         onDetachedJob,
         onBatchProgress,

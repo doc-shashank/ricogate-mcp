@@ -149,6 +149,7 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
       sendJson(res, 400, { success: false, error: 'arguments must be a JSON object' });
       return true;
     }
+    const overrideProfile = body.overrideProfile !== false && toolName !== 'set_project';
     const reqAbort = new AbortController();
     const onResClose = () => { if (!res.writableEnded) reqAbort.abort(); };
     res.once('close', onResClose);
@@ -161,7 +162,7 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
         'Dashboard',
         req.headers['user-agent'] || 'Ricogate Dashboard',
         null,
-        { signal: reqAbort.signal }
+        { signal: reqAbort.signal, overrideProfile }
       );
       const ms = Date.now() - t0;
       sendJson(res, 200, {
