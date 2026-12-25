@@ -591,6 +591,10 @@ function renderContextFootprint(d){
     if (Number(activeData.toolCallCount) > 0) {
       pills.push('<span class="eff-summary-pill"><strong>' + esc(activeData.toolCallCount) + '</strong> calls</span>');
     }
+    if (Number(activeData.savedTokens) > 0) {
+      const pctTag = Number(activeData.savingsPct) > 0 ? ' (' + esc(activeData.savingsPct) + '%)' : '';
+      pills.push('<span class="eff-summary-pill cfp-saved-pill"><strong>~' + esc(formatCompactTokens(activeData.savedTokens)) + '</strong> saved' + pctTag + '</span>');
+    }
     summaryEl.innerHTML = pills.join('');
   }
 
@@ -659,7 +663,36 @@ function renderContextFootprint(d){
       '</div>';
   }
 
-  bodyEl.innerHTML = barHtml + legendHtml + consumersHtml;
+  let savingsHtml = '';
+  if (Number(activeData.savedTokens) > 0) {
+    const srcLabels = {
+      builtin: 'Built-in',
+      rtk: 'RTK',
+      webClean: 'Web Clean',
+      gitCompact: 'Git',
+      findGroup: 'Find',
+      readFold: 'Read Fold',
+      rereadDedup: 'Re-Read Dedup'
+    };
+    const bySrc = activeData.savingsBySource || {};
+    const parts = Object.keys(srcLabels)
+      .filter(k => Number(bySrc[k]) > 0)
+      .map(k => '<span class="cfp-savings-chip">' + esc(srcLabels[k]) + ': <strong>~' + esc(formatCompactTokens(bySrc[k])) + '</strong></span>')
+      .join('');
+    if (parts) {
+      savingsHtml = '<div class="cfp-savings-breakdown"><span class="muted">Savings by source:</span> ' + parts + '</div>';
+    }
+  }
+
+  let advisoriesHtml = '';
+  const advisories = Array.isArray(activeData.advisories) ? activeData.advisories : [];
+  if (advisories.length) {
+    advisoriesHtml = '<details class="cfp-advisories"><summary>' + esc(advisories.length) + ' token optimization tip' + (advisories.length === 1 ? '' : 's') + '</summary><ul>' +
+      advisories.map(a => '<li>' + esc(a.message || '') + '</li>').join('') +
+      '</ul></details>';
+  }
+
+  bodyEl.innerHTML = barHtml + legendHtml + savingsHtml + advisoriesHtml + consumersHtml;
 }
 
 // ---------------------------------------------------------------------------

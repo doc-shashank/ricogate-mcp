@@ -2164,4 +2164,89 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(preventedSecond, false);
     assert.equal(app.document.getElementById('connectorHeadsUpOverlay').style.display, 'none');
   });
+
+  it('drives Backend -> Optimizer rail panel and Context Footprint savings pill safely', async (t) => {
+    const apiPosts = [];
+    const dashPayload = sampleDashboardPayload({
+      contextFootprint: {
+        aggregate: {
+          totalTokens: 1500,
+          initTokens: 300,
+          toolsListTokens: 400,
+          latestToolsListTokens: 400,
+          toolsListCount: 1,
+          toolRequestTokens: 200,
+          toolResponseTokens: 600,
+          rawToolResponseTokens: 1600,
+          savedTokens: 1000,
+          savingsPct: 62.5,
+          savingsBySource: { builtin: 700, webClean: 300 },
+          toolCallCount: 4,
+          promptsResourcesTokens: 0,
+          advisories: [{ id: 'init_bloat', level: 'info', message: 'Check <script>alert(1)</script> tip' }],
+          topTools: [{ tool: 'read_files', calls: 4, reqTokens: 200, resTokens: 600, totalTokens: 800, maxResTokens: 300, sharePct: 100 }]
+        },
+        sessions: []
+      }
+    });
+    const optimizerStatus = {
+      global: {
+        budgetMode: 'balanced',
+        builtinCompactor: { enabled: true, collapseCr: true, foldRepeats: true, compactTests: true, compactLintBuild: true, stripWebChrome: true },
+        rtk: { enabled: false, customPath: '', scope: 'shell_and_presets' },
+        rereadDedup: null
+      },
+      workspace: { budgetMode: 'inherit', builtinCompactorEnabled: null, rtkEnabled: null, rtkScope: 'inherit', rtkCustomPath: '', rereadDedup: null },
+      effective: {
+        budgetMode: 'balanced',
+        builtinCompactor: { enabled: true, collapseCr: true, foldRepeats: true, compactTests: true, compactLintBuild: true, stripWebChrome: true },
+        rtk: { enabled: false, customPath: '', scope: 'shell_and_presets' },
+        rereadDedup: false
+      },
+      rtkProbe: { installed: false, source: 'missing', path: '', version: '', error: '' },
+      rtkInstall: { installing: false, progress: '', error: '' },
+      savings: { savedTokens: 1000, savingsPct: 62.5, savingsBySource: { builtin: 700, webClean: 300 } }
+    };
+
+    const app = loadDashboardApp({
+      fetchHandler: (url, opts) => {
+        if (url.startsWith('/api/dashboard')) return { status: 200, json: dashPayload };
+        if (url.startsWith('/api/backends/status')) {
+          return { status: 200, json: { success: true, services: { binaries: [], webProvider: {} }, lsp: { servers: [], limits: {} }, optimizer: optimizerStatus } };
+        }
+        if (url === '/api/backends/optimizer') {
+          const body = opts && opts.body ? JSON.parse(opts.body) : {};
+          apiPosts.push({ url, body });
+          return { status: 200, json: { success: true, optimizer: { ...optimizerStatus, effective: { ...optimizerStatus.effective, budgetMode: body.budgetMode || 'economy' } } } };
+        }
+        return { status: 200, json: { success: true } };
+      }
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    // Context Footprint summary shows green saved pill + escaped advisory
+    app.eval("setToolCallsSection('stats')");
+    await app.flush();
+    assert.match(app.document.getElementById('contextFootprintSummary').innerHTML, /cfp-saved-pill/);
+    assert.match(app.document.getElementById('contextFootprintSummary').innerHTML, /saved \(62\.5%\)/);
+    const fpBody = app.document.getElementById('contextFootprintBody').innerHTML;
+    assert.match(fpBody, /Savings by source:/);
+    assert.equal(fpBody.includes('<script>alert(1)</script>'), false, 'Advisory message must be HTML-escaped');
+
+    // Switch to Backend -> Optimizer rail section
+    app.eval("setBackendSection('optimizer')");
+    await app.flush();
+    assert.equal(app.document.getElementById('backendPanelOptimizer').hidden, false);
+    assert.equal(app.document.getElementById('backendPanelServices').hidden, true);
+    const optHtml = app.document.getElementById('backendOptimizerBody').innerHTML;
+    assert.match(optHtml, /Token Optimizer/);
+    assert.match(optHtml, /RTK_TELEMETRY_DISABLED=1/);
+    assert.match(optHtml, /Download RTK/);
+
+    // Switch budget mode to Economy
+    await app.eval("saveOptimizerBudgetMode('economy')");
+    await app.flush();
+    assert.ok(apiPosts.some(p => p.url === '/api/backends/optimizer' && p.body.budgetMode === 'economy'));
+  });
 });

@@ -47,4 +47,25 @@ describe('MCP Context Footprint tracker', () => {
     assert.equal(afterReset.sessions.length, 0);
     assert.equal(afterReset.aggregate.totalTokens, 0);
   });
+
+  it('tracks savedTokens, savingsPct, savingsBySource, and advisories across sessions', () => {
+    const fp = createContextFootprint();
+    fp.recordInitialize('sess_opt', { clientName: 'Claude' }, { instructions: 'x'.repeat(9000) });
+    fp.recordToolCall('sess_opt', 'execute_command', { command: 'npm test' }, 'a'.repeat(400), false, {}, {
+      rawChars: 4400,
+      sentChars: 400,
+      compactor: 'builtin'
+    });
+    fp.recordToolCall('sess_opt', 'fetch_url', { url: 'https://example.com' }, 'b'.repeat(200), false, {}, {
+      rawChars: 1000,
+      sentChars: 200,
+      compactor: 'webClean'
+    });
+    const snap = fp.getSnapshot(new Set(['sess_opt']));
+    assert.equal(snap.aggregate.savedTokens, 1200);
+    assert.equal(snap.aggregate.savingsBySource.builtin, 1000);
+    assert.equal(snap.aggregate.savingsBySource.webClean, 200);
+    assert.ok(snap.aggregate.savingsPct > 80);
+    assert.ok(snap.aggregate.advisories.some(a => a.id === 'init_bloat'));
+  });
 });

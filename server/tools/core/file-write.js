@@ -59,24 +59,24 @@ const tools = [
       };
     },
     category: 'File Write',
-    description: 'Create new text files atomically in the project folder or mounted @alias root (rolls back earlier writes if a later write fails). Automatically creates missing parent directories and records an Undo snapshot. Existing files are protected by default: use edit_files for partial modifications, or explicitly pass overwrite: true (top-level or per-file) only when a full-file replacement is genuinely intended.',
+    description: 'Create new text files atomically (creates parent dirs, records Undo snapshot). Rejects existing files unless overwrite: true is set; prefer edit_files for partial updates.',
     inputSchema: {
       type: 'object',
       properties: {
         overwrite: {
           type: 'boolean',
-          description: 'Allow replacing existing files in this batch (default false). Prefer edit_files for modifying existing files.'
+          description: 'Allow replacing existing files (default false).'
         },
         files: {
           type: 'array',
           minItems: 1,
-          description: 'Non-empty list of { path, content, overwrite? } files to create (or overwrite when overwrite: true).',
+          description: 'Files to write: [{ path, content, overwrite? }].',
           items: {
             type: 'object',
             properties: {
-              path: { type: 'string', minLength: 1, description: 'Relative destination file path (or @alias/path).' },
-              content: { type: 'string', description: 'Full UTF-8 text content to write.' },
-              overwrite: { type: 'boolean', description: 'Optional per-file override allowing this existing file to be replaced (defaults to top-level overwrite, which is false).' }
+              path: { type: 'string', minLength: 1, description: 'Relative path (or @alias/path).' },
+              content: { type: 'string', description: 'UTF-8 text content.' },
+              overwrite: { type: 'boolean', description: 'Per-file overwrite override (defaults to top-level overwrite).' }
             },
             required: ['path', 'content']
           }

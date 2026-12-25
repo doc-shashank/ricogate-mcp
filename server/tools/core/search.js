@@ -432,7 +432,21 @@ function formatSearchFileGroups(fileMap, { query, targetRel, ctx, files_only, of
 
   const starved = Math.max(0, slicedEntries.length - displayedFiles);
   const note = buildNote(charCapped, displayedFiles);
-  const bodyText = blocks.length ? blocks.join(sep) : 'No matches.';
+  let bodyText = blocks.length ? blocks.join(sep) : 'No matches.';
+  if (!files_only && charCapped && starved > 0 && (totalMatchingFiles > 35 || maxOutputChars <= 15000)) {
+    const remEntries = slicedEntries.slice(displayedFiles);
+    const remSummaryLines = remEntries.slice(0, 40).map(([rel, entry]) => `${rel} (${entry.matchCount})`);
+    if (remEntries.length > 40) remSummaryLines.push(`+${remEntries.length - 40} more files`);
+    const pivotBlock = `\n\n[Remaining ${starved} matching file(s) summary — pass files_only:true or offset=${offset + displayedFiles}:]\n${remSummaryLines.join(', ')}`;
+    if (bodyText.length + pivotBlock.length + note.length <= maxOutputChars) {
+      bodyText += pivotBlock;
+    } else {
+      const availForBody = Math.max(0, maxOutputChars - note.length - pivotBlock.length);
+      if (availForBody >= 1200) {
+        bodyText = safePrefix(bodyText, availForBody) + pivotBlock;
+      }
+    }
+  }
   const finalText = (bodyText.length + note.length > maxOutputChars)
     ? safePrefix(bodyText, Math.max(0, maxOutputChars - note.length)) + note
     : bodyText + note;
@@ -1040,15 +1054,19 @@ const tools = [
           if (!mergedMap.has(rel)) mergedMap.set(rel, entry);
         }
       }
+      const optCfg = typeof deps.getOptimizerConfig === 'function' ? deps.getOptimizerConfig() : null;
+      const isEconomy = optCfg?.budgetMode === 'economy';
+      const effMaxMatches = isEconomy ? 100 : MAX_MATCHES;
+      const effMaxOutputChars = isEconomy ? 12000 : MAX_SEARCH_OUTPUT_CHARS;
       return formatSearchFileGroups(mergedMap, {
         query,
         targetRel: run.targetRel,
         ctx,
         files_only: !!files_only,
         offset,
-        maxMatches: MAX_MATCHES,
-        maxMatchesPerFile: run.isDir ? 20 : MAX_MATCHES,
-        maxOutputChars: MAX_SEARCH_OUTPUT_CHARS,
+        maxMatches: effMaxMatches,
+        maxMatchesPerFile: run.isDir ? 20 : effMaxMatches,
+        maxOutputChars: effMaxOutputChars,
         skippedSecretCount: run.skippedSecrets,
         timedOut: run.timedOut,
         cappedBuf: run.cappedBuf,
@@ -1085,11 +1103,12 @@ const tools = [
         },
         limit: { type: 'number', description: 'Optional max results to return (integer 1–500, default 200).' },
         offset: { type: 'integer', minimum: 0, description: 'Optional 0-based result offset for paginating large file lists (default 0).' },
-        all_roots: { type: 'boolean', description: 'When true and path is omitted or ".", search primary project root AND all mounted extra folders (default false).' }
+        all_roots: { type: 'boolean', description: 'When true and path is omitted or ".", search primary project root AND all mounted extra folders (default false).' },
+        compact: { type: 'boolean', description: 'Group paths by parent directory ("dir/: a.js, b.js"; defaults to true in Economy mode).' }
       },
       required: ['pattern']
     },
-    async run({ pattern, path: p, exclude_pattern, limit, offset = 0, all_roots }, callCtx, deps) {
+    async run({ pattern, path: p, exclude_pattern, limit, offset = 0, all_roots, compact }, callCtx, deps) {
       if (!String(pattern).trim()) throw codedError('VALIDATION_ERROR', 'pattern must be a non-empty string');
       if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 500)) {
         throw codedError('VALIDATION_ERROR', 'limit must be an integer between 1 and 500');
@@ -1189,8 +1208,29 @@ const tools = [
         aborted: run.aborted,
         extraNote: run.extraRootsHint
       });
+      const optCfg = typeof deps.getOptimizerConfig === 'function' ? deps.getOptimizerConfig() : null;
+      const useCompact = compact !== undefined ? !!compact : (optCfg?.budgetMode === 'economy');
+      const flatListText = hits.join('\n');
+      let renderedList = flatListText;
+      let findSavings = null;
+      if (useCompact && hits.length > 0) {
+        const groups = new Map();
+        for (const h of hits) {
+          const norm = String(h).replace(/\\/g, '/');
+          const idx = norm.lastIndexOf('/');
+          const dir = idx >= 0 ? norm.slice(0, idx) + '/' : './';
+          const name = idx >= 0 ? norm.slice(idx + 1) : norm;
+          if (!groups.has(dir)) groups.set(dir, []);
+          groups.get(dir).push(name);
+        }
+        const groupedText = [...groups.entries()].map(([d, files]) => `${d}: ${files.join(', ')}`).join('\n');
+        if (groupedText.length < flatListText.length) {
+          renderedList = groupedText;
+          findSavings = { rawChars: flatListText.length, sentChars: groupedText.length, compactor: 'findGroup' };
+        }
+      }
       const body = hits.length
-        ? `${hits.length} match(es):\n` + hits.join('\n')
+        ? `${hits.length} match(es):\n` + renderedList
         : (offset > 0 && totalMatches > 0 ? `No more matches (offset ${offset} >= ${totalMatches} total).` : 'No matches.');
       return {
         text: body + note,
@@ -1202,9 +1242,11 @@ const tools = [
           matches: hits.slice(0, 200),
           truncated: !!run.truncated,
           backend: run.backendName,
+          ...(useCompact ? { compact: true } : {}),
           ...(offset > 0 ? { offset } : {}),
           ...(hasMore ? { nextOffset: offset + hits.length } : {}),
-          ...(run.searchingAllRoots ? { allRoots: true } : {})
+          ...(run.searchingAllRoots ? { allRoots: true } : {}),
+          ...(findSavings ? { _tokenSavings: findSavings } : {})
         }
       };
     }

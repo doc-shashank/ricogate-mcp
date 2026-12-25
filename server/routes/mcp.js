@@ -314,16 +314,16 @@ function createMcpRouter({
         const hasBatchRead = exposedTools.some(t => t.name === 'batch_read');
         const hasBatch = exposedTools.some(t => t.name === 'batch');
         const protocolRules = [
-          'Always read files (read_files) before editing them; pass path + symbol or ranges to jump directly to known functions or classes',
-          'For edit_files, use old_text + new_text with 2–3 lines of surrounding context (optionally scoped with symbol); use edit_files for existing files because write_files rejects existing files unless overwrite: true is explicitly passed',
+          'Read files (read_files) before editing; use symbol or ranges for targeted reads',
+          'Use edit_files with 2–3 context lines for existing files (write_files requires overwrite: true for existing files)',
           hasBatchRead
-            ? 'Prefer batch_read for parallel read-only exploration (including multiple search_files/find_files or read_files calls); use batch only when combining mutations'
+            ? 'Use batch_read for parallel read-only exploration; use batch when combining mutations'
             : (hasBatch ? 'Prefer batch meta tool for read only tasks' : ''),
           (hasBatch && !effReadOnly)
-            ? 'Combine edit_files + build/test in a single batch call to save turns'
+            ? 'Combine edit_files + build/test in one batch call to save turns'
             : '',
-          'For suspected long-running commands (builds, full test suites, installs, dev servers, watchers), invoke background_job(action: "start") directly instead of calling execute_command and letting it auto-detach. Any foreground command exceeding detach_after_ms (default 20s, max 25s, cannot be disabled) still auto-detaches to background_job; never re-run a detached command — inspect it with check_jobs(id) (read-only, non-blocking by default, returns current progress immediately)',
-          'On Windows, pass shell: "powershell" to execute_command when using pipes, regexes, or complex quoting'
+          'For long-running commands, invoke background_job(action: "start") directly instead of calling execute_command; auto-detach fires after detach_after_ms (default 20s, max 25s) — never re-run detached jobs, inspect with check_jobs(id) (non-blocking by default)',
+          'On Windows, pass shell: "powershell" to execute_command for pipes/regexes/quoting'
         ].filter(Boolean);
         const agentsMdMode = (ws.agentsMdMode === 'inline' || ws.agentsMdMode === 'off') ? ws.agentsMdMode : 'pointer';
         const liveExtraRoots = ws.getExtraRootsWithStatus().filter(r => !r.missing);
@@ -447,7 +447,7 @@ function createMcpRouter({
           ? `${authKey}:${typeof id}:${String(id)}:${callSig}`
           : '';
         const fpKey = sessionId || (authCtx?.clientId ? `client:${authCtx.clientId}` : 'stateless');
-        const recordCallFootprint = (resObj) => {
+        const recordCallFootprint = (resObj, savingsInfo = null) => {
           if (ws.contextFootprint && typeof ws.contextFootprint.recordToolCall === 'function') {
             ws.contextFootprint.recordToolCall(
               fpKey,
@@ -455,7 +455,8 @@ function createMcpRouter({
               params.arguments,
               resObj?.content?.[0]?.text || '',
               !!resObj?.isError,
-              { userAgent }
+              { userAgent },
+              savingsInfo
             );
           }
         };
@@ -580,7 +581,7 @@ function createMcpRouter({
         if (!isCacheableReadTool && params.name !== 'check_jobs') {
           ws.telemetry.clearSigCache();
         }
-        recordCallFootprint(rpcResult);
+        recordCallFootprint(rpcResult, outcome.meta?._tokenSavings || null);
         return reply(rpcResult);
       }
       case 'prompts/list': {

@@ -643,6 +643,9 @@ const tools = [
     batchTool: true,
     keepProjectRoot: true,
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    isPolicyHidden({ effReadOnly }) {
+      return !!effReadOnly;
+    },
     formatSummary(a, m) {
       return formatBatchSummary('Batch', a, m, true);
     },
@@ -650,7 +653,7 @@ const tools = [
       return { ...meta, steps: undefined };
     },
     category: 'Workflow',
-    description: 'Execute 1 to 15 mixed or mutating Ricogate MCP tool calls in a single turn with parallel read waves, sequential write barriers, and unified 1-click Undo. For read-only exploration (including parallel searches), prefer batch_read instead (readOnlyHint: true).',
+    description: 'Run 1–15 mixed/mutating tool calls in one turn with parallel read waves, sequential write barriers, and unified Undo. Prefer batch_read for read-only calls.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -658,13 +661,13 @@ const tools = [
           type: 'array',
           minItems: 1,
           maxItems: 15,
-          description: 'Ordered list of 1 to 15 sub-tool calls to execute.',
+          description: '1–15 sub-tool calls to execute.',
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: 'Optional caller-assigned label for this step.' },
-              tool: { type: 'string', minLength: 1, description: 'Name of the tool to invoke (cannot be "batch" or "batch_read").' },
-              arguments: { type: 'object', description: 'Arguments object passed to the sub-tool.' }
+              id: { type: 'string', description: 'Optional step label.' },
+              tool: { type: 'string', minLength: 1, description: 'Tool name (not "batch" or "batch_read").' },
+              arguments: { type: 'object', description: 'Sub-tool arguments.' }
             },
             required: ['tool']
           }
@@ -672,17 +675,17 @@ const tools = [
         mode: {
           type: 'string',
           enum: ['parallel_reads', 'sequential'],
-          description: 'Execution mode: "parallel_reads" (default; runs consecutive read-only steps concurrently up to 5 workers) or "sequential" (runs every step strictly in order).'
+          description: '"parallel_reads" (default, up to 5 concurrent reads) or "sequential".'
         },
         stop_on_error: {
           type: 'boolean',
-          description: 'Stop executing remaining steps after the first error (defaults to false if every sub-call is read-only, true if any sub-call can mutate state or run commands).'
+          description: 'Stop on first error (default false for read-only batches, true if any call mutates).'
         },
         max_output_chars: {
           type: 'integer',
           minimum: 8000,
           maximum: 100000,
-          description: 'Total character budget distributed fairly across step outputs (8000–100000, default 60000).'
+          description: 'Total output char budget across steps (8000–100000, default 60000).'
         }
       },
       required: ['calls']
@@ -712,7 +715,7 @@ const tools = [
       return { ...meta, steps: undefined };
     },
     category: 'Workflow',
-    description: 'Execute 1 to 15 read-only Ricogate MCP tool calls (including parallel search_files, find_files, read_files, list_directory, and read-only git calls) in parallel (up to 5 concurrent workers) in a single turn. Rejects any mutating or command-executing sub-call before execution.',
+    description: 'Run 1–15 read-only tool calls in parallel (up to 5 workers) in one turn. Rejects mutating or command-executing sub-calls.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -720,26 +723,26 @@ const tools = [
           type: 'array',
           minItems: 1,
           maxItems: 15,
-          description: 'Ordered list of 1 to 15 read-only sub-tool calls to execute in parallel.',
+          description: '1–15 read-only sub-tool calls.',
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: 'Optional caller-assigned label for this step.' },
-              tool: { type: 'string', minLength: 1, description: 'Name of a read-only tool to invoke (cannot be "batch" or "batch_read").' },
-              arguments: { type: 'object', description: 'Arguments object passed to the sub-tool.' }
+              id: { type: 'string', description: 'Optional step label.' },
+              tool: { type: 'string', minLength: 1, description: 'Read-only tool name (not "batch" or "batch_read").' },
+              arguments: { type: 'object', description: 'Sub-tool arguments.' }
             },
             required: ['tool']
           }
         },
         stop_on_error: {
           type: 'boolean',
-          description: 'Stop executing remaining steps after the first error (defaults to false).'
+          description: 'Stop on first error (default false).'
         },
         max_output_chars: {
           type: 'integer',
           minimum: 8000,
           maximum: 100000,
-          description: 'Total character budget distributed fairly across step outputs (8000–100000, default 60000).'
+          description: 'Total output char budget across steps (8000–100000, default 60000).'
         }
       },
       required: ['calls']

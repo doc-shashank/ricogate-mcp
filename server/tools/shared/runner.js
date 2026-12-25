@@ -4,7 +4,12 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const { buildSafeChildEnv, codedError } = require('../../security');
 const { normalizePresetSpec } = require('../../presets');
-const { stripAnsi, formatWrappedCommandOutput } = require('./output');
+const { stripAnsi, formatWrappedCommandOutputDetailed } = require('./output');
+const {
+  resolveRtkBinaryAsync,
+  tryWrapArgvWithRtk,
+  tryRewriteShellCommandWithRtkAsync
+} = require('../../backends/rtk');
 const {
   MIN_DETACH_AFTER_MS,
   MAX_DETACH_AFTER_MS,
@@ -30,7 +35,7 @@ function buildExecSchemaProps({ minTimeoutMs = 1000, includeDetach = true, subje
       type: 'number',
       minimum: minTimeoutMs,
       maximum: 600000,
-      description: `Optional hard timeout in milliseconds (${minTimeoutMs}–600000, default 120000).`
+      description: `Hard timeout in ms (${minTimeoutMs}–600000, default 120000).`
     }
   };
   if (includeDetach) {
@@ -38,18 +43,22 @@ function buildExecSchemaProps({ minTimeoutMs = 1000, includeDetach = true, subje
       type: 'number',
       minimum: MIN_DETACH_AFTER_MS,
       maximum: MAX_DETACH_AFTER_MS,
-      description: `Milliseconds before auto-detaching a slow ${subject} to background_job (${MIN_DETACH_AFTER_MS}–${MAX_DETACH_AFTER_MS}, default ${DEFAULT_DETACH_AFTER_MS}; cannot be disabled).`
+      description: `Ms before auto-detaching slow ${subject} to background_job (${MIN_DETACH_AFTER_MS}–${MAX_DETACH_AFTER_MS}, default ${DEFAULT_DETACH_AFTER_MS}).`
     };
   }
   props.max_output_chars = {
     type: 'integer',
     minimum: 2000,
     maximum: 60000,
-    description: 'Optional max output chars before diagnostic-preserving slicing (2000–60000, default 20000).'
+    description: 'Max output chars (2000–60000, default 20000).'
   };
   props.force = {
     type: 'boolean',
-    description: 'Bypass duplicate-command coalescing and force a fresh run.'
+    description: 'Bypass duplicate-command coalescing.'
+  };
+  props.raw_output = {
+    type: 'boolean',
+    description: 'Return uncompressed raw output (bypasses built-in compaction and RTK).'
   };
   return props;
 }
@@ -83,6 +92,25 @@ function parseExecOptions(
   };
 }
 
+function buildCompactOptsFromOptimizer(optCfg, { rawOutput = false, usedRtk = false } = {}) {
+  if (rawOutput) return false;
+  if (!optCfg || typeof optCfg !== 'object') {
+    return usedRtk ? { enabled: true, skipSemantic: true } : { enabled: true };
+  }
+  const b = optCfg.builtinCompactor || {};
+  if (optCfg.budgetMode === 'full' || b.enabled === false) {
+    return false;
+  }
+  return {
+    enabled: true,
+    collapseCr: b.collapseCr !== false,
+    foldRepeats: b.foldRepeats !== false,
+    compactTests: !usedRtk && b.compactTests !== false,
+    compactLintBuild: !usedRtk && b.compactLintBuild !== false,
+    skipSemantic: !!usedRtk
+  };
+}
+
 function formatCommandRunResult(r, {
   subject = 'exact same command',
   detachSubject = 'Command',
@@ -90,40 +118,56 @@ function formatCommandRunResult(r, {
   maxOutputChars = 20000,
   metaBase = {},
   outputSuffix = '',
-  redactSecrets = (s) => String(s ?? '')
+  redactSecrets = (s) => String(s ?? ''),
+  compactOpts = null
 } = {}) {
   const warnPrefix = r.overlapWarning ? `${r.overlapWarning}\n\n` : '';
+  const effCompactOpts = compactOpts === false
+    ? false
+    : (r.usedRtk ? { ...(compactOpts || {}), skipSemantic: true } : compactOpts);
+  const attachSavings = (meta, detailed) => {
+    const out = { ...meta };
+    if (r.usedRtk) out.rtkWrapped = true;
+    if (detailed && detailed.rawChars > detailed.compactedChars && detailed.compactor && detailed.compactor !== 'none') {
+      out._tokenSavings = {
+        rawChars: detailed.rawChars,
+        sentChars: detailed.compactedChars,
+        compactor: r.usedRtk ? 'rtk' : detailed.compactor
+      };
+    }
+    return out;
+  };
   if (r.coalesced && r.running) {
     const prefix = r.jobId
       ? `[Coalesced: ${subject} is already running as ${r.jobId} (pid ${r.pid}, started ${formatDurationMs(r.elapsedMs)} ago). Inspect with check_jobs(id: "${r.jobId}") instead of re-running, or pass force: true.]\n\nPartial output so far:\n`
       : `[Coalesced: ${subject} is already running (pid ${r.pid ?? 'unknown'}, started ${formatDurationMs(r.elapsedMs)} ago). Wait for it to finish or inspect check_jobs(), or pass force: true.]\n\nPartial output so far:\n`;
-    const text = formatWrappedCommandOutput(prefix, r.output, maxOutputChars, '(no output yet)', redactSecrets);
-    return { text, meta: { ...metaBase, coalesced: true, detached: true, jobId: r.jobId, pid: r.pid } };
+    const detailed = formatWrappedCommandOutputDetailed(prefix, r.output, maxOutputChars, '(no output yet)', redactSecrets, effCompactOpts);
+    return { text: detailed.text, meta: attachSavings({ ...metaBase, coalesced: true, detached: true, jobId: r.jobId, pid: r.pid }, detailed) };
   }
   if (r.coalesced && r.cached) {
     const prefix = `[Deduplicated: ${subject} finished ${r.ageMs}ms ago; pass force: true to re-run.]\nExit code: ${r.exitCode}\n\n`;
-    const text = formatWrappedCommandOutput(prefix, r.output, maxOutputChars, '(no output)', redactSecrets);
+    const detailed = formatWrappedCommandOutputDetailed(prefix, r.output, maxOutputChars, '(no output)', redactSecrets, effCompactOpts);
     return {
-      text,
-      meta: { ...metaBase, coalesced: true, cached: true, exitCode: r.exitCode },
+      text: detailed.text,
+      meta: attachSavings({ ...metaBase, coalesced: true, cached: true, exitCode: r.exitCode }, detailed),
       isError: r.exitCode !== 0,
-      error: r.exitCode !== 0 ? text : ''
+      error: r.exitCode !== 0 ? detailed.text : ''
     };
   }
   if (r.detached) {
     const prefix = `${warnPrefix}${detachSubject} is still running after ${detachAfterMs} ms — detached to background job ${r.jobId} (pid ${r.pid}).\nUse check_jobs(id: "${r.jobId}") to check progress or background_job(action: "stop", id: "${r.jobId}") to terminate it.\n\nPartial output so far:\n`;
-    const text = formatWrappedCommandOutput(prefix, r.output, maxOutputChars, '(no output yet)', redactSecrets);
+    const detailed = formatWrappedCommandOutputDetailed(prefix, r.output, maxOutputChars, '(no output yet)', redactSecrets, effCompactOpts);
     return {
-      text,
-      meta: { ...metaBase, detached: true, jobId: r.jobId, pid: r.pid }
+      text: detailed.text,
+      meta: attachSavings({ ...metaBase, detached: true, jobId: r.jobId, pid: r.pid }, detailed)
     };
   }
-  const text = formatWrappedCommandOutput(`${warnPrefix}Exit code: ${r.exitCode}\n\n`, (r.output || '') + outputSuffix, maxOutputChars, '(no output)', redactSecrets);
+  const detailed = formatWrappedCommandOutputDetailed(`${warnPrefix}Exit code: ${r.exitCode}\n\n`, (r.output || '') + outputSuffix, maxOutputChars, '(no output)', redactSecrets, effCompactOpts);
   return {
-    text,
-    meta: { ...metaBase, exitCode: r.exitCode },
+    text: detailed.text,
+    meta: attachSavings({ ...metaBase, exitCode: r.exitCode }, detailed),
     isError: r.exitCode !== 0,
-    error: r.exitCode !== 0 ? text : ''
+    error: r.exitCode !== 0 ? detailed.text : ''
   };
 }
 
@@ -136,6 +180,8 @@ function createProcessRunner({
   onJobsChanged,
   onJobActivity = null,
   getCliRunner = () => null,
+  getOptimizerConfig = () => null,
+  ricogateMcpHome = '',
   now = Date.now
 }) {
   const coalescer = createRunCoalescer({
@@ -410,15 +456,18 @@ function createProcessRunner({
     keepTimeoutAfterDetach = false,
     disableAutoDetach = false,
     forceNoShell = false,
+    extraEnv = null,
     abortLabel = 'command',
     signal = null,
     appendLiveOutput = null,
     onDetachedJob = null
   }) {
     return new Promise((resolve) => {
+      const baseEnv = buildSafeChildEnv();
+      const childEnv = (extraEnv && typeof extraEnv === 'object') ? { ...baseEnv, ...extraEnv } : baseEnv;
       const child = spawn(spec.file, spec.args, {
         cwd,
-        env: buildSafeChildEnv(),
+        env: childEnv,
         ...(forceNoShell ? { shell: false } : {}),
         windowsHide: true,
         windowsVerbatimArguments: !!spec.windowsVerbatimArguments,
@@ -614,6 +663,7 @@ function createProcessRunner({
     keepTimeoutAfterDetach = false,
     disableAutoDetach = false,
     forceNoShell = false,
+    extraEnv = null,
     abortLabel = 'command',
     signal = null,
     appendLiveOutput = null,
@@ -661,6 +711,7 @@ function createProcessRunner({
       keepTimeoutAfterDetach,
       disableAutoDetach,
       forceNoShell,
+      extraEnv,
       abortLabel,
       signal,
       appendLiveOutput,
@@ -668,38 +719,75 @@ function createProcessRunner({
     });
   }
 
-  async function runCommand(command, timeoutMs = 120000, detachAfterMs = DEFAULT_DETACH_AFTER_MS, keepTimeoutAfterDetach = false, { signal = null, shell = 'auto', appendLiveOutput = null, onDetachedJob = null, force = false, cwd = null, cwdRel = '.' } = {}) {
+  async function resolveActiveRtkForRun(rawOutput = false) {
+    if (rawOutput) return null;
+    const optCfg = typeof getOptimizerConfig === 'function' ? getOptimizerConfig() : null;
+    if (!optCfg || !optCfg.rtk || !optCfg.rtk.enabled) return null;
+    const resolved = await resolveRtkBinaryAsync({
+      ricogateMcpHome,
+      customPath: optCfg.rtk.customPath || '',
+      projectRoot: getProjectRoot()
+    });
+    if (!resolved.path) return null;
+    return { bin: resolved.path, scope: optCfg.rtk.scope || 'shell_and_presets' };
+  }
+
+  async function runCommand(command, timeoutMs = 120000, detachAfterMs = DEFAULT_DETACH_AFTER_MS, keepTimeoutAfterDetach = false, { signal = null, shell = 'auto', appendLiveOutput = null, onDetachedJob = null, force = false, rawOutput = false, cwd = null, cwdRel = '.' } = {}) {
     const effCwd = cwd || getProjectRoot();
-    const normCmd = `${canonKeyPath(effCwd)}::shell:${normalizeShellKey(shell)}::${normalizeShellCmd(command)}`;
-    return await executeManagedRun({
+    let effCommand = command;
+    let usedRtk = false;
+    const rtkInfo = await resolveActiveRtkForRun(rawOutput);
+    if (rtkInfo && rtkInfo.bin) {
+      const rewritten = await tryRewriteShellCommandWithRtkAsync(rtkInfo.bin, command, effCwd);
+      if (rewritten) {
+        effCommand = rewritten;
+        usedRtk = true;
+      }
+    }
+    const modeSuffix = rawOutput ? '::raw' : (usedRtk ? '::rtk' : '');
+    const normCmd = `${canonKeyPath(effCwd)}::shell:${normalizeShellKey(shell)}::${normalizeShellCmd(command)}${modeSuffix}`;
+    const res = await executeManagedRun({
       cmdNorm: normCmd,
       rawCmd: command,
       cwd: effCwd,
       cwdRel,
-      resolveSpec: () => resolveShellCommandAsync(command, shell, getProjectRoot()),
+      resolveSpec: () => resolveShellCommandAsync(effCommand, shell, getProjectRoot()),
       timeoutMs,
       detachAfterMs,
       keepTimeoutAfterDetach,
       disableAutoDetach: false,
       forceNoShell: false,
+      extraEnv: usedRtk ? { RTK_TELEMETRY_DISABLED: '1' } : null,
       abortLabel: 'command',
       signal,
       appendLiveOutput,
       onDetachedJob,
       force
     });
+    return usedRtk ? { ...res, usedRtk: true } : res;
   }
 
-  async function runPresetArgv(argv, timeoutMs = 120000, detachAfterMs = DEFAULT_DETACH_AFTER_MS, jobLabel = '', keepTimeoutAfterDetach = false, { signal = null, presetName = '', appendLiveOutput = null, onDetachedJob = null, cwd = null, force = false, disableAutoDetach = false } = {}) {
+  async function runPresetArgv(argv, timeoutMs = 120000, detachAfterMs = DEFAULT_DETACH_AFTER_MS, jobLabel = '', keepTimeoutAfterDetach = false, { signal = null, presetName = '', appendLiveOutput = null, onDetachedJob = null, cwd = null, force = false, rawOutput = false, disableAutoDetach = false } = {}) {
     if (!Array.isArray(argv) || !argv.length) {
       throw new Error('Preset argv must be a non-empty array');
     }
     const projectRoot = getProjectRoot();
     const effCwd = cwd || projectRoot;
-    const [rawFile, ...pargs] = argv;
+    let effArgv = argv;
+    let usedRtk = false;
+    const rtkInfo = await resolveActiveRtkForRun(rawOutput);
+    if (rtkInfo && rtkInfo.bin) {
+      const wrapped = tryWrapArgvWithRtk(rtkInfo.bin, argv, { scope: rtkInfo.scope, isPresetOrProfile: true });
+      if (wrapped) {
+        effArgv = wrapped;
+        usedRtk = true;
+      }
+    }
+    const [rawFile, ...pargs] = effArgv;
     const rawCmd = jobLabel || argv.join(' ');
-    const cmdNorm = `${canonKeyPath(projectRoot)}::cwd:${canonKeyPath(effCwd)}::${normalizeShellCmd(rawCmd)}`;
-    return await executeManagedRun({
+    const modeSuffix = rawOutput ? '::raw' : (usedRtk ? '::rtk' : '');
+    const cmdNorm = `${canonKeyPath(projectRoot)}::cwd:${canonKeyPath(effCwd)}::${normalizeShellCmd(rawCmd)}${modeSuffix}`;
+    const res = await executeManagedRun({
       cmdNorm,
       rawCmd,
       cwd: effCwd,
@@ -710,15 +798,17 @@ function createProcessRunner({
       keepTimeoutAfterDetach,
       disableAutoDetach,
       forceNoShell: true,
+      extraEnv: usedRtk ? { RTK_TELEMETRY_DISABLED: '1' } : null,
       abortLabel: 'preset',
       signal,
       appendLiveOutput,
       onDetachedJob,
       force
     });
+    return usedRtk ? { ...res, usedRtk: true } : res;
   }
 
-  async function runPreset(presetName, timeoutMs = 120000, detachAfterMs = DEFAULT_DETACH_AFTER_MS, keepTimeoutAfterDetach = false, { signal = null, appendLiveOutput = null, onDetachedJob = null, force = false } = {}) {
+  async function runPreset(presetName, timeoutMs = 120000, detachAfterMs = DEFAULT_DETACH_AFTER_MS, keepTimeoutAfterDetach = false, { signal = null, appendLiveOutput = null, onDetachedJob = null, force = false, rawOutput = false } = {}) {
     const presets = loadPresets();
     const names = Object.keys(presets);
     if (!names.length) throw new Error('No presets configured in ~/.ricogate-mcp/config.json');
@@ -746,12 +836,16 @@ function createProcessRunner({
       appendLiveOutput,
       onDetachedJob,
       cwd: resolvedCwd,
-      force
+      force,
+      rawOutput
     });
     return { ...r, presetCwd: entry.cwd || '', presetReadOnly: !!entry.readOnly };
   }
 
-  async function runStructuredCommand(argv, { toolLabel, binName, profileLabel, settingKey, cwd = null, timeoutMs, detachAfterMs, maxOutputChars, force = false, metaExtra = {}, ctx } = {}) {
+  async function runStructuredCommand(argv, { toolLabel, binName, profileLabel, settingKey, cwd = null, timeoutMs, detachAfterMs, maxOutputChars, force = false, rawOutput = undefined, metaExtra = {}, ctx } = {}) {
+    const optCfg = typeof getOptimizerConfig === 'function' ? getOptimizerConfig() : null;
+    const effRawOutput = rawOutput !== undefined ? !!rawOutput : !!ctx?.rawOutput;
+    const defaultMaxOut = (optCfg && optCfg.budgetMode === 'economy') ? 10000 : 20000;
     const {
       timeoutMs: effTimeout,
       detachAfterMs: effDetach,
@@ -759,7 +853,7 @@ function createProcessRunner({
       hasExplicitTimeout
     } = parseExecOptions(
       { timeout_ms: timeoutMs, detach_after_ms: detachAfterMs, max_output_chars: maxOutputChars },
-      { minTimeoutMs: 1000, clamp: true }
+      { minTimeoutMs: 1000, defaultMaxOutputChars: defaultMaxOut, clamp: true }
     );
     const label = `${toolLabel} (${argv.join(' ')})`;
     const r = await runPresetArgv(argv, effTimeout, effDetach, label, hasExplicitTimeout, {
@@ -767,7 +861,8 @@ function createProcessRunner({
       appendLiveOutput: ctx?.appendLiveOutput || null,
       onDetachedJob: ctx?.onDetachedJob || null,
       cwd,
-      force: !!force
+      force: !!force,
+      rawOutput: effRawOutput
     });
     if (r.exitCode === -1 && (r.errorCode === 'ENOENT' || /\bENOENT\b/i.test(String(r.output || '')))) {
       throw new Error(`Executable not found ("${binName}") — verify ${settingKey} in the ${profileLabel} profile settings.`);
@@ -778,7 +873,8 @@ function createProcessRunner({
       detachAfterMs: effDetach,
       maxOutputChars: maxOut,
       metaBase: metaExtra,
-      redactSecrets
+      redactSecrets,
+      compactOpts: buildCompactOptsFromOptimizer(optCfg, { rawOutput: effRawOutput, usedRtk: !!r.usedRtk })
     });
   }
 
@@ -818,6 +914,7 @@ module.exports = {
   formatDurationMs,
   buildExecSchemaProps,
   parseExecOptions,
+  buildCompactOptsFromOptimizer,
   formatCommandRunResult,
   createProcessRunner
 };
