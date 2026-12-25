@@ -80,7 +80,11 @@ if (typeof module !== 'undefined' && module.exports && typeof require === 'funct
     'buildFaviconDataUrl',
     'applyTheme',
     'rotateTheme',
-    'initTheme'
+    'initTheme',
+    'sortToolEfficiencyRows',
+    'coerceDispatchParamValue',
+    'buildDispatchArgsFromForm',
+    'getDispatchToolLockInfo'
   ];
 
   const combined = resolveDashboardScriptEntries()

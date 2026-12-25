@@ -20,7 +20,9 @@ const MAX_SSE_SESSIONS = 50;
 const AGENTS_MD_INLINE_MAX_CHARS = 12000;
 const AGENTS_MD_MAX_READ_BYTES = 512 * 1024;
 const MAX_RPC_BATCH = 25;
-const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
+const LATEST_PROTOCOL_VERSION = '2025-11-25';
+const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', LATEST_PROTOCOL_VERSION]);
+const ISO_DATE_VERSION_RE = /^\d{4}-\d{2}-\d{2}$/;
 const RPC_DEDUP_TTL_MS = 60000;
 const CROSS_ID_DEDUP_TTL_MS = 3000;
 const ALL_MASTER_SCOPES = new Set(['mcp', 'mcp:read', 'mcp:write', 'mcp:shell']);
@@ -235,7 +237,7 @@ function createMcpRouter({
         const base = reqPublicUrl || `http://${req.headers.host || '127.0.0.1:' + listenPort}`;
         const wsRouteSeg = authTargetWs.isDefault ? 'ws_default' : authTargetWs.id;
         const prSuffix = (transportRoute && transportRoute.isLegacyRootRoute) ? '' : `/w/${wsRouteSeg}/mcp`;
-        res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${prSuffix}"`);
+        res.setHeader('WWW-Authenticate', `Bearer resource_metadata="${base}/.well-known/oauth-protected-resource${prSuffix}", scope="mcp"`);
       }
       if (req.method === 'HEAD') {
         res.writeHead(401);
@@ -259,8 +261,16 @@ function createMcpRouter({
           return fail(-32602, 'Invalid params: expected object with protocolVersion');
         }
         const pv = params.protocolVersion;
-        if (typeof pv !== 'string' || !SUPPORTED_PROTOCOL_VERSIONS.has(pv)) {
+        if (typeof pv !== 'string') {
           return fail(-32602, `Unsupported protocolVersion ${JSON.stringify(pv)}. Supported: ${[...SUPPORTED_PROTOCOL_VERSIONS].join(', ')}`);
+        }
+        let negotiatedPv = pv;
+        if (!SUPPORTED_PROTOCOL_VERSIONS.has(pv)) {
+          if (ISO_DATE_VERSION_RE.test(pv) && pv > LATEST_PROTOCOL_VERSION) {
+            negotiatedPv = LATEST_PROTOCOL_VERSION;
+          } else {
+            return fail(-32602, `Unsupported protocolVersion ${JSON.stringify(pv)}. Supported: ${[...SUPPORTED_PROTOCOL_VERSIONS].join(', ')}`);
+          }
         }
         const presetNames = Object.keys(loadPresetsDetailed(ws.projectRoot, ws.id).effectivePresets);
         const { profile: activeProfile, effReadOnly, effDisableShell } = ws.toolRegistry.getEffectivePolicy();
@@ -364,20 +374,25 @@ function createMcpRouter({
           ...policyNotes,
           ...protocolRules
         ].filter(Boolean).join('. ') + '.' + agentsMdInlineBlock;
+        const serverInfo = {
+          name: 'Ricogate MCP',
+          version
+        };
+        if (negotiatedPv >= '2025-06-18') {
+          serverInfo.title = 'Ricogate MCP';
+        }
+        if (negotiatedPv >= '2025-11-25') {
+          serverInfo.websiteUrl = 'https://github.com/doc-shashank/ricogate-mcp';
+          serverInfo.icons = getMcpServerIcons(rpcOpts.publicBaseUrl || '');
+        }
         return reply({
-          protocolVersion: pv,
+          protocolVersion: negotiatedPv,
           capabilities: {
             tools: { listChanged: true },
             prompts: { listChanged: true },
             resources: { subscribe: false, listChanged: true }
           },
-          serverInfo: {
-            name: 'Ricogate MCP',
-            title: 'Ricogate MCP',
-            version,
-            websiteUrl: 'https://github.com/doc-shashank/ricogate-mcp',
-            icons: getMcpServerIcons(rpcOpts.publicBaseUrl || '')
-          },
+          serverInfo,
           instructions
         });
       }
@@ -592,7 +607,7 @@ function createMcpRouter({
     }
   }
 
-  function openSseStream(ws, req, res, { kind, idBytes, padProxy, pingMs, pingEvent, endpointOf, authCtx, existingSessionId = '' }) {
+  function openSseStream(ws, req, res, { kind, idBytes, padProxy, pingMs, pingEvent, sendEndpoint = true, endpointOf, authCtx, existingSessionId = '' }) {
     if (req.socket) {
       req.socket.setTimeout(0);
       req.socket.setKeepAlive(true, 10000);
@@ -635,7 +650,11 @@ function createMcpRouter({
 
     try {
       if (padProxy) res.write(`: ${' '.repeat(4096)}\n\n`);
-      res.write(`event: endpoint\ndata: ${endpointOf(sseId, sseToken)}\n\n`);
+      if (sendEndpoint && typeof endpointOf === 'function') {
+        res.write(`event: endpoint\ndata: ${endpointOf(sseId, sseToken)}\n\n`);
+      } else {
+        res.write(': connected\n\n');
+      }
     } catch {
       cleanup();
       return;
@@ -846,28 +865,47 @@ function createMcpRouter({
 
       if (isInit && outs.some(o => o && o.result && !o.error)) {
         const initMsg = messages.find(m => m && m.method === 'initialize');
+        const initOut = outs.find(o => o && o.result && !o.error);
         const clientInfoName = (initMsg && initMsg.params && initMsg.params.clientInfo && typeof initMsg.params.clientInfo.name === 'string')
           ? initMsg.params.clientInfo.name.trim()
+          : '';
+        const negotiatedPv = (initOut && initOut.result && typeof initOut.result.protocolVersion === 'string')
+          ? initOut.result.protocolVersion
           : '';
         sessionId = crypto.randomBytes(16).toString('hex');
         activeWs.sessions.registerMcpSession(sessionId, {
           authKind: req._auth?.kind || '',
           clientId: req._auth?.clientId || null,
           clientName: clientInfoName,
-          userAgent: ua
+          userAgent: ua,
+          protocolVersion: negotiatedPv
         });
       }
       if (!outs.length) {
         if (streamedSse) { try { res.end(); } catch {} return true; }
-        res.writeHead(202);
+        const acceptHeaders = sessionId ? { 'Mcp-Session-Id': sessionId } : undefined;
+        res.writeHead(202, acceptHeaders);
         res.end();
         return true;
       }
       const payload = Array.isArray(parsed) ? outs : outs[0];
       const sseRes = querySseId && activeWs.sessions.getSseStream(querySseId);
       if (sseRes) { try { sseRes.write(`event: message\ndata: ${JSON.stringify(payload)}\n\n`); } catch {} }
-      if (streamedSse) {
+      const sseOnlyAccept = acceptHdr.includes('text/event-stream')
+        && !acceptHdr.includes('application/json')
+        && !acceptHdr.includes('*/*');
+      if (streamedSse || sseOnlyAccept) {
         try {
+          if (!res.headersSent) {
+            const sseHeaders = {
+              'Content-Type': 'text/event-stream',
+              'Cache-Control': 'no-cache, no-transform',
+              Connection: 'keep-alive',
+              'X-Accel-Buffering': 'no'
+            };
+            if (sessionId) sseHeaders['Mcp-Session-Id'] = sessionId;
+            res.writeHead(200, sseHeaders);
+          }
           if (!res.writableEnded && !res.destroyed) {
             res.write(`event: message\ndata: ${JSON.stringify(payload)}\n\n`);
             res.end();
@@ -898,7 +936,7 @@ function createMcpRouter({
           service: 'Ricogate MCP',
           workspaceId: activeWs.id,
           workspaceName: activeWs.name,
-          protocolVersion: '2025-03-26',
+          protocolVersion: LATEST_PROTOCOL_VERSION,
           toolsCount: exposed.length,
           tools: exposed.map(t => t.name)
         });
@@ -913,12 +951,20 @@ function createMcpRouter({
       const reqPublicUrl = getPublicUrlForRequest(req, activeWs.id);
       const base = reqPublicUrl || `http://${req.headers.host || '127.0.0.1:' + listenPort}`;
       const wsPrefix = activeWs.isDefault ? '' : `/w/${activeWs.id}`;
+      const reqProtoHdr = typeof req.headers['mcp-protocol-version'] === 'string' ? req.headers['mcp-protocol-version'].trim() : '';
+      const sessionMeta = headerSessionId && typeof activeWs.sessions.getMcpSessionMeta === 'function'
+        ? activeWs.sessions.getMcpSessionMeta(headerSessionId)
+        : null;
+      const isStreamableHttpClient = Boolean(
+        reqProtoHdr || (sessionMeta && sessionMeta.protocolVersion && sessionMeta.protocolVersion >= '2025-06-18')
+      );
       openSseStream(activeWs, req, res, {
         kind: 'streamable-sse',
         idBytes: 16,
         padProxy: true,
         pingMs: 20000,
-        pingEvent: true,
+        pingEvent: false,
+        sendEndpoint: !isStreamableHttpClient,
         authCtx: req._auth,
         existingSessionId: headerSessionId,
         endpointOf: (id, tok) => `${base}${wsPrefix}/mcp?sessionId=${id}&token=${tok}`

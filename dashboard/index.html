@@ -574,6 +574,17 @@
                 </span>
               </span>
             </button>
+
+            <button type="button" class="landing-rail-btn" id="tcRailDispatch" role="tab" aria-selected="false" aria-controls="tcPanelDispatch" aria-label="Manual Dispatch" title="Manual Dispatch" onclick="setToolCallsSection('dispatch')">
+              <span class="landing-rail-icon-wrap" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              </span>
+              <span class="landing-rail-expand">
+                <span class="landing-rail-expand-inner">
+                  <span class="landing-rail-label">Dispatch</span>
+                </span>
+              </span>
+            </button>
           </nav>
 
           <div class="tc-stage-content" id="tcStageContent">
@@ -597,6 +608,17 @@
                       </div>
                       <button type="button" class="btn" style="padding:4px 10px;font-size:11px;" onclick="exportCallHistory(this)" title="Export visible call history as Markdown">Export</button>
                     </div>
+                  </div>
+                  <div class="changed-files-strip" id="changedFilesStrip" hidden>
+                    <div class="changed-files-head">
+                      <button type="button" class="changed-files-toggle" id="changedFilesToggleBtn" aria-expanded="true" onclick="toggleChangedFilesStrip()">
+                        <svg class="cf-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+                        <span class="cf-title">Changed Files</span>
+                        <span class="muted mono cf-count" id="changedFilesCount">(0)</span>
+                      </button>
+                      <span class="cf-hint">Session rollback ledger</span>
+                    </div>
+                    <div class="changed-files-list" id="changedFilesList"></div>
                   </div>
                   <div class="tc-calls-feed-stage">
                     <div class="scroll-box scroll-no-x edge-scroll" id="callsFeedScroll">
@@ -644,25 +666,45 @@
 
             <!-- Panel 2: Telemetry & Workspace Stats -->
             <section id="tcPanelStats" class="tc-panel" role="tabpanel" aria-labelledby="tcRailStats" hidden>
-              <div class="card telemetry-card" id="telemetryCard">
-                <div class="telemetry-row">
-                  <div class="telemetry-col telemetry-clickable" id="callsCell" tabindex="0" role="button" title="View Recent Tool Calls" onclick="setToolCallsSection('calls')">
-                    <div class="telemetry-val" id="stCalls">0</div>
-                    <div class="telemetry-lbl">Total Calls</div>
-                  </div>
-                  <div class="telemetry-col telemetry-clickable" id="errorsCell" tabindex="0" role="button" title="Filter Recent Tool Calls to Errors" onclick="jumpToErrorCalls()">
-                    <div class="telemetry-val" id="stErrors">0</div>
-                    <div class="telemetry-lbl">Errors Encountered</div>
-                  </div>
-                  <div class="telemetry-col telemetry-clickable" id="toolsCell" tabindex="0" role="button" title="View registered tools" onclick="openToolList()">
-                    <div class="telemetry-val telemetry-icon-val" id="stTools" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+              <div class="tc-panel-stack">
+                <div class="card telemetry-card" id="telemetryCard">
+                  <div class="telemetry-row">
+                    <div class="telemetry-col telemetry-clickable" id="callsCell" tabindex="0" role="button" title="View Recent Tool Calls" onclick="setToolCallsSection('calls')">
+                      <div class="telemetry-val" id="stCalls">0</div>
+                      <div class="telemetry-lbl">Total Calls</div>
                     </div>
-                    <div class="telemetry-lbl">View Tools</div>
+                    <div class="telemetry-col telemetry-clickable" id="errorsCell" tabindex="0" role="button" title="Filter Recent Tool Calls to Errors" onclick="jumpToErrorCalls()">
+                      <div class="telemetry-val" id="stErrors">0</div>
+                      <div class="telemetry-lbl">Errors Encountered</div>
+                    </div>
+                    <div class="telemetry-col telemetry-clickable" id="toolsCell" tabindex="0" role="button" title="View registered tools" onclick="openToolList()">
+                      <div class="telemetry-val telemetry-icon-val" id="stTools" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+                      </div>
+                      <div class="telemetry-lbl">View Tools</div>
+                    </div>
+                    <div class="telemetry-col telemetry-clickable" id="profileCell" tabindex="0" role="button" title="Manage active profile" onclick="setWorkspaceTab('profiles')">
+                      <div class="telemetry-val telemetry-profile-val" id="stActiveProfile">—</div>
+                      <div class="telemetry-lbl">Active Profile</div>
+                    </div>
                   </div>
-                  <div class="telemetry-col telemetry-clickable" id="profileCell" tabindex="0" role="button" title="Manage active profile" onclick="setWorkspaceTab('profiles')">
-                    <div class="telemetry-val telemetry-profile-val" id="stActiveProfile">—</div>
-                    <div class="telemetry-lbl">Active Profile</div>
+                </div>
+
+                <div class="card efficiency-card" id="toolEfficiencyCard">
+                  <div class="card-header eff-card-header">
+                    <div class="eff-card-title-wrap">
+                      <div class="card-title">Tool Efficiency Breakdown</div>
+                      <div class="eff-summary-pills" id="toolEffSummary"></div>
+                    </div>
+                    <div class="calls-filters" id="toolEffSort" role="group" aria-label="Sort tool efficiency">
+                      <button type="button" class="term-filter active" data-eff-sort="calls" onclick="setToolEfficiencySort('calls')">Calls</button>
+                      <button type="button" class="term-filter" data-eff-sort="avgMs" onclick="setToolEfficiencySort('avgMs')">Avg Time</button>
+                      <button type="button" class="term-filter" data-eff-sort="totalMs" onclick="setToolEfficiencySort('totalMs')">Total Time</button>
+                      <button type="button" class="term-filter" data-eff-sort="errors" onclick="setToolEfficiencySort('errors')">Errors</button>
+                    </div>
+                  </div>
+                  <div class="eff-card-body" id="toolEfficiencyBody">
+                    <div class="eff-empty muted">No tool calls recorded in this workspace session yet.</div>
                   </div>
                 </div>
               </div>
@@ -711,6 +753,33 @@
 
                 <div class="card tc-empty-card" id="tcJobsEmpty">
                   <div class="muted">No background jobs or active CLI REPL sessions.</div>
+                </div>
+              </div>
+            </section>
+
+            <!-- Panel 4: In-App Manual Command Dispatcher -->
+            <section id="tcPanelDispatch" class="tc-panel" role="tabpanel" aria-labelledby="tcRailDispatch" hidden>
+              <div class="card dispatch-card" id="dispatchCard">
+                <div class="dispatch-presets-bar" id="dispatchPresetsBar" hidden></div>
+                <div class="dispatch-split">
+                  <aside class="dispatch-sidebar">
+                    <div class="search-input-wrap dispatch-search-wrap">
+                      <input type="search" id="dispatchToolSearch" class="calls-search dispatch-search-input" placeholder="Search tools…" oninput="setDispatchToolSearch(this.value)">
+                      <button type="button" id="dispatchToolSearchClearBtn" class="search-clear-btn" aria-label="Clear tool search" title="Clear search" style="display:none;" onclick="clearDispatchToolSearch()">
+                        <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                      </button>
+                    </div>
+                    <div class="dispatch-tool-list" id="dispatchToolList"></div>
+                  </aside>
+                  <div class="dispatch-main">
+                    <div class="dispatch-tool-header" id="dispatchToolHeader"></div>
+                    <div class="dispatch-args-pane" id="dispatchArgsPane"></div>
+                    <div class="dispatch-action-bar">
+                      <span class="dispatch-shortcut-hint muted">Runs through active workspace policy · <kbd>Ctrl+Enter</kbd></span>
+                      <button type="button" class="btn btn-primary dispatch-run-btn" id="dispatchRunBtn" onclick="runManualDispatch(this)">Run Tool</button>
+                    </div>
+                    <div class="dispatch-output-pane" id="dispatchOutputPane"></div>
+                  </div>
                 </div>
               </div>
             </section>

@@ -35,6 +35,7 @@ function createCallHistory({
   const inFlightCalls = new Map();
   const recentRpcCalls = new Map();
   const recentSigCalls = new Map();
+  const toolMetrics = new Map(); // tool -> { calls, errors, totalMs, maxMs, cachedHits, coalescedHits, truncatedCount }
 
   function pruneRecentSigCalls() {
     const now = Date.now();
@@ -127,6 +128,49 @@ function createCallHistory({
     };
   }
 
+  function getToolEfficiencyStats() {
+    const tools = [];
+    let sumCalls = 0;
+    let sumErrors = 0;
+    let sumMs = 0;
+    let sumCached = 0;
+    let sumCoalesced = 0;
+    let sumTruncated = 0;
+    for (const [tool, m] of toolMetrics.entries()) {
+      sumCalls += m.calls;
+      sumErrors += m.errors;
+      sumMs += m.totalMs;
+      sumCached += m.cachedHits;
+      sumCoalesced += m.coalescedHits;
+      sumTruncated += m.truncatedCount;
+      tools.push({
+        tool,
+        calls: m.calls,
+        errors: m.errors,
+        errorRate: m.calls > 0 ? Math.round((m.errors / m.calls) * 100) : 0,
+        avgMs: m.calls > 0 ? Math.round(m.totalMs / m.calls) : 0,
+        maxMs: m.maxMs,
+        totalMs: m.totalMs,
+        cachedHits: m.cachedHits,
+        coalescedHits: m.coalescedHits,
+        truncatedCount: m.truncatedCount
+      });
+    }
+    tools.sort((a, b) => (b.calls - a.calls) || (b.totalMs - a.totalMs) || a.tool.localeCompare(b.tool));
+    return {
+      tools,
+      totals: {
+        totalCalls: sumCalls,
+        totalErrors: sumErrors,
+        totalMs: sumMs,
+        avgMs: sumCalls > 0 ? Math.round(sumMs / sumCalls) : 0,
+        cachedHits: sumCached,
+        coalescedHits: sumCoalesced,
+        truncatedCount: sumTruncated
+      }
+    };
+  }
+
   function recordCallStarted(entry) {
     inFlightCalls.set(entry.id, entry);
     scheduleDashboardPush('calls');
@@ -135,6 +179,25 @@ function createCallHistory({
   function recordCall(tool, ok, ms, extra = {}) {
     totalCalls++;
     if (!ok) totalErrors++;
+    const metricKey = String(tool || '(unknown)');
+    const durMs = Math.max(0, Number(ms) || 0);
+    let tm = toolMetrics.get(metricKey);
+    if (!tm) {
+      tm = { calls: 0, errors: 0, totalMs: 0, maxMs: 0, cachedHits: 0, coalescedHits: 0, truncatedCount: 0 };
+      toolMetrics.set(metricKey, tm);
+    }
+    tm.calls++;
+    if (!ok) tm.errors++;
+    tm.totalMs += durMs;
+    if (durMs > tm.maxMs) tm.maxMs = durMs;
+    const rawMeta = (extra.meta && typeof extra.meta === 'object') ? extra.meta : null;
+    if (rawMeta && rawMeta.cached) tm.cachedHits++;
+    if (rawMeta && rawMeta.coalesced) tm.coalescedHits++;
+    const isTruncated = !!(
+      (rawMeta && (rawMeta.truncated || rawMeta.outputTruncated))
+      || (typeof extra.result === 'string' && /\[truncated\b|Output truncated|\.\.\.\s*truncated\b|truncated at \d/i.test(extra.result))
+    );
+    if (isTruncated) tm.truncatedCount++;
     let argsStr = '';
     try { argsStr = JSON.stringify(extra.args ?? {}); } catch { argsStr = String(extra.args); }
     const fullArgs = argsStr.slice(0, 20000);
@@ -228,6 +291,7 @@ function createCallHistory({
     inFlightCalls.clear();
     recentRpcCalls.clear();
     recentSigCalls.clear();
+    toolMetrics.clear();
     totalCalls = 0;
     totalErrors = 0;
     startedAt = Date.now();
@@ -258,6 +322,7 @@ function createCallHistory({
     listInFlight,
     findRecentCall,
     getStats,
+    getToolEfficiencyStats,
     recordCallStarted,
     recordCall,
     recordCallCompleted,

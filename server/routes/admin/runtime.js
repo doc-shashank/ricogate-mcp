@@ -97,6 +97,103 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
     return true;
   }
 
+  if (req.method === 'GET' && url.pathname === '/api/changed-files/diff') {
+    const ws = resolveAdminWorkspace(url);
+    const relPath = url.searchParams.get('path') || '';
+    if (!relPath.trim()) {
+      sendJson(res, 400, { success: false, error: 'File path is required' });
+      return true;
+    }
+    try {
+      const diff = await ws.snapshots.getFileDiffAsync(relPath, { redactSecrets: redactLogSecrets });
+      sendJson(res, 200, { success: true, workspaceId: ws.id, ...diff });
+    } catch (err) {
+      const code = err instanceof HttpError ? err.statusCode : 400;
+      sendJson(res, code, { success: false, error: err.message });
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/revert-file') {
+    const body = await readJsonBody(req);
+    const ws = resolveAdminWorkspace(url, body);
+    const relPath = typeof body.path === 'string' ? body.path.trim() : '';
+    if (!relPath) {
+      sendJson(res, 400, { success: false, error: 'File path is required' });
+      return true;
+    }
+    try {
+      const result = await ws.snapshots.revertFileAsync(relPath, !!body.force);
+      if (ws.toolRegistry && typeof ws.toolRegistry.clearCommandDedupCache === 'function') {
+        ws.toolRegistry.clearCommandDedupCache();
+      }
+      scheduleDashboardPush('revert');
+      sendJson(res, 200, { success: true, ...result });
+    } catch (err) {
+      const code = err instanceof HttpError ? err.statusCode : 400;
+      sendJson(res, code, { success: false, conflict: !!err.conflict, conflicts: err.conflicts || undefined, error: err.message });
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/dispatch') {
+    const body = await readJsonBody(req);
+    const ws = resolveAdminWorkspace(url, body);
+    const toolName = typeof body.tool === 'string' ? body.tool.trim() : '';
+    if (!toolName) {
+      sendJson(res, 400, { success: false, error: 'Tool name is required' });
+      return true;
+    }
+    const rawArgs = body.arguments;
+    if (rawArgs !== undefined && (rawArgs === null || typeof rawArgs !== 'object' || Array.isArray(rawArgs))) {
+      sendJson(res, 400, { success: false, error: 'arguments must be a JSON object' });
+      return true;
+    }
+    const reqAbort = new AbortController();
+    const onResClose = () => { if (!res.writableEnded) reqAbort.abort(); };
+    res.once('close', onResClose);
+    const t0 = Date.now();
+    try {
+      const resObj = await ws.toolRegistry.callToolDetailed(
+        toolName,
+        rawArgs || {},
+        undefined,
+        'Dashboard',
+        req.headers['user-agent'] || 'Ricogate Dashboard',
+        null,
+        { signal: reqAbort.signal }
+      );
+      const ms = Date.now() - t0;
+      sendJson(res, 200, {
+        success: !resObj.isError,
+        ok: !resObj.isError,
+        workspaceId: ws.id,
+        callId: resObj.callId || null,
+        tool: toolName,
+        ms,
+        text: resObj.text,
+        error: resObj.isError ? (resObj.error || resObj.text) : '',
+        meta: resObj.meta || null
+      });
+    } catch (err) {
+      const ms = Date.now() - t0;
+      sendJson(res, 200, {
+        success: false,
+        ok: false,
+        workspaceId: ws.id,
+        callId: err.callId || null,
+        tool: toolName,
+        ms,
+        code: err.code || 'TOOL_ERROR',
+        text: '',
+        error: err.message
+      });
+    } finally {
+      res.removeListener('close', onResClose);
+    }
+    return true;
+  }
+
   if (req.method === 'POST' && url.pathname === '/api/restart') {
     const body = await readJsonBody(req);
     const { mode, scope } = body;

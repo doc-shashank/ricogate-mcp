@@ -176,6 +176,12 @@ function buildDashboardData(wsId = 'default', ctx) {
     serverStartedAt,
     totalCalls: callStats.totalCalls,
     totalErrors: callStats.totalErrors,
+    toolEfficiency: typeof ws.telemetry.getToolEfficiencyStats === 'function'
+      ? ws.telemetry.getToolEfficiencyStats()
+      : { tools: [], totals: { totalCalls: 0, totalErrors: 0, totalMs: 0, avgMs: 0, cachedHits: 0, coalescedHits: 0, truncatedCount: 0 } },
+    changedFiles: typeof ws.snapshots.listChangedFiles === 'function'
+      ? ws.snapshots.listChangedFiles()
+      : [],
     inFlightCalls: ws.telemetry.listInFlight().map(c => ({
       id: c.id,
       ts: c.ts,

@@ -318,9 +318,11 @@ describe('dashboard pure UI helper functions', () => {
       'errorsCell', 'profileCell', 'stActiveProfile',
       'mcpUrl', 'workspaceFoldersList', 'addFolderBtn', 'tunErrorRow', 'wsManageTunnelsBtn',
       'secMasterToken', 'secMasterTokenToggleBtn', 'secRotateTokenBtn', 'secCopyTokenBtn', 'wsSeeAllOAuthBtn', 'revokeOAuthBtn',
-      'jobsCard', 'replCard', 'telemetryCard',
-      'tcStageArea', 'tcRail', 'tcRailCalls', 'tcRailStats', 'tcRailJobs', 'tcRailJobsDot',
-      'tcStageContent', 'tcPanelCalls', 'tcPanelStats', 'tcPanelJobs', 'tcJobsEmpty',
+      'jobsCard', 'replCard', 'telemetryCard', 'toolEfficiencyCard', 'toolEfficiencyBody', 'toolEffSort', 'toolEffSummary',
+      'tcStageArea', 'tcRail', 'tcRailCalls', 'tcRailStats', 'tcRailJobs', 'tcRailJobsDot', 'tcRailDispatch',
+      'tcStageContent', 'tcPanelCalls', 'tcPanelStats', 'tcPanelJobs', 'tcJobsEmpty', 'tcPanelDispatch',
+      'changedFilesStrip', 'changedFilesToggleBtn', 'changedFilesCount', 'changedFilesList',
+      'dispatchCard', 'dispatchPresetsBar', 'dispatchToolSearch', 'dispatchToolList', 'dispatchToolHeader', 'dispatchArgsPane', 'dispatchRunBtn', 'dispatchOutputPane',
       'shellWarnCollapse', 'shellWarn',
       'callsCard', 'callsFeedView', 'callsFeedScroll', 'callsFeedLoading', 'callDetailView', 'callDetailBackBtn', 'callDetailTitle', 'callDetailHeadActions',
       'callDetailBatchToggleBtn', 'callDetailNav', 'callDetailPrevBtn', 'callDetailNextBtn', 'callDetailNavPos', 'callDetailHeaderMeta', 'callDetailBody',
@@ -978,5 +980,39 @@ describe('dashboard pure UI helper functions', () => {
     assert.doesNotMatch(css, /rgba\(\s*150\s*,\s*137\s*,\s*123/, 'Scrollbars should be theme-aware instead of hardcoded warm brown');
     assert.ok(dom.getElementById('appFavicon'), 'Missing inline SVG favicon #appFavicon');
     assert.match(ui.buildFaviconDataUrl('#4da6ff'), /^data:image\/svg\+xml,.*%234da6ff/i);
+  });
+
+  it('sorts tool efficiency metrics and coerces manual dispatcher form parameters cleanly', () => {
+    const sampleEff = [
+      { tool: 'read_files', calls: 10, errors: 0, errorRate: 0, avgMs: 5, totalMs: 50 },
+      { tool: 'execute_command', calls: 2, errors: 2, errorRate: 100, avgMs: 400, totalMs: 800 },
+      { tool: 'search_files', calls: 5, errors: 1, errorRate: 20, avgMs: 20, totalMs: 100 }
+    ];
+    assert.deepEqual(ui.sortToolEfficiencyRows(sampleEff, 'calls').map(r => r.tool), ['read_files', 'search_files', 'execute_command']);
+    assert.deepEqual(ui.sortToolEfficiencyRows(sampleEff, 'avgMs').map(r => r.tool), ['execute_command', 'search_files', 'read_files']);
+    assert.deepEqual(ui.sortToolEfficiencyRows(sampleEff, 'totalMs').map(r => r.tool), ['execute_command', 'search_files', 'read_files']);
+    assert.deepEqual(ui.sortToolEfficiencyRows(sampleEff, 'errors').map(r => r.tool), ['execute_command', 'search_files', 'read_files']);
+
+    const toolMeta = {
+      name: 'read_files',
+      params: [
+        { name: 'path', type: 'string', required: false },
+        { name: 'start_line', type: 'integer', required: false },
+        { name: 'paths', type: 'array', itemsType: 'string', required: false },
+        { name: 'regex', type: 'boolean', required: false }
+      ]
+    };
+    const built = ui.buildDispatchArgsFromForm(toolMeta, {
+      path: 'src/a.js',
+      start_line: '12',
+      paths: 'a.js, b.js',
+      regex: 'true'
+    });
+    assert.deepEqual(built, { path: 'src/a.js', start_line: 12, paths: ['a.js', 'b.js'], regex: true });
+    assert.throws(() => ui.coerceDispatchParamValue({ name: 'start_line', type: 'integer' }, '3.5'), /integer/i);
+
+    const lockShell = ui.getDispatchToolLockInfo({ name: 'execute_command', shell: true, policyHidden: true }, { disableShell: true });
+    assert.equal(lockShell.locked, true);
+    assert.match(lockShell.reason, /Shell execution is OFF/i);
   });
 });

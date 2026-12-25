@@ -199,7 +199,8 @@ function withCallWsQuery(url, wsId){
 const TOOL_CALLS_SECTIONS = [
   ['calls', 'tcRailCalls', 'tcPanelCalls', 'Calls'],
   ['stats', 'tcRailStats', 'tcPanelStats', 'Stats'],
-  ['jobs', 'tcRailJobs', 'tcPanelJobs', 'Jobs & REPLs']
+  ['jobs', 'tcRailJobs', 'tcPanelJobs', 'Jobs & REPLs'],
+  ['dispatch', 'tcRailDispatch', 'tcPanelDispatch', 'Dispatch']
 ];
 const VALID_TOOL_CALLS_SECTIONS = new Set(TOOL_CALLS_SECTIONS.map(s => s[0]));
 
@@ -380,6 +381,12 @@ function setToolCallsSection(section){
         requestAnimationFrame(() => scrollJobsCardToBottom());
       }
     }
+  }
+  if (next === 'dispatch' && lastDashboard && typeof renderDispatchPanel === 'function') {
+    renderDispatchPanel(lastDashboard, { forceEditor: true });
+  }
+  if (next === 'stats' && lastDashboard && typeof renderToolEfficiency === 'function') {
+    renderToolEfficiency(lastDashboard);
   }
   if (typeof syncScrollFades === 'function') syncScrollFades();
 }
@@ -832,7 +839,9 @@ async function openCallDetail(id, opts){
             '<strong class="call-head-name" title="' + esc(stepCanonical) + '">' + esc(stepCanonical) + '</strong>' +
             formatDetailInlineMeta(step.ms, d.ts);
         }
-        if (headActions) headActions.innerHTML = '';
+        if (headActions) {
+          headActions.innerHTML = '<button type="button" class="btn call-head-rerun-btn" data-rerun-tool="' + esc(stepTool) + '" data-rerun-args="' + esc(stepArgsStr) + '" title="Load this call into Manual Dispatch">Re-run</button>';
+        }
         if (headMeta) {
           headMeta.innerHTML = stepOk ? '' : '<div class="call-head-meta"><span class="pill err">ERROR</span></div>';
         }
@@ -877,9 +886,12 @@ async function openCallDetail(id, opts){
         formatDetailInlineMeta(d.ms, d.ts);
     }
     if (headActions) {
+      const actionParts = [
+        '<button type="button" class="btn call-head-rerun-btn" data-rerun-tool="' + esc(d.tool || '') + '" data-rerun-args="' + esc(d.args || '{}') + '" title="Load this call into Manual Dispatch">Re-run</button>'
+      ];
       if (d.reverted) {
         const revTitle = d.revertedAt ? ('Reverted ' + formatCallTime(d.revertedAt)) : 'Reverted';
-        headActions.innerHTML = '<span class="pill info call-head-rev-badge" title="' + esc(revTitle) + '">Reverted</span>';
+        actionParts.push('<span class="pill info call-head-rev-badge" title="' + esc(revTitle) + '">Reverted</span>');
       } else if (d.canRevert) {
         const remainingCnt = Math.max(0, (d.totalEntryCount || 0) - (d.revertedCount || 0));
         const btnLabel = d.partialReverted
@@ -888,10 +900,9 @@ async function openCallDetail(id, opts){
         const btnTitle = d.partialReverted
           ? ('Partially reverted (' + d.revertedCount + '/' + d.totalEntryCount + ') — click to revert remaining ' + remainingCnt)
           : (d.canPartialRevert ? ('Choose files to revert (' + d.totalEntryCount + ' total)') : 'Revert this change');
-        headActions.innerHTML = '<button type="button" class="btn btn-danger-ghost call-head-revert-btn" title="' + esc(btnTitle) + '" onclick="revertCall(' + d.id + ', this)">' + esc(btnLabel) + '</button>';
-      } else {
-        headActions.innerHTML = '';
+        actionParts.push('<button type="button" class="btn btn-danger-ghost call-head-revert-btn" title="' + esc(btnTitle) + '" onclick="revertCall(' + d.id + ', this)">' + esc(btnLabel) + '</button>');
       }
+      headActions.innerHTML = actionParts.join('');
     }
     if (headMeta) {
       const metaBits = [];

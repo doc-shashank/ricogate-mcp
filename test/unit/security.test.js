@@ -148,7 +148,9 @@ describe('security primitives', () => {
     const dual = ['https://cf-demo.trycloudflare.com', 'https://box.tailnet.ts.net'];
     assert.equal(hostAllowed({ headers: { host: '127.0.0.1:2107' } }, 2107, dual), true);
     assert.equal(hostAllowed({ headers: { host: 'cf-demo.trycloudflare.com' } }, 2107, dual), true);
+    assert.equal(hostAllowed({ headers: { host: 'cf-demo.trycloudflare.com:443' } }, 2107, dual), true);
     assert.equal(hostAllowed({ headers: { host: 'box.tailnet.ts.net' } }, 2107, dual), true);
+    assert.equal(hostAllowed({ headers: { host: 'box.tailnet.ts.net:443' } }, 2107, dual), true);
     assert.equal(hostAllowed({ headers: { host: 'evil.example.com' } }, 2107, dual), false);
     assert.equal(hostAllowed({ headers: {} }, 2107, dual), false);
   });

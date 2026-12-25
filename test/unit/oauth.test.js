@@ -156,9 +156,13 @@ describe('OAuth scope helpers and path classification', () => {
 
   it('isOAuthPublicPath recognizes root and workspace-scoped discovery/OAuth routes only', () => {
     assert.equal(isOAuthPublicPath('/.well-known/oauth-authorization-server'), true);
+    assert.equal(isOAuthPublicPath('/.well-known/oauth-authorization-server/mcp'), true);
+    assert.equal(isOAuthPublicPath('/.well-known/openid-configuration/mcp'), true);
     assert.equal(isOAuthPublicPath('/.well-known/oauth-protected-resource/w/ws_abcdef/mcp'), true);
     assert.equal(isOAuthPublicPath('/w/ws_abcdef/oauth/token'), true);
     assert.equal(isOAuthPublicPath('/.well-known/oauth-authorization-server/w/ws_abcdef'), true);
+    assert.equal(isOAuthPublicPath('/.well-known/oauth-authorization-server/w/ws_abcdef/mcp'), true);
+    assert.equal(isOAuthPublicPath('/.well-known/openid-configuration/w/ws_abcdef/mcp'), true);
     assert.equal(isOAuthPublicPath('/api/dashboard'), false);
     assert.equal(isOAuthPublicPath('/mcp'), false);
   });

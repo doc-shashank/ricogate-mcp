@@ -593,4 +593,72 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     assert.equal(offRes.status, 200);
     assert.equal(offRes.data.agentsMdMode, 'off');
   });
+
+  it('supports POST /api/dispatch, Workspace Changed Files diff/rollback endpoints, and toolEfficiency stats', async (t) => {
+    const app = await startTestServer(t, {
+      enableShell: false,
+      files: { 'note.txt': 'hello world\n' }
+    });
+
+    // 1. POST /api/dispatch executes tools through active policy and records Dashboard source + callId
+    const readDisp = await app.admin('/api/dispatch', {
+      method: 'POST',
+      body: { tool: 'read_files', arguments: { path: 'note.txt' } }
+    });
+    assert.equal(readDisp.status, 200);
+    assert.equal(readDisp.data.ok, true);
+    assert.ok(readDisp.data.callId > 0);
+    assert.match(readDisp.data.text, /hello world/);
+
+    // Policy enforcement: execute_command is blocked while shell is OFF
+    const blockedDisp = await app.admin('/api/dispatch', {
+      method: 'POST',
+      body: { tool: 'execute_command', arguments: { command: 'echo hi' } }
+    });
+    assert.equal(blockedDisp.status, 200);
+    assert.equal(blockedDisp.data.ok, false);
+    assert.equal(blockedDisp.data.code, 'SHELL_DISABLED');
+
+    // Dispatched edit records an undo snapshot visible in changedFiles
+    const editDisp = await app.admin('/api/dispatch', {
+      method: 'POST',
+      body: { tool: 'edit_files', arguments: { path: 'note.txt', edits: [{ old_text: 'hello world', new_text: 'hello ricogate' }] } }
+    });
+    assert.equal(editDisp.status, 200);
+    assert.equal(editDisp.data.ok, true);
+
+    const dash = (await app.admin('/api/dashboard')).data;
+    assert.equal(dash.recentCalls.some(c => c.id === readDisp.data.callId && c.source === 'Dashboard'), true);
+    assert.ok(Array.isArray(dash.changedFiles) && dash.changedFiles.length === 1);
+    assert.equal(dash.changedFiles[0].rel, 'note.txt');
+    assert.equal(dash.changedFiles[0].status, 'modified');
+    assert.equal(dash.changedFiles[0].canRevert, true);
+
+    // Tool efficiency stats track per-tool calls and errors
+    assert.ok(dash.toolEfficiency && Array.isArray(dash.toolEfficiency.tools));
+    const execStat = dash.toolEfficiency.tools.find(x => x.tool === 'execute_command');
+    assert.ok(execStat && execStat.calls === 1 && execStat.errors === 1 && execStat.errorRate === 100);
+    assert.equal(dash.toolEfficiency.totals.totalCalls, 3);
+    assert.equal(dash.toolEfficiency.totals.totalErrors, 1);
+
+    // Enriched tool params include enum/default metadata for schema-driven dispatcher
+    const gitTool = dash.allTools.find(x => x.name === 'git');
+    const actionParam = gitTool.params.find(p => p.name === 'action');
+    assert.ok(Array.isArray(actionParam.enum) && actionParam.enum.includes('status'));
+
+    // 2. GET /api/changed-files/diff returns pre-session vs current content
+    const diffRes = await app.admin('/api/changed-files/diff?path=note.txt');
+    assert.equal(diffRes.status, 200);
+    assert.equal(diffRes.data.beforeText, 'hello world\n');
+    assert.equal(diffRes.data.afterText, 'hello ricogate\n');
+
+    // 3. POST /api/revert-file restores file cleanly
+    const revRes = await app.admin('/api/revert-file', {
+      method: 'POST',
+      body: { path: 'note.txt', force: false }
+    });
+    assert.equal(revRes.status, 200);
+    assert.equal(revRes.data.success, true);
+    assert.equal(fs.readFileSync(path.join(app.workDir, 'note.txt'), 'utf8'), 'hello world\n');
+  });
 });
