@@ -319,10 +319,10 @@ describe('dashboard pure UI helper functions', () => {
       'mcpUrl', 'workspaceFoldersList', 'addFolderBtn', 'tunErrorRow', 'wsManageTunnelsBtn',
       'secMasterToken', 'secMasterTokenToggleBtn', 'secRotateTokenBtn', 'secCopyTokenBtn', 'wsSeeAllOAuthBtn', 'revokeOAuthBtn',
       'jobsCard', 'replCard', 'telemetryCard', 'toolEfficiencyCard', 'toolEfficiencyBody', 'toolEffSort', 'toolEffSummary',
-      'tcStageArea', 'tcRail', 'tcRailCalls', 'tcRailStats', 'tcRailJobs', 'tcRailJobsDot', 'tcRailDispatch',
-      'tcStageContent', 'tcPanelCalls', 'tcPanelStats', 'tcPanelJobs', 'tcJobsEmpty', 'tcPanelDispatch',
-      'changedFilesStrip', 'changedFilesToggleBtn', 'changedFilesCount', 'changedFilesList',
-      'dispatchCard', 'dispatchPresetsBar', 'dispatchToolSearch', 'dispatchToolList', 'dispatchToolHeader', 'dispatchArgsPane', 'dispatchRunBtn', 'dispatchOutputPane',
+      'tcStageArea', 'tcRail', 'tcRailCalls', 'tcRailChanges', 'tcRailChangesDot', 'tcRailStats', 'tcRailJobs', 'tcRailJobsDot', 'tcRailDispatch',
+      'tcStageContent', 'tcPanelCalls', 'tcPanelChanges', 'tcPanelStats', 'tcPanelJobs', 'tcJobsEmpty', 'tcPanelDispatch',
+      'changedFilesCard', 'changedFilesCount', 'changedFilesSearch', 'changedFilesList', 'changedFilesDetailHeader', 'changedFilesDetailScroll', 'changedFilesDetailBody',
+      'dispatchCard', 'dispatchPresetsBar', 'dispatchToolSearch', 'dispatchToolList', 'dispatchToolHeader', 'dispatchMainScroll', 'dispatchArgsPane', 'dispatchRunBtn', 'dispatchOutputPane',
       'shellWarnCollapse', 'shellWarn',
       'callsCard', 'callsFeedView', 'callsFeedScroll', 'callsFeedLoading', 'callDetailView', 'callDetailBackBtn', 'callDetailTitle', 'callDetailHeadActions',
       'callDetailBatchToggleBtn', 'callDetailNav', 'callDetailPrevBtn', 'callDetailNextBtn', 'callDetailNavPos', 'callDetailHeaderMeta', 'callDetailBody',
@@ -331,7 +331,7 @@ describe('dashboard pure UI helper functions', () => {
       'profilesScopeSwitch', 'profTabBuiltIn', 'profTabCustom', 'profilesAvailableCard', 'profilesListWrap', 'profilesSelectorFoot', 'newProfileBtn',
       'profileDetailPane', 'profileDetailScrollWrap', 'profileDetailContent', 'profActivateBtn', 'profModifyBtn', 'profCancelForkBtn', 'profSaveGroup', 'profDiscardBtn', 'profSaveBtn', 'profDuplicateBtn', 'profDeleteBtn',
       'presetScopeWorkspace', 'presetDescInput', 'presetCwdInput', 'presetReadOnlyCb', 'presetShellWarnBox',
-      'revertModalOverlay', 'releaseNotesOverlay', 'tailscaleMissingOverlay', 'deleteWorkspaceOverlay', 'confirmModalOverlay', 'toastStack'
+      'revertModalOverlay', 'releaseNotesOverlay', 'tailscaleMissingOverlay', 'deleteWorkspaceOverlay', 'confirmModalOverlay', 'connectorHeadsUpOverlay', 'connectorHeadsUpTitle', 'connectorHeadsUpBody', 'connectorHeadsUpDontShow', 'connectorHeadsUpContinueBtn', 'toastStack'
     ];
     for (const id of requiredIds) {
       assert.ok(dom.getElementById(id), `Missing required element #${id} in dashboard/index.html`);
@@ -945,8 +945,9 @@ describe('dashboard pure UI helper functions', () => {
     assert.equal(flatFeed[1]._flatBatchStep, true);
     assert.equal(flatFeed[1]._stepIndex, 1);
     assert.equal(flatFeed[1].ok, true);
-    assert.equal(flatFeed[2].tool, 'batch');
-    assert.equal(flatFeed[2]._flatBatchStep, undefined);
+    assert.equal(flatFeed[2].tool, 'edit_files');
+    assert.equal(flatFeed[2]._flatBatchStep, true);
+    assert.equal(flatFeed[2]._parentCallId, 89);
   });
 
   it('supports RICOGATE hero logo without stylized MCP badge and 5-theme rotation (original + olive, purple, blue, yellow dark themes)', () => {
@@ -1014,5 +1015,82 @@ describe('dashboard pure UI helper functions', () => {
     const lockShell = ui.getDispatchToolLockInfo({ name: 'execute_command', shell: true, policyHidden: true }, { disableShell: true });
     assert.equal(lockShell.locked, true);
     assert.match(lockShell.reason, /Shell execution is OFF/i);
+  });
+
+  it('builds connector heads-up content with live port warnings and renders safe Markdown tables', () => {
+    const claude8443 = ui.getConnectorHeadsUpContent('claude', {
+      workspaceTunnelMode: 'funnel',
+      mcpBaseUrl: 'https://box.tailnet.ts.net:8443/w/ws_123456/mcp'
+    });
+    assert.equal(claude8443.alertKind, 'warn');
+    assert.match(claude8443.alertHtml, /:8443/);
+    assert.match(claude8443.alertHtml, /port 443/i);
+
+    const claude443 = ui.getConnectorHeadsUpContent('claude', {
+      workspaceTunnelMode: 'funnel',
+      mcpBaseUrl: 'https://box.tailnet.ts.net/w/ws_123456/mcp'
+    });
+    assert.equal(claude443.alertKind, 'ok');
+    assert.match(claude443.alertHtml, /Port 443 ready/);
+
+    const tableHtml = ui.renderConnectorHeadsUpMarkdown(claude8443.markdown + '\n<script>bad()</script>');
+    assert.match(tableHtml, /<table class="md-table">/);
+    assert.match(tableHtml, /<tr class="is-active-client">/);
+    assert.match(tableHtml, /Blocked \(443 only\)/);
+    assert.equal(tableHtml.includes('<script>'), false);
+  });
+
+  it('renders file-type symbols in read/edit summaries and expands multi-file edit/read/batch calls independently', () => {
+    assert.equal(ui.classifyFileType('docs/README.md'), 'md');
+    assert.equal(ui.classifyFileType('server/index.js'), 'js');
+    assert.equal(ui.classifyFileType('src/Program.cs'), 'cs');
+    assert.equal(ui.classifyFileType('dashboard/style.css'), 'css');
+
+    const mdReadHtml = ui.formatCallTableSummaryHtml({
+      tool: 'read_files',
+      ok: true,
+      meta: { files: [{ path: 'docs/GUIDE.md', startLine: 10, endLine: 45, ranged: true }] }
+    });
+    assert.match(mdReadHtml, /sum-verb ico-read">Read<\/span>/);
+    assert.match(mdReadHtml, /file-type-ico ft-md/);
+    assert.match(mdReadHtml, /sum-file-name">GUIDE\.md<\/span>/);
+    assert.match(mdReadHtml, /sum-range">L10–45<\/span>/);
+
+    // Multi-file edit_files and read_files expand into independent per-file feed rows
+    const expanded = ui.expandBatchReadFeedCalls([
+      {
+        id: 21, tool: 'edit_files', ok: true, ms: 14,
+        meta: {
+          files: [
+            { path: 'src/a.js', addedLines: 3, removedLines: 1 },
+            { path: 'README.md', addedLines: 2, removedLines: 0 }
+          ]
+        }
+      },
+      {
+        id: 20, tool: 'read_files', ok: true, ms: 9,
+        meta: {
+          files: [
+            { path: 'src/x.ts', startLine: 1, endLine: 20, ranged: true },
+            { path: 'src/y.css', startLine: 5, endLine: 15, ranged: true }
+          ]
+        }
+      },
+      {
+        id: 19, tool: 'batch', ok: true, ms: 35,
+        meta: {
+          stepSummaries: [
+            { index: 1, tool: 'edit_files', ok: true, skipped: false, ms: 12, meta: { files: [{ path: 'one.js', addedLines: 1, removedLines: 0 }, { path: 'two.md', addedLines: 4, removedLines: 1 }] } }
+          ]
+        }
+      }
+    ], false);
+    assert.equal(expanded.length, 6);
+    assert.equal(expanded[0]._filePath, 'README.md');
+    assert.equal(expanded[1]._filePath, 'src/a.js');
+    assert.equal(expanded[2]._filePath, 'src/y.css');
+    assert.equal(expanded[3]._filePath, 'src/x.ts');
+    assert.equal(expanded[4]._filePath, 'two.md');
+    assert.equal(expanded[5]._filePath, 'one.js');
   });
 });

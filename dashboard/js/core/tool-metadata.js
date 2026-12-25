@@ -161,3 +161,88 @@ function clientProviderIconSvg(provider, size){
     '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>' +
     '</svg></span>';
 }
+
+function classifyFileType(filePathOrName){
+  const raw = String(filePathOrName || '').replace(/\\/g, '/').trim();
+  const base = (raw.split('/').pop() || raw).toLowerCase();
+  if (!base) return 'generic';
+  if (base === 'dockerfile' || base.startsWith('dockerfile.')) return 'sh';
+  if (base === '.gitignore' || base === '.gitattributes' || base === '.gitmodules') return 'git';
+  if (base === '.env' || base.startsWith('.env.')) return 'config';
+  const dot = base.lastIndexOf('.');
+  const ext = dot > 0 ? base.slice(dot + 1) : '';
+  if (ext === 'md' || ext === 'mdx' || ext === 'markdown') return 'md';
+  if (ext === 'js' || ext === 'mjs' || ext === 'cjs' || ext === 'jsx') return 'js';
+  if (ext === 'ts' || ext === 'tsx' || ext === 'mts' || ext === 'cts') return 'ts';
+  if (ext === 'json' || ext === 'jsonc' || ext === 'json5') return 'json';
+  if (ext === 'html' || ext === 'htm' || ext === 'xml' || ext === 'xaml' || ext === 'svg') return 'html';
+  if (ext === 'css' || ext === 'scss' || ext === 'sass' || ext === 'less') return 'css';
+  if (ext === 'cs' || ext === 'csproj' || ext === 'sln' || ext === 'slnx' || ext === 'fs') return 'cs';
+  if (ext === 'py' || ext === 'pyi' || ext === 'pyw') return 'py';
+  if (ext === 'rs') return 'rs';
+  if (ext === 'sh' || ext === 'bash' || ext === 'zsh' || ext === 'ps1' || ext === 'bat' || ext === 'cmd') return 'sh';
+  if (ext === 'yml' || ext === 'yaml' || ext === 'toml' || ext === 'ini' || ext === 'cfg' || ext === 'conf' || ext === 'properties') return 'config';
+  if (ext === 'sql' || ext === 'db' || ext === 'sqlite') return 'sql';
+  if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'gif' || ext === 'webp' || ext === 'ico') return 'img';
+  if (ext === 'txt' || ext === 'log' || ext === 'csv') return 'txt';
+  return 'generic';
+}
+
+function fileTypeIconSvg(filePathOrName, size){
+  const kind = classifyFileType(filePathOrName);
+  const px = Number(size) || 13;
+  let body = '';
+  switch (kind) {
+    case 'md':
+      body = '<rect x="2.5" y="4.5" width="19" height="15" rx="2.5"/><path d="M6 15.5v-7l3 3.5 3-3.5v7"/><path d="M16.5 8.5v7"/><path d="m14.2 13.2 2.3 2.3 2.3-2.3"/>';
+      break;
+    case 'js':
+      body = '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M10.5 8.5v6a2 2 0 0 1-2 2h-.8"/><path d="M17.2 10.2c-.4-.9-1.1-1.3-2-1.3-1.1 0-1.9.6-1.9 1.6 0 1 .7 1.4 2 1.8 1.3.4 2.1.9 2.1 2.1 0 1.3-1 2.1-2.4 2.1-1.2 0-2.1-.6-2.5-1.6"/>';
+      break;
+    case 'ts':
+      body = '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M6.5 9h5"/><path d="M9 9v7.5"/><path d="M17.5 10.2c-.4-.8-1-1.2-1.9-1.2-1.1 0-1.8.6-1.8 1.5 0 1 .7 1.4 1.9 1.8 1.2.4 2 .9 2 2 0 1.2-1 2-2.3 2-1.1 0-2-.5-2.4-1.4"/>';
+      break;
+    case 'json':
+      body = '<path d="M9 4.5C7 4.5 6.5 5.5 6.5 7v2.8c0 1.2-.8 2.2-2 2.2 1.2 0 2 1 2 2.2V17c0 1.5.5 2.5 2.5 2.5"/><path d="M15 4.5c2 0 2.5 1 2.5 2.5v2.8c0 1.2.8 2.2 2 2.2-1.2 0-2 1-2 2.2V17c0 1.5-.5 2.5-2.5 2.5"/>';
+      break;
+    case 'html':
+      body = '<polyline points="8 7 3 12 8 17"/><polyline points="16 7 21 12 16 17"/><line x1="14" y1="5" x2="10" y2="19"/>';
+      break;
+    case 'css':
+      body = '<line x1="9" y1="4" x2="7" y2="20"/><line x1="17" y1="4" x2="15" y2="20"/><line x1="4" y1="9" x2="20" y2="9"/><line x1="3" y1="15" x2="19" y2="15"/>';
+      break;
+    case 'cs':
+      body = '<path d="M10.5 7.5a5 5 0 1 0 0 9"/><line x1="15" y1="7" x2="14" y2="17"/><line x1="19" y1="7" x2="18" y2="17"/><line x1="12.5" y1="10.2" x2="20.5" y2="10.2"/><line x1="12" y1="13.8" x2="20" y2="13.8"/>';
+      break;
+    case 'py':
+      body = '<path d="M12 3c-3 0-3.5 1.3-3.5 3v2h5v1H7c-2 0-3.5 1.2-3.5 3.5S5 16 7 16h1.5v-2.2c0-1.5 1.2-2.8 2.8-2.8h4.2c1.4 0 2.5-1.1 2.5-2.5V6c0-1.7-1.5-3-6-3Z"/><path d="M12 21c3 0 3.5-1.3 3.5-3v-2h-5v-1H17c2 0 3.5-1.2 3.5-3.5S19 8 17 8h-1.5v2.2c0 1.5-1.2 2.8-2.8 2.8H8.5C7.1 13 6 14.1 6 15.5V18c0 1.7 1.5 3 6 3Z"/>';
+      break;
+    case 'rs':
+      body = '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M4.8 4.8l1.7 1.7M17.5 17.5l1.7 1.7M2.8 12h2.4M18.8 12h2.4M4.8 19.2l1.7-1.7M17.5 6.5l1.7-1.7"/>';
+      break;
+    case 'sh':
+      body = '<rect x="3" y="4" width="18" height="16" rx="2.5"/><polyline points="7 9.5 10.5 12.5 7 15.5"/><line x1="12.5" y1="15.5" x2="17" y2="15.5"/>';
+      break;
+    case 'config':
+      body = '<line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="10" cy="17" r="2"/>';
+      break;
+    case 'sql':
+      body = '<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6"/><path d="M5 12c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8"/>';
+      break;
+    case 'git':
+      body = '<line x1="6" y1="4" x2="6" y2="15"/><circle cx="18" cy="7" r="2.6"/><circle cx="6" cy="18" r="2.6"/><path d="M18 9.6a8.4 8.4 0 0 1-8.4 8.4"/>';
+      break;
+    case 'img':
+      body = '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="m21 15.5-5-5L6 20"/>';
+      break;
+    case 'txt':
+      body = '<path d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8z"/><polyline points="14 2.5 14 8 19.5 8"/><line x1="8" y1="12.5" x2="16" y2="12.5"/><line x1="8" y1="16" x2="13.5" y2="16"/>';
+      break;
+    default:
+      body = '<path d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8z"/><polyline points="14 2.5 14 8 19.5 8"/>';
+      break;
+  }
+  return '<span class="file-type-ico ft-' + kind + '" aria-hidden="true">' +
+    '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    body + '</svg></span>';
+}

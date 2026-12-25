@@ -6,6 +6,10 @@ function renderSummaryTokensHtml(tokens, cat){
     switch (tok.t) {
       case 'v': return '<span class="sum-verb' + (cat ? ' ico-' + cat : '') + '">' + esc(s) + '</span>';
       case 'r': return '<span class="sum-rest">' + esc(s) + '</span>';
+      case 'file': {
+        const ico = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(s, 13) : '';
+        return '<span class="sum-file">' + ico + '<span class="sum-file-name">' + esc(s) + '</span></span>';
+      }
       case 'sp': return ' ';
       case 'range': return '<span class="sum-range">' + esc(s) + '</span>';
       case 'add': return '<span class="sum-add">' + esc(s) + '</span>';
@@ -1348,47 +1352,115 @@ function renderToolResult(d){
 
 const WRITE_TOOL_NAMES = new Set(['write_files', 'edit_files', 'delete_file', 'move_file']);
 
+const MULTI_FILE_EXPAND_TOOLS = new Set(['read_files', 'edit_files', 'write_files']);
+
+function expandMultiFileEntry(entry, baseFlatKey, parentCallId, stepIndex, isLive){
+  if (!entry || !MULTI_FILE_EXPAND_TOOLS.has(entry.tool)) return [entry];
+  if (isLive && entry.running) return [entry];
+  const m = (entry.meta && typeof entry.meta === 'object') ? entry.meta : null;
+  const files = Array.isArray(m && m.files) ? m.files.filter(f => f && f.path) : [];
+  if (files.length <= 1) return [entry];
+  const out = [];
+  for (let i = files.length - 1; i >= 0; i--) {
+    const f = files[i];
+    const fileIdx = i + 1;
+    let fileMeta;
+    if (entry.tool === 'read_files') {
+      fileMeta = {
+        path: f.path,
+        files: [f],
+        startLine: f.startLine,
+        endLine: f.endLine,
+        ranged: f.ranged
+      };
+    } else if (entry.tool === 'write_files') {
+      const adds = Number(f.addedLines ?? (f.created !== false ? f.lines : 0) ?? 0);
+      const dels = Number(f.removedLines ?? 0);
+      fileMeta = {
+        path: f.path,
+        files: [f],
+        addedLines: adds,
+        removedLines: dels,
+        createdCount: f.created === false ? 0 : 1,
+        overwrittenCount: f.created === false ? 1 : 0
+      };
+    } else {
+      fileMeta = {
+        path: f.path,
+        files: [f],
+        addedLines: Number(f.addedLines ?? 0),
+        removedLines: Number(f.removedLines ?? 0)
+      };
+    }
+    if (m.idempotent) fileMeta.idempotent = true;
+    if (m.cached) fileMeta.cached = true;
+    if (m.coalesced) fileMeta.coalesced = true;
+    out.push({
+      ...entry,
+      _flatFileEntry: true,
+      _flatBatchStep: stepIndex != null,
+      _flatKey: baseFlatKey + ':f' + fileIdx,
+      _parentCallId: parentCallId,
+      _stepIndex: stepIndex != null ? stepIndex : null,
+      _fileIndex: fileIdx,
+      _filePath: f.path,
+      summaryTokens: null,
+      summary: '',
+      meta: fileMeta
+    });
+  }
+  return out;
+}
+
 function expandBatchReadFeedCalls(calls, isLive){
   const list = Array.isArray(calls) ? calls : [];
   const out = [];
   for (const c of list) {
     if (!c) continue;
-    if (c.tool !== 'batch_read') {
-      out.push(c);
+    if (c.tool === 'batch_read' || c.tool === 'batch') {
+      const rawSteps = isLive
+        ? (Array.isArray(c.liveSteps) ? c.liveSteps : [])
+        : (Array.isArray(c.meta?.stepSummaries) ? c.meta.stepSummaries : (Array.isArray(c.meta?.steps) ? c.meta.steps : []));
+      const visibleSteps = rawSteps.filter(st => st && !st.skipped && st.status !== 'skipped');
+      if (!visibleSteps.length) {
+        out.push(c);
+        continue;
+      }
+      const ordered = visibleSteps.slice().sort((a, b) => Number(b.index || 0) - Number(a.index || 0));
+      for (const st of ordered) {
+        const isStepRunning = !!(isLive && (st.running || st.status === 'running'));
+        const stepIdx = st.index != null ? Number(st.index) : 0;
+        const stepKey = 'call:' + c.id + ':s' + stepIdx;
+        const stepEntry = {
+          _flatBatchStep: true,
+          _flatKey: stepKey,
+          _parentCallId: c.id,
+          _stepIndex: stepIdx,
+          id: c.id,
+          ts: c.ts,
+          tool: st.tool || c.tool,
+          ok: isStepRunning ? true : (st.ok !== false),
+          ms: st.ms != null ? st.ms : null,
+          elapsedMs: isStepRunning ? Math.max(0, Number(c.elapsedMs || 0) - Math.max(0, Number(st.offsetMs || 0))) : (st.ms ?? 0),
+          running: isStepRunning,
+          summary: st.summary || '',
+          error: st.error || '',
+          argsObj: (st.argsObj && typeof st.argsObj === 'object') ? st.argsObj : ((st.args && typeof st.args === 'object') ? st.args : null),
+          meta: (st.meta && typeof st.meta === 'object') ? st.meta : null,
+          reverted: !!c.reverted,
+          partialReverted: !!c.partialReverted,
+          revertedCount: c.revertedCount,
+          totalEntryCount: c.totalEntryCount,
+          source: c.source,
+          workspaceId: c.workspaceId
+        };
+        const expandedFiles = expandMultiFileEntry(stepEntry, stepKey, c.id, stepIdx, isLive);
+        for (const item of expandedFiles) out.push(item);
+      }
       continue;
     }
-    const rawSteps = isLive
-      ? (Array.isArray(c.liveSteps) ? c.liveSteps : [])
-      : (Array.isArray(c.meta?.stepSummaries) ? c.meta.stepSummaries : (Array.isArray(c.meta?.steps) ? c.meta.steps : []));
-    const visibleSteps = rawSteps.filter(st => st && !st.skipped && st.status !== 'skipped');
-    if (!visibleSteps.length) {
-      out.push(c);
-      continue;
-    }
-    const ordered = visibleSteps.slice().sort((a, b) => Number(b.index || 0) - Number(a.index || 0));
-    for (const st of ordered) {
-      const isStepRunning = !!(isLive && (st.running || st.status === 'running'));
-      const stepIdx = st.index != null ? Number(st.index) : 0;
-      out.push({
-        _flatBatchStep: true,
-        _flatKey: 'call:' + c.id + ':s' + stepIdx,
-        _parentCallId: c.id,
-        _stepIndex: stepIdx,
-        id: c.id,
-        ts: c.ts,
-        tool: st.tool || 'batch_read',
-        ok: isStepRunning ? true : (st.ok !== false),
-        ms: st.ms != null ? st.ms : null,
-        elapsedMs: isStepRunning ? Math.max(0, Number(c.elapsedMs || 0) - Math.max(0, Number(st.offsetMs || 0))) : (st.ms ?? 0),
-        running: isStepRunning,
-        summary: st.summary || '',
-        error: st.error || '',
-        argsObj: (st.argsObj && typeof st.argsObj === 'object') ? st.argsObj : ((st.args && typeof st.args === 'object') ? st.args : null),
-        meta: (st.meta && typeof st.meta === 'object') ? st.meta : null,
-        source: c.source,
-        workspaceId: c.workspaceId
-      });
-    }
+    const expanded = expandMultiFileEntry(c, 'call:' + c.id, c.id, null, isLive);
+    for (const item of expanded) out.push(item);
   }
   return out;
 }

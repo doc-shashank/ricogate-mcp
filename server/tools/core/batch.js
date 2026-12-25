@@ -136,9 +136,9 @@ function buildCompactBatchStepPreview(r) {
       if (m[k] !== undefined) lightMeta[k] = m[k];
     }
     if (Array.isArray(m.files)) {
-      lightMeta.files = m.files.slice(0, 6).map(f => ({ path: f?.path, startLine: f?.startLine, endLine: f?.endLine, ranged: f?.ranged, lines: f?.lines, created: f?.created, addedLines: f?.addedLines, removedLines: f?.removedLines }));
+      lightMeta.files = m.files.slice(0, 25).map(f => ({ path: f?.path, startLine: f?.startLine, endLine: f?.endLine, ranged: f?.ranged, lines: f?.lines, created: f?.created, addedLines: f?.addedLines, removedLines: f?.removedLines }));
     }
-    if (Array.isArray(m.paths)) lightMeta.paths = m.paths.slice(0, 6);
+    if (Array.isArray(m.paths)) lightMeta.paths = m.paths.slice(0, 25);
   }
   return {
     index: r.index,

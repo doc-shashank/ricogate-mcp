@@ -2075,14 +2075,15 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     t.after(() => app.destroy());
     await app.flush();
 
-    // 1. Changed Files strip renders modified file, opens diff preview, and reverts via /api/revert-file
-    const strip = app.document.getElementById('changedFilesStrip');
-    assert.equal(strip.hidden, false);
-    assert.match(app.document.getElementById('changedFilesList').innerHTML, /src\/app\.js/);
-    await app.eval("openChangedFileDiff('src/app.js')");
+    // 1. Changed Files split card lists modified file with file-type icon, loads inline diff, and reverts via /api/revert-file
+    assert.equal(app.document.getElementById('tcRailChangesDot').classList.contains('is-visible'), true);
+    app.eval("setToolCallsSection('changes')");
     await app.flush();
-    assert.match(app.document.getElementById('callDetailBody').innerHTML, /diff-block/);
-    assert.match(app.document.getElementById('callDetailBody').innerHTML, /const a = <mark class="diff-word-add">2<\/mark>;/);
+    assert.equal(app.document.getElementById('tcPanelChanges').hidden, false);
+    assert.match(app.document.getElementById('changedFilesList').innerHTML, /app\.js/);
+    assert.match(app.document.getElementById('changedFilesList').innerHTML, /file-type-ico ft-js/);
+    assert.match(app.document.getElementById('changedFilesDetailBody').innerHTML, /diff-block/);
+    assert.match(app.document.getElementById('changedFilesDetailBody').innerHTML, /const a = <mark class="diff-word-add">2<\/mark>;/);
     await app.eval("revertChangedFile('src/app.js', null, false)");
     await app.flush();
     assert.ok(apiPosts.some(p => p.url === '/api/revert-file' && p.body.path === 'src/app.js'));
@@ -2105,5 +2106,43 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.ok(apiPosts.some(p => p.url === '/api/dispatch' && p.body.tool === 'read_file' && p.body.arguments.path === 'src/app.js'));
     assert.match(app.document.getElementById('dispatchOutputPane').innerHTML, /DISPATCH_OK_OUTPUT/);
     assert.match(app.document.getElementById('dispatchOutputPane').innerHTML, /Open Call #55/);
+  });
+
+  it('opens Connector Heads-Up modal with Markdown comparison table and persists Dont show again preference', async (t) => {
+    const openedUrls = [];
+    const dashPayload = sampleDashboardPayload({
+      workspaceTunnelMode: 'funnel',
+      mcpBaseUrl: 'https://loq.tailnet.ts.net:8443/w/ws_default/mcp'
+    });
+    const app = loadDashboardApp({
+      fetchHandler: (url) => (url.startsWith('/api/dashboard') ? { status: 200, json: dashPayload } : { status: 200, json: {} })
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    app.window.open = (u) => { openedUrls.push(u); };
+
+    // Clicking Claude connector opens heads-up modal with port :8443 warning & Markdown table
+    const claudeCard = app.document.querySelector('a.connector-card[data-connector-client="claude"]');
+    assert.ok(claudeCard, 'Expected Claude connector card');
+    let prevented = false;
+    app.document.dispatchEvent({ type: 'click', target: claudeCard, preventDefault() { prevented = true; } });
+    assert.equal(prevented, true);
+    assert.equal(app.document.getElementById('connectorHeadsUpOverlay').style.display, 'flex');
+    assert.match(app.document.getElementById('connectorHeadsUpAlert').innerHTML, /:8443/);
+    assert.match(app.document.getElementById('connectorHeadsUpBody').innerHTML, /<table class="md-table">/);
+
+    // Check "Don't show again" and click Continue -> opens URL and suppresses future modals
+    app.document.getElementById('connectorHeadsUpDontShow').checked = true;
+    app.eval('proceedConnectorHeadsUp()');
+    assert.equal(app.document.getElementById('connectorHeadsUpOverlay').style.display, 'none');
+    assert.deepEqual(openedUrls, ['https://claude.ai/plugins']);
+    assert.equal(app.window.localStorage.getItem('rgmcp-hide-connector-headsup'), '1');
+
+    // Subsequent click is not intercepted
+    let preventedSecond = false;
+    app.document.dispatchEvent({ type: 'click', target: claudeCard, preventDefault() { preventedSecond = true; } });
+    assert.equal(preventedSecond, false);
+    assert.equal(app.document.getElementById('connectorHeadsUpOverlay').style.display, 'none');
   });
 });

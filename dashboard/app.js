@@ -15,6 +15,8 @@ if (typeof module !== 'undefined' && module.exports && typeof require === 'funct
     'TOOL_ICON_CAT',
     'TOOL_ICONS',
     'toolIconSvg',
+    'classifyFileType',
+    'fileTypeIconSvg',
     'tunnelProviderIconSvg',
     'detectClientProviderId',
     'clientProviderIconSvg',
@@ -84,7 +86,9 @@ if (typeof module !== 'undefined' && module.exports && typeof require === 'funct
     'sortToolEfficiencyRows',
     'coerceDispatchParamValue',
     'buildDispatchArgsFromForm',
-    'getDispatchToolLockInfo'
+    'getDispatchToolLockInfo',
+    'getConnectorHeadsUpContent',
+    'renderConnectorHeadsUpMarkdown'
   ];
 
   const combined = resolveDashboardScriptEntries()

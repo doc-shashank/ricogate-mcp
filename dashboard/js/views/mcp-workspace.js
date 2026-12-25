@@ -57,6 +57,264 @@ function closeTailscaleMissingModal(){
   syncBodyScrollLock();
 }
 
+const CONNECTOR_HEADSUP_STORAGE_KEY = 'rgmcp-hide-connector-headsup';
+
+function isConnectorHeadsUpSuppressed(){
+  try {
+    if (typeof localStorage !== 'undefined') {
+      return localStorage.getItem(CONNECTOR_HEADSUP_STORAGE_KEY) === '1';
+    }
+  } catch {}
+  return false;
+}
+
+function setConnectorHeadsUpSuppressed(suppressed){
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (suppressed) localStorage.setItem(CONNECTOR_HEADSUP_STORAGE_KEY, '1');
+      else localStorage.removeItem(CONNECTOR_HEADSUP_STORAGE_KEY);
+    }
+  } catch {}
+}
+
+function renderConnectorHeadsUpMarkdown(md){
+  const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
+  const formatInline = (text) => esc(text)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  const splitCells = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+  const isSepLine = (line) => /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/.test(line.trim());
+
+  const out = [];
+  let inList = false;
+  const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+    if (trimmed.includes('|') && i + 1 < lines.length && isSepLine(lines[i + 1])) {
+      closeList();
+      const headers = splitCells(trimmed);
+      i++; // skip separator row
+      const bodyRows = [];
+      while (i + 1 < lines.length && lines[i + 1].trim() && lines[i + 1].includes('|')) {
+        i++;
+        bodyRows.push(splitCells(lines[i]));
+      }
+      out.push('<div class="md-table-wrap"><table class="md-table"><thead><tr>' +
+        headers.map(h => '<th>' + formatInline(h) + '</th>').join('') +
+        '</tr></thead><tbody>' +
+        bodyRows.map(cols => {
+          const rowText = cols.join(' ');
+          const isHighlight = rowText.includes('★');
+          return '<tr' + (isHighlight ? ' class="is-active-client"' : '') + '>' +
+            cols.map(c => '<td>' + formatInline(c.replace(/\s*★\s*/g, '')) + '</td>').join('') +
+            '</tr>';
+        }).join('') +
+        '</tbody></table></div>');
+      continue;
+    }
+    if (trimmed.startsWith('### ')) {
+      closeList();
+      out.push('<h3>' + formatInline(trimmed.slice(4)) + '</h3>');
+      continue;
+    }
+    if (trimmed.startsWith('## ')) {
+      closeList();
+      out.push('<h2>' + formatInline(trimmed.slice(3)) + '</h2>');
+      continue;
+    }
+    if (/^[-*]\s+/.test(trimmed)) {
+      if (!inList) { out.push('<ul>'); inList = true; }
+      out.push('<li>' + formatInline(trimmed.replace(/^[-*]\s+/, '')) + '</li>');
+      continue;
+    }
+    closeList();
+    out.push('<p>' + formatInline(trimmed) + '</p>');
+  }
+  closeList();
+  return out.join('');
+}
+
+function getConnectorHeadsUpContent(clientId, d){
+  const id = ['claude', 'chatgpt', 'gemini'].includes(clientId) ? clientId : 'claude';
+  const ep = computeDisplayedEndpoint(d || {});
+  const curUrl = ep.copyable ? ep.value : '';
+  const wsTunMode = (d && (d.workspaceTunnelMode || d.tunnelMode)) || 'none';
+
+  let parsedPort = '';
+  let isHttps = false;
+  let isLocal = wsTunMode === 'none';
+  if (curUrl) {
+    try {
+      const u = new URL(curUrl);
+      isHttps = u.protocol === 'https:';
+      parsedPort = u.port || (isHttps ? '443' : '80');
+      if (['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname.toLowerCase())) isLocal = true;
+    } catch {}
+  }
+
+  let alertHtml = '';
+  let alertKind = 'warn';
+  if (id === 'claude') {
+    if (isLocal) {
+      alertHtml = '<strong>Current endpoint is Local Only:</strong> Claude connects from Anthropic\'s cloud and cannot reach <code>127.0.0.1</code>. Switch this workspace to <strong>Cloudflare</strong> or <strong>Tailscale Funnel (port 443)</strong> first.';
+    } else if (isHttps && parsedPort && parsedPort !== '443') {
+      alertHtml = '<strong>Current endpoint uses port <code>:' + esc(parsedPort) + '</code>:</strong> Claude blocks non-443 ports at the URL validation layer. Switch Tailscale Funnel to <strong>port 443</strong> in <em>MCP Link Management</em> or switch this workspace to <strong>Cloudflare</strong>.';
+    } else if (curUrl && isHttps && parsedPort === '443') {
+      alertKind = 'ok';
+      alertHtml = '<strong>Port 443 ready:</strong> Your current workspace URL answers on standard HTTPS port <code>443</code> and is compatible with Claude.';
+    }
+  } else if (id === 'chatgpt') {
+    if (isLocal) {
+      alertHtml = '<strong>Current endpoint is Local Only:</strong> ChatGPT connects from OpenAI\'s cloud and cannot reach <code>127.0.0.1</code>. Enable <strong>Cloudflare</strong> or <strong>Tailscale Funnel</strong> to expose this workspace.';
+    } else if (isHttps && parsedPort && parsedPort !== '443') {
+      alertHtml = '<strong>Custom HTTPS port <code>:' + esc(parsedPort) + '</code> detected:</strong> OpenAI does not document a port-443-only block, but non-443 support is not formally guaranteed. If ChatGPT rejects this URL, switch to <strong>port 443</strong> or <strong>Cloudflare</strong>.';
+    }
+  } else if (id === 'gemini') {
+    if (isHttps && parsedPort && parsedPort !== '443') {
+      alertKind = 'ok';
+      alertHtml = '<strong>Works with Gemini on port <code>:' + esc(parsedPort) + '</code>:</strong> Gemini allows custom HTTPS ports. If you plan to share this same endpoint with Claude later, use <strong>port 443</strong> so both clients work with one URL.';
+    }
+  }
+
+  const star = (key) => (key === id ? ' ★' : '');
+  const tableMd = [
+    '| Client | Execution Location | Custom Ports (`:8443`, `:10000`) | Local / Private Access |',
+    '| --- | --- | --- | --- |',
+    '| **Claude** (Web / Desktop)' + star('claude') + ' | Anthropic Cloud | **Blocked (443 only)** | Public HTTPS or Enterprise tunnel |',
+    '| **ChatGPT** (Custom MCP)' + star('chatgpt') + ' | OpenAI Cloud | **Allowed*** (public HTTPS) | Requires Funnel / Cloudflare / Secure Tunnel |',
+    '| **Gemini** (Web / AI Studio / CLI)' + star('gemini') + ' | Local or Google Cloud | **Allowed** | Direct `localhost` / tailnet (CLI & Web) |'
+  ].join('\n');
+
+  const metaByClient = {
+    claude: {
+      title: 'Heads-Up: Connecting to Claude',
+      subtitle: 'Anthropic cloud connectors require standard HTTPS port 443',
+      continueLabel: 'Continue to Claude ↗',
+      notesMd: [
+        '### Port & Tunnel Comparison',
+        tableMd,
+        '### Why Claude Locks Connectors to Port 443',
+        '- **SSRF & port-scanning prevention:** Because Claude connects from Anthropic\'s cloud rather than your device, arbitrary ports (`:8443`, `:10000`, `:3000`) are blocked at URL validation.',
+        '- **Strict outbound egress firewall:** Traffic leaves Anthropic\'s dedicated egress range (`160.79.104.0/21`) and drops custom ports or private/RFC 1918 IPs before packets leave Anthropic\'s network.',
+        '- **Consistent TLS & OAuth discovery:** Port `443` avoids issuer/resource URL mismatches during `.well-known` OAuth discovery (use the **URL Only** link mode for OAuth).',
+        '### If Port 443 Is Already Occupied',
+        '- Switch this workspace to **Cloudflare** (always answers on `443`), or use Tailscale Funnel path routing (`tailscale funnel --bg --set-path=/mcp 8443`) to share `443` across services.'
+      ].join('\n\n')
+    },
+    chatgpt: {
+      title: 'Heads-Up: Connecting to ChatGPT',
+      subtitle: 'OpenAI cloud connectors require a public HTTPS endpoint',
+      continueLabel: 'Continue to ChatGPT ↗',
+      notesMd: [
+        '### Port & Tunnel Comparison',
+        tableMd,
+        '### ChatGPT Connector Nuances',
+        '- **Cloud-to-server connection:** ChatGPT connects from OpenAI\'s cloud—`localhost`, raw IPs, and tailnet-only (`tailscale serve`) links will fail without **Cloudflare** or **Tailscale Funnel**.',
+        '- **Custom HTTPS ports (`*` caveat):** OpenAI requires a valid public HTTPS endpoint with a trusted TLS cert and does not document a port-443-only restriction, though non-443 ports like `:8443` are not explicitly guaranteed—use `443` if you hit validation errors.',
+        '- **Transport & auth flexibility:** Supports both Streamable HTTP (`/mcp`) and legacy SSE (`/sse`), with OAuth or static token URLs.'
+      ].join('\n\n')
+    },
+    gemini: {
+      title: 'Heads-Up: Connecting to Gemini',
+      subtitle: 'Custom ports work, and port 443 keeps one URL compatible everywhere',
+      continueLabel: 'Continue to Gemini ↗',
+      notesMd: [
+        '### Port & Tunnel Comparison',
+        tableMd,
+        '### Why Gemini Allows Custom Ports',
+        '- **Local & flexible cloud proxy:** Gemini CLI and local/browser flows can hit `localhost` directly, and Google\'s cloud MCP proxy allows non-standard HTTPS ports like `:8443` and `:10000` (relying on private-IP SSRF filtering rather than port blocking).',
+        '- **Sharing one link with Claude:** If you want the exact same Tailscale Funnel URL to work in both Gemini and Claude without maintaining two endpoints, run Tailscale Funnel on **port `443`** (or use **Cloudflare**).'
+      ].join('\n\n')
+    }
+  };
+
+  const chosen = metaByClient[id];
+  return {
+    clientId: id,
+    title: chosen.title,
+    subtitle: chosen.subtitle,
+    continueLabel: chosen.continueLabel,
+    alertHtml,
+    alertKind,
+    markdown: chosen.notesMd
+  };
+}
+
+function openConnectorHeadsUpModal(clientId, url){
+  if (typeof document === 'undefined') return;
+  const ov = document.getElementById('connectorHeadsUpOverlay');
+  if (!ov) {
+    if (url && typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+    return;
+  }
+  pendingConnectorHeadsUp = { clientId: clientId || 'claude', url: url || '' };
+  const info = getConnectorHeadsUpContent(pendingConnectorHeadsUp.clientId, lastDashboard);
+  const titleEl = document.getElementById('connectorHeadsUpTitle');
+  const subEl = document.getElementById('connectorHeadsUpSubtitle');
+  const alertEl = document.getElementById('connectorHeadsUpAlert');
+  const bodyEl = document.getElementById('connectorHeadsUpBody');
+  const cbEl = document.getElementById('connectorHeadsUpDontShow');
+  const contBtn = document.getElementById('connectorHeadsUpContinueBtn');
+
+  if (titleEl) titleEl.textContent = info.title;
+  if (subEl) subEl.textContent = info.subtitle;
+  if (alertEl) {
+    if (info.alertHtml) {
+      alertEl.innerHTML = info.alertHtml;
+      alertEl.className = 'modal-warn connector-headsup-alert' + (info.alertKind === 'ok' ? ' is-ok' : ' is-warn');
+      alertEl.style.display = 'block';
+    } else {
+      alertEl.innerHTML = '';
+      alertEl.style.display = 'none';
+    }
+  }
+  if (bodyEl) bodyEl.innerHTML = renderConnectorHeadsUpMarkdown(info.markdown);
+  if (cbEl) cbEl.checked = false;
+  if (contBtn) contBtn.textContent = info.continueLabel;
+
+  ov.style.display = 'flex';
+  syncBodyScrollLock();
+}
+
+function closeConnectorHeadsUpModal(){
+  pendingConnectorHeadsUp = null;
+  const ov = typeof document !== 'undefined' ? document.getElementById('connectorHeadsUpOverlay') : null;
+  if (ov) ov.style.display = 'none';
+  if (typeof syncBodyScrollLock === 'function') syncBodyScrollLock();
+}
+
+function proceedConnectorHeadsUp(){
+  const pending = pendingConnectorHeadsUp;
+  const cbEl = typeof document !== 'undefined' ? document.getElementById('connectorHeadsUpDontShow') : null;
+  if (cbEl && cbEl.checked) {
+    setConnectorHeadsUpSuppressed(true);
+  }
+  closeConnectorHeadsUpModal();
+  if (pending && pending.url && typeof window !== 'undefined' && typeof window.open === 'function') {
+    window.open(pending.url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+function handleConnectorCardClick(clientId, url, event){
+  if (event && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button === 1)) {
+    return true;
+  }
+  if (isConnectorHeadsUpSuppressed()) {
+    return true;
+  }
+  if (event && typeof event.preventDefault === 'function') event.preventDefault();
+  openConnectorHeadsUpModal(clientId, url);
+  return false;
+}
+
 async function setTunnel(mode){
   if (isNewWorkspaceDraft) {
     if (['cloudflare', 'funnel', 'none'].includes(mode)) {

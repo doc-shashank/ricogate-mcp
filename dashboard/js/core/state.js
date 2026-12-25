@@ -18,7 +18,7 @@ let currentView = 'landing'; // 'landing' | 'workspace'
 let currentLandingTab = 'links'; // 'links' | 'security' | 'server'
 let openTunnelDropdown = ''; // '' | 'cloudflare' | 'funnel'
 let currentWorkspaceTab = 'mcp'; // 'mcp' | 'tool-calls' | 'security' | 'profiles'
-let currentToolCallsSection = 'calls'; // 'calls' | 'stats' | 'jobs' | 'dispatch'
+let currentToolCallsSection = 'calls'; // 'calls' | 'changes' | 'stats' | 'jobs' | 'dispatch'
 let isNewWorkspaceDraft = false;
 let draftWsName = '';
 let draftWsFolders = [];
@@ -42,7 +42,10 @@ let prevProfilesDrawerKey = '';
 let prevPendingOAuthKey = '';
 let prevConsoleKey = '';
 let prevChangedFilesKey = '';
-let changedFilesExpanded = true;
+let changedFilesSelectedPath = '';
+let changedFilesSearch = '';
+let changedFilesDiffSeq = 0;
+let changedFilesLastRenderedKey = '';
 let prevToolEfficiencyKey = '';
 let toolEfficiencySort = 'calls'; // 'calls' | 'avgMs' | 'totalMs' | 'errors'
 let dispatchSelectedTool = '';
@@ -141,6 +144,7 @@ let activeOAuthFocusClientId = '';
 let expiredOAuthTickReqId = '';
 let serverDisconnected = false;
 let confirmModalResolver = null;
+let pendingConnectorHeadsUp = null; // { clientId, url }
 let wsSwitcherOpen = false;
 let editingFolderAlias = '';
 let lastShownFunnelSnatchedId = 0;
@@ -237,6 +241,7 @@ function closeAllWorkspaceOverlays(){
   if (typeof closeRotateModal === 'function' && isOverlayVisible('rotateTokenOverlay')) closeRotateModal();
   if (typeof closeTailscaleMissingModal === 'function' && isOverlayVisible('tailscaleMissingOverlay')) closeTailscaleMissingModal();
   if (typeof closeDeleteWorkspaceModal === 'function' && isOverlayVisible('deleteWorkspaceOverlay')) closeDeleteWorkspaceModal();
+  if (typeof closeConnectorHeadsUpModal === 'function' && isOverlayVisible('connectorHeadsUpOverlay')) closeConnectorHeadsUpModal();
   if (typeof resolveConfirmModal === 'function' && (isOverlayVisible('confirmModalOverlay') || confirmModalResolver)) resolveConfirmModal(false);
   if (typeof closeWorkspaceSwitcher === 'function') closeWorkspaceSwitcher();
 }
@@ -255,6 +260,10 @@ function resetTransientWorkspaceState(){
   prevCallsFilterState = '';
   prevPendingOAuthKey = '';
   prevChangedFilesKey = '';
+  changedFilesSelectedPath = '';
+  changedFilesSearch = '';
+  changedFilesDiffSeq++;
+  changedFilesLastRenderedKey = '';
   prevToolEfficiencyKey = '';
   prevDispatchKey = '';
   dispatchSelectedTool = '';
@@ -324,8 +333,15 @@ function resetTransientWorkspaceState(){
     setHtml('jobsBody', '');
     setHtml('replBody', '');
     setHtml('changedFilesList', '');
-    const cfStrip = document.getElementById('changedFilesStrip');
-    if (cfStrip) cfStrip.hidden = true;
+    setHtml('changedFilesDetailHeader', '');
+    setHtml('changedFilesDetailBody', '');
+    setTxt('changedFilesCount', '(0)');
+    const cfSearchEl = document.getElementById('changedFilesSearch');
+    if (cfSearchEl) cfSearchEl.value = '';
+    const cfClearEl = document.getElementById('changedFilesSearchClearBtn');
+    if (cfClearEl) cfClearEl.style.display = 'none';
+    const cfDot = document.getElementById('tcRailChangesDot');
+    if (cfDot) cfDot.classList.remove('is-visible');
     const dispOut = document.getElementById('dispatchOutputPane');
     if (dispOut) dispOut.innerHTML = '';
     setHtml('wsStatusFlags', '');

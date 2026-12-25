@@ -2,7 +2,7 @@
 
 // Single source of truth for structured tool-call summary tokens shared by both
 // the server (plain text + dashboard payload) and the browser dashboard (HTML spans).
-// Token shapes: { t: 'v'|'r'|'sp'|'range'|'add'|'del'|'detach'|'badge'|'err'|'plain', s: string }.
+// Token shapes: { t: 'v'|'r'|'file'|'sp'|'range'|'add'|'del'|'detach'|'badge'|'err'|'plain', s: string }.
 
 function _sumIsDot(v) {
   const s = String(v || '').trim();
@@ -56,6 +56,7 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
   };
   const v = (s) => push('v', s);
   const r = (s) => push('r', s);
+  const file = (s) => push('file', s);
   const sp = () => tokens.push({ t: 'sp', s: ' ' });
   const range = (s) => push('range', s);
   const add = (s) => push('add', s);
@@ -157,7 +158,7 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
         const it = items[0];
         v('Read');
         sp();
-        r(_sumBaseOf(it.path || '?'));
+        file(_sumBaseOf(it.path || '?'));
         const ranged = it.ranged !== false && (it.ranged === true || it.startLine != null || it.endLine != null);
         if (ranged && (it.startLine != null || it.endLine != null)) {
           sp();
@@ -172,7 +173,7 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
         for (let i = 0; i < shown.length; i++) {
           if (i > 0) r(', ');
           const it = shown[i];
-          r(_sumBaseOf(it.path || '?'));
+          file(_sumBaseOf(it.path || '?'));
           const ranged = it.ranged !== false && (it.ranged === true || it.startLine != null || it.endLine != null);
           if (ranged && it.startLine != null && it.endLine != null) {
             sp();
@@ -193,7 +194,8 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
         const more = list.length > 3 ? ', +' + (list.length - 3) + ' more' : '';
         r(' of ' + list.length + ' file' + (list.length === 1 ? '' : 's') + ': ' + shown + more);
       } else {
-        r(' of ' + _sumBaseOf(m.path || a.path || '(unknown)'));
+        r(' of ');
+        file(_sumBaseOf(m.path || a.path || '(unknown)'));
       }
       break;
     }
@@ -220,7 +222,8 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
         const f0 = metaFiles[0] || {};
         const isOverwrite = f0.created === false;
         v(isOverwrite ? 'Overwrote' : 'Created');
-        r(' ' + _sumBaseOf(f0.path || '(unknown)'));
+        sp();
+        file(_sumBaseOf(f0.path || '(unknown)'));
         const adds = Number(f0.addedLines ?? (isOverwrite ? m.addedLines : (f0.lines ?? m.addedLines)) ?? 0);
         const dels = Number(f0.removedLines ?? (isOverwrite ? m.removedLines : 0) ?? 0);
         if (isOverwrite && (adds > 0 || dels > 0)) {
@@ -246,7 +249,8 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
         : metaFiles.filter(f => f && f.created === false).length;
       if (list.length === 1) {
         v(overwrittenCount > 0 ? 'Overwrote' : (createdCount > 0 ? 'Created' : 'Wrote'));
-        r(' ' + list[0]);
+        sp();
+        file(list[0]);
       } else {
         let countPrefix = '';
         if (overwrittenCount > 0 && createdCount === 0) {
@@ -279,11 +283,14 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
         : (Array.isArray(a.edits) ? [...new Set(a.edits.map(x => x?.path || a.path).filter(Boolean))] : (a.path ? [a.path] : []))).map(_sumBaseOf);
       const adds = Number(m.addedLines || 0);
       const dels = Number(m.removedLines || 0);
-      const label = list.length === 1
-        ? list[0]
-        : (list.length + ' files' + (list.length ? ': ' + list.slice(0, 3).join(', ') + (list.length > 3 ? ' +' + (list.length - 3) + ' more' : '') : ''));
       v('Edited');
-      r(' ' + label);
+      if (list.length === 1) {
+        sp();
+        file(list[0]);
+      } else {
+        const label = list.length + ' files' + (list.length ? ': ' + list.slice(0, 3).join(', ') + (list.length > 3 ? ' +' + (list.length - 3) + ' more' : '') : '');
+        r(' ' + label);
+      }
       if (adds > 0) { sp(); add('+' + adds); }
       if (dels > 0) { sp(); del('-' + dels); }
       break;
@@ -297,10 +304,15 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
       const newBase = _sumBaseOf(to);
       if (m.renamed || oldDir === newDir) {
         v('Renamed');
-        r(' ' + oldBase + ' to ' + newBase);
+        sp();
+        file(oldBase);
+        r(' to ');
+        file(newBase);
       } else {
         v('Moved');
-        r(' ' + oldBase + ' from ' + oldDir + ' to ' + newDir);
+        sp();
+        file(oldBase);
+        r(' from ' + oldDir + ' to ' + newDir);
       }
       break;
     }
@@ -312,7 +324,8 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
     }
     case 'delete_file':
       v('Deleted');
-      r(' ' + _sumBaseOf(m.path || a.path || '(unknown)'));
+      sp();
+      file(_sumBaseOf(m.path || a.path || '(unknown)'));
       break;
     case 'run_preset': {
       const presetName = m.name || a.name || '(unknown)';
