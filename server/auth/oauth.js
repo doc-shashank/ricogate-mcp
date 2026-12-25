@@ -35,7 +35,8 @@ const ROOT_OAUTH_PATHS = new Set([
   '/oauth/token'
 ]);
 const WS_OAUTH_PREFIX_RE = /^\/w\/(ws_default|ws_[a-f0-9]{6,12})(\/(?:\.well-known\/(?:oauth-authorization-server|openid-configuration)|oauth\/(?:register|authorize(?:\/status|\/complete)?|token)))$/;
-const WS_DISCOVERY_INSERTION_RE = /^\/\.well-known\/(?:oauth-authorization-server|openid-configuration)\/w\/(ws_default|ws_[a-f0-9]{6,12})$/;
+const WS_DISCOVERY_INSERTION_RE = /^\/\.well-known\/(?:oauth-authorization-server|openid-configuration)\/w\/(ws_default|ws_[a-f0-9]{6,12})(?:\/(?:mcp|sse))?$/;
+const ROOT_DISCOVERY_SUFFIX_RE = /^\/\.well-known\/(?:oauth-authorization-server|openid-configuration)\/(?:mcp|sse)$/;
 const WS_PROTECTED_RESOURCE_SUFFIX_RE = /^\/w\/(ws_default|ws_[a-f0-9]{6,12})(?:\/.*)?$/;
 
 function normWs(id) {
@@ -56,6 +57,7 @@ function isOAuthPublicPath(pathname) {
   }
   if (WS_OAUTH_PREFIX_RE.test(pathname)) return true;
   if (WS_DISCOVERY_INSERTION_RE.test(pathname)) return true;
+  if (ROOT_DISCOVERY_SUFFIX_RE.test(pathname)) return true;
   return false;
 }
 
@@ -704,6 +706,12 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
       return true;
     }
 
+    if (ROOT_DISCOVERY_SUFFIX_RE.test(url.pathname)) {
+      const base = baseFor('default');
+      sendAuthServerMeta(base, base, '');
+      return true;
+    }
+
     const insertionMatch = WS_DISCOVERY_INSERTION_RE.exec(url.pathname);
     if (insertionMatch) {
       const routeSeg = insertionMatch[1];
@@ -1040,9 +1048,13 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
       const basic = req.headers.authorization || '';
       if (basic.startsWith('Basic ')) {
         try {
-          const [id, ...rest] = Buffer.from(basic.slice(6), 'base64').toString().split(':');
-          if (!clientId) clientId = id;
-          if (!secret) secret = rest.join(':');
+          const decoded = Buffer.from(basic.slice(6), 'base64').toString();
+          const sepIdx = decoded.indexOf(':');
+          const rawId = sepIdx >= 0 ? decoded.slice(0, sepIdx) : decoded;
+          const rawSec = sepIdx >= 0 ? decoded.slice(sepIdx + 1) : '';
+          const dec = (s) => { try { return decodeURIComponent(s.replace(/\+/g, '%20')); } catch { return s; } };
+          if (!clientId) clientId = dec(rawId);
+          if (!secret) secret = dec(rawSec);
         } catch {}
       }
       const grantType = form.get('grant_type') || 'authorization_code';

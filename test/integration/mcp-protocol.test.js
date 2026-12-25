@@ -436,4 +436,77 @@ describe('MCP protocol validation, sessions, prompts/resources, idempotency, and
     const re251 = 'a'.repeat(251);
     assertMcpToolError(await app.mcp('tools/call', { name: 'search_files', arguments: { query: re251, regex: true } }, { sessionId: sid, id: 602 }), /limit 250 chars/);
   });
+
+  it('supports Claude connector interoperability: negotiates future protocolVersion, serves suffixed OAuth discovery, and keeps modern Streamable HTTP GET /mcp free of legacy endpoint frames', async (t) => {
+    const app = await startTestServer(t);
+
+    // 1. Unauthenticated 401 includes resource_metadata and scope="mcp"
+    const probe401 = await fetch(`${app.baseUrl}/w/ws_default/mcp`, { method: 'POST' });
+    assert.equal(probe401.status, 401);
+    const wwwAuth = probe401.headers.get('www-authenticate') || '';
+    assert.match(wwwAuth, /resource_metadata="[^"]+\/\.well-known\/oauth-protected-resource\/w\/ws_default\/mcp"/);
+    assert.match(wwwAuth, /scope="mcp"/);
+
+    // 2. /mcp-suffixed OAuth authorization server discovery routes resolve with 200 JSON
+    for (const discPath of [
+      '/.well-known/oauth-authorization-server/mcp',
+      '/.well-known/openid-configuration/mcp',
+      '/.well-known/oauth-authorization-server/w/ws_default/mcp',
+      '/.well-known/openid-configuration/w/ws_default/mcp'
+    ]) {
+      const r = await fetch(`${app.baseUrl}${discPath}`);
+      assert.equal(r.status, 200, `Expected 200 for ${discPath}`);
+      const meta = await r.json();
+      assert.ok(meta.authorization_endpoint && meta.token_endpoint && meta.registration_endpoint);
+    }
+
+    // 3. Future protocolVersion negotiates down to 2025-11-25 instead of -32602
+    const futureInit = await app.mcp('initialize', {
+      protocolVersion: '2026-06-01',
+      clientInfo: { name: 'Claude', version: '2.0' }
+    });
+    assert.equal(futureInit.status, 200);
+    assert.equal(futureInit.data.result.protocolVersion, '2025-11-25');
+    const sid = futureInit.headers.get('mcp-session-id');
+    assert.ok(sid);
+
+    // 4. Older 2025-03-26 initialize omits 2025-11-25-only fields (icons / websiteUrl)
+    const oldInit = await app.mcp('initialize', { protocolVersion: '2025-03-26' });
+    assert.equal(oldInit.data.result.protocolVersion, '2025-03-26');
+    assert.equal(oldInit.data.result.serverInfo.icons, undefined);
+    assert.equal(oldInit.data.result.serverInfo.websiteUrl, undefined);
+    assert.equal(oldInit.data.result.serverInfo.title, undefined);
+
+    // 5. notifications/initialized returns 202 with Mcp-Session-Id header
+    const notifRes = await fetch(`${app.baseUrl}/mcp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${app.masterToken}`,
+        'Mcp-Session-Id': sid
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    });
+    assert.equal(notifRes.status, 202);
+    assert.equal(notifRes.headers.get('mcp-session-id'), sid);
+
+    // 6. Modern Streamable HTTP GET /mcp does NOT emit legacy "event: endpoint" frame
+    const ctrl = new AbortController();
+    const sseRes = await fetch(`${app.baseUrl}/mcp`, {
+      method: 'GET',
+      headers: {
+        Accept: 'text/event-stream',
+        Authorization: `Bearer ${app.masterToken}`,
+        'Mcp-Session-Id': sid,
+        'MCP-Protocol-Version': '2025-11-25'
+      },
+      signal: ctrl.signal
+    });
+    assert.equal(sseRes.status, 200);
+    const reader = sseRes.body.getReader();
+    const firstChunk = await reader.read();
+    ctrl.abort();
+    const chunkText = Buffer.from(firstChunk.value || []).toString('utf8');
+    assert.equal(chunkText.includes('event: endpoint'), false, 'Modern Streamable HTTP GET /mcp must not emit legacy event: endpoint');
+  });
 });

@@ -22,6 +22,7 @@ const DASHBOARD_SCRIPTS = [
   'views/landing-global.js',
   'views/mcp-workspace.js',
   'views/calls-feed.js',
+  'views/workspace-tools.js',
   'views/security.js',
   'views/presets.js',
   'views/drawers.js',

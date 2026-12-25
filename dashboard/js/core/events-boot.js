@@ -299,6 +299,11 @@ async function tick(){
 
     // Recent tool calls (live in-flight rows + filterable icon-prefixed clickable rows)
     renderCallsTable(d);
+    if (typeof renderChangedFilesStrip === 'function') renderChangedFilesStrip(d);
+    if (typeof renderToolEfficiency === 'function') renderToolEfficiency(d);
+    if (currentToolCallsSection === 'dispatch' && typeof renderDispatchPanel === 'function') {
+      renderDispatchPanel(d);
+    }
 
     // Live shell console drawer & badge
     renderConsole(d);
@@ -599,6 +604,13 @@ if (typeof document !== 'undefined') {
       if (!isEditable && !anyModalOrDrawer && typeof stepCallDetail === 'function') {
         e.preventDefault();
         stepCallDetail(e.key === 'ArrowLeft' ? -1 : 1);
+      }
+      return;
+    }
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && currentView === 'workspace' && currentWorkspaceTab === 'tool-calls' && currentToolCallsSection === 'dispatch' && !callDetailOpen) {
+      if (typeof runManualDispatch === 'function') {
+        e.preventDefault();
+        runManualDispatch(document.getElementById('dispatchRunBtn'));
       }
       return;
     }
@@ -1111,9 +1123,9 @@ if (typeof document !== 'undefined') {
       });
       return;
     }
-    const copyTaBtn = e.target.closest('#callDetailBody button[data-copy-textarea]');
+    const copyTaBtn = e.target.closest('#callDetailBody button[data-copy-textarea], #dispatchOutputPane button[data-copy-textarea]');
     if (copyTaBtn) {
-      const detail = copyTaBtn.closest('.detail-row, .tech-detail-block');
+      const detail = copyTaBtn.closest('.detail-row, .tech-detail-block, #dispatchOutputPane');
       const ta = detail && detail.querySelector('textarea');
       if (ta) {
         if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
@@ -1128,8 +1140,51 @@ if (typeof document !== 'undefined') {
       }
       return;
     }
+    const cfDiffBtn = e.target.closest('[data-cf-diff]');
+    if (cfDiffBtn && typeof openChangedFileDiff === 'function') {
+      openChangedFileDiff(cfDiffBtn.dataset.cfDiff);
+      return;
+    }
+    const cfRevBtn = e.target.closest('button[data-cf-revert]');
+    if (cfRevBtn && typeof revertChangedFile === 'function') {
+      revertChangedFile(cfRevBtn.dataset.cfRevert, cfRevBtn, false);
+      return;
+    }
+    const rerunBtn = e.target.closest('button[data-rerun-tool]');
+    if (rerunBtn && typeof openCallInDispatch === 'function') {
+      openCallInDispatch(rerunBtn.dataset.rerunTool, rerunBtn.dataset.rerunArgs || '{}');
+      return;
+    }
+    const effRowBtn = e.target.closest('#toolEfficiencyBody button[data-eff-tool]');
+    if (effRowBtn && typeof filterCallsByTool === 'function') {
+      filterCallsByTool(effRowBtn.dataset.effTool);
+      return;
+    }
+    const dispPresetBtn = e.target.closest('#dispatchPresetsBar button[data-dispatch-preset]');
+    if (dispPresetBtn && typeof dispatchQuickPreset === 'function') {
+      dispatchQuickPreset(dispPresetBtn.dataset.dispatchPreset);
+      return;
+    }
+    const dispToolBtn = e.target.closest('#dispatchToolList button[data-dispatch-tool]');
+    if (dispToolBtn && typeof selectDispatchTool === 'function') {
+      selectDispatchTool(dispToolBtn.dataset.dispatchTool);
+      return;
+    }
+  });
+  document.addEventListener('input', (e) => {
+    const paramInp = e.target && e.target.closest && e.target.closest('#dispatchArgsPane [data-dispatch-param]');
+    if (paramInp && typeof updateDispatchFormField === 'function') {
+      updateDispatchFormField(paramInp.dataset.dispatchParam, paramInp.value);
+    }
   });
   document.addEventListener('change', (e) => {
+    const dispSel = e.target && e.target.closest && e.target.closest('#dispatchArgsPane select.app-select-native');
+    if (dispSel && typeof updateDispatchFormField === 'function') {
+      const fieldWrap = dispSel.closest('[data-dispatch-field-param]');
+      const pName = fieldWrap && (fieldWrap.dataset?.dispatchFieldParam || fieldWrap.getAttribute('data-dispatch-field-param'));
+      if (pName) updateDispatchFormField(pName, dispSel.value);
+      return;
+    }
     const cb = e.target.closest('#toolDrawerBody input[data-toggle-tool]');
     if (cb && !cb.disabled) toggleSingleTool(cb.dataset.toggleTool, cb.checked);
     if (e.target && e.target.id === 'cliFormAllowShell' && cliToolDraft) {

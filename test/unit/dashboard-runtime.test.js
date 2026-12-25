@@ -1366,7 +1366,9 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     // Call #602: tool without structured args keeps Summary as fallback and auto-sizes 2-line textarea
     await app.eval('openCallDetail(602)');
     await app.flush();
-    assert.equal(headActions.innerHTML, '');
+    assert.equal(headActions.innerHTML.includes('call-head-revert-btn'), false);
+    assert.equal(headActions.innerHTML.includes('call-head-rev-badge'), false);
+    assert.match(headActions.innerHTML, /call-head-rerun-btn[^>]*>Re-run</);
     assert.match(body.innerHTML, />Summary<[\s\S]*Summarized workspace/);
     assert.match(body.innerHTML, /rows="2"[\s\S]*Project: demo/);
 
@@ -2025,5 +2027,83 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(app.document.getElementById('selAgentsMdMode').value, 'inline');
     assert.equal(agentsDd.querySelector('.app-dropdown-label').textContent, 'Inline');
     assert.ok(apiPosts.some(p => p.url === '/api/settings' && p.body.agentsMdMode === 'inline'));
+  });
+
+  it('drives Changed Files strip diff/rollback, Tool Efficiency breakdown, and Manual Command Dispatcher flows', async (t) => {
+    const apiPosts = [];
+    const dashPayload = sampleDashboardPayload({
+      changedFiles: [
+        { rel: 'src/app.js', kind: 'file', status: 'modified', canRevert: true, reverted: false, callCount: 2, callIds: [12, 11], latestCallId: 12 }
+      ],
+      toolEfficiency: {
+        tools: [
+          { tool: 'read_file', calls: 6, errors: 0, errorRate: 0, avgMs: 4, maxMs: 9, totalMs: 24, cachedHits: 2, coalescedHits: 0, truncatedCount: 0 },
+          { tool: 'execute_command', calls: 2, errors: 1, errorRate: 50, avgMs: 120, maxMs: 200, totalMs: 240, cachedHits: 0, coalescedHits: 0, truncatedCount: 1 }
+        ],
+        totals: { totalCalls: 8, totalErrors: 1, totalMs: 264, avgMs: 33, cachedHits: 2, coalescedHits: 0, truncatedCount: 1 }
+      },
+      effectivePresets: { lint: { argv: ['npm', 'run', 'lint'] } },
+      allTools: [
+        { name: 'read_file', friendlyName: 'Read Single File', category: 'File Read', summary: 'Read a file', params: [{ name: 'path', type: 'string', required: true, description: 'Path' }], profileBlocked: false, policyHidden: false, hidden: false, disabled: false },
+        { name: 'run_preset', friendlyName: 'Run Preset', category: 'Workflow', summary: 'Run preset', params: [{ name: 'name', type: 'string', required: true, description: 'Preset name' }], profileBlocked: false, policyHidden: false, hidden: false, disabled: false }
+      ]
+    });
+    const app = loadDashboardApp({
+      fetchHandler: (url, opts = {}) => {
+        if (opts.method === 'POST') {
+          let parsed = {};
+          try { parsed = JSON.parse(opts.body || '{}'); } catch {}
+          apiPosts.push({ url, body: parsed });
+          if (url === '/api/dispatch') {
+            return { status: 200, json: { success: true, ok: true, callId: 55, tool: parsed.tool, ms: 8, text: 'DISPATCH_OK_OUTPUT' } };
+          }
+          if (url === '/api/revert-file') {
+            dashPayload.changedFiles[0].canRevert = false;
+            dashPayload.changedFiles[0].reverted = true;
+            dashPayload.changedFiles[0].status = 'reverted';
+            return { status: 200, json: { success: true, rel: parsed.path, revertedCalls: [11, 12] } };
+          }
+          return { status: 200, json: { success: true } };
+        }
+        if (url.startsWith('/api/changed-files/diff')) {
+          return { status: 200, json: { success: true, rel: 'src/app.js', kind: 'file', status: 'modified', canRevert: true, beforeText: 'const a = 1;\n', afterText: 'const a = 2;\n', callIds: [12, 11] } };
+        }
+        if (url.startsWith('/api/dashboard')) return { status: 200, json: dashPayload };
+        return { status: 200, json: { success: true } };
+      }
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    // 1. Changed Files strip renders modified file, opens diff preview, and reverts via /api/revert-file
+    const strip = app.document.getElementById('changedFilesStrip');
+    assert.equal(strip.hidden, false);
+    assert.match(app.document.getElementById('changedFilesList').innerHTML, /src\/app\.js/);
+    await app.eval("openChangedFileDiff('src/app.js')");
+    await app.flush();
+    assert.match(app.document.getElementById('callDetailBody').innerHTML, /diff-block/);
+    assert.match(app.document.getElementById('callDetailBody').innerHTML, /const a = <mark class="diff-word-add">2<\/mark>;/);
+    await app.eval("revertChangedFile('src/app.js', null, false)");
+    await app.flush();
+    assert.ok(apiPosts.some(p => p.url === '/api/revert-file' && p.body.path === 'src/app.js'));
+
+    // 2. Stats tab Tool Efficiency Breakdown renders rows, sorts by errors, and filters calls on click
+    app.eval("setToolCallsSection('stats')");
+    await app.flush();
+    assert.match(app.document.getElementById('toolEffSummary').innerHTML, /cached\/coalesced/);
+    app.eval("setToolEfficiencySort('errors')");
+    const effRows = app.document.getElementById('toolEfficiencyBody').querySelectorAll('.eff-row');
+    assert.equal(effRows.length, 2);
+    assert.equal(effRows[0].dataset.effTool, 'execute_command');
+
+    // 3. Manual Command Dispatcher runs selected tool via POST /api/dispatch and displays output
+    app.eval("setToolCallsSection('dispatch')");
+    await app.flush();
+    app.eval("selectDispatchTool('read_file', { path: 'src/app.js' })");
+    await app.eval('runManualDispatch(null)');
+    await app.flush();
+    assert.ok(apiPosts.some(p => p.url === '/api/dispatch' && p.body.tool === 'read_file' && p.body.arguments.path === 'src/app.js'));
+    assert.match(app.document.getElementById('dispatchOutputPane').innerHTML, /DISPATCH_OK_OUTPUT/);
+    assert.match(app.document.getElementById('dispatchOutputPane').innerHTML, /Open Call #55/);
   });
 });

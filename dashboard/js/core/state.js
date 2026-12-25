@@ -18,7 +18,7 @@ let currentView = 'landing'; // 'landing' | 'workspace'
 let currentLandingTab = 'links'; // 'links' | 'security' | 'server'
 let openTunnelDropdown = ''; // '' | 'cloudflare' | 'funnel'
 let currentWorkspaceTab = 'mcp'; // 'mcp' | 'tool-calls' | 'security' | 'profiles'
-let currentToolCallsSection = 'calls'; // 'calls' | 'stats' | 'jobs'
+let currentToolCallsSection = 'calls'; // 'calls' | 'stats' | 'jobs' | 'dispatch'
 let isNewWorkspaceDraft = false;
 let draftWsName = '';
 let draftWsFolders = [];
@@ -41,6 +41,18 @@ let prevPresetsKey = '';
 let prevProfilesDrawerKey = '';
 let prevPendingOAuthKey = '';
 let prevConsoleKey = '';
+let prevChangedFilesKey = '';
+let changedFilesExpanded = true;
+let prevToolEfficiencyKey = '';
+let toolEfficiencySort = 'calls'; // 'calls' | 'avgMs' | 'totalMs' | 'errors'
+let dispatchSelectedTool = '';
+let dispatchMode = 'form'; // 'form' | 'json'
+let dispatchFormValues = {};
+let dispatchRawJson = '{}';
+let dispatchRunning = false;
+let dispatchLastResult = null;
+let dispatchToolSearch = '';
+let prevDispatchKey = '';
 
 // Call detail, revert modal, live polling, and shimmer tracking
 let currentCallDetailData = null;
@@ -242,6 +254,15 @@ function resetTransientWorkspaceState(){
   prevProfilesDrawerKey = '';
   prevCallsFilterState = '';
   prevPendingOAuthKey = '';
+  prevChangedFilesKey = '';
+  prevToolEfficiencyKey = '';
+  prevDispatchKey = '';
+  dispatchSelectedTool = '';
+  dispatchFormValues = {};
+  dispatchRawJson = '{}';
+  dispatchRunning = false;
+  dispatchLastResult = null;
+  dispatchToolSearch = '';
   if (callsRenderQueueTimer) {
     clearTimeout(callsRenderQueueTimer);
     callsRenderQueueTimer = null;
@@ -302,6 +323,11 @@ function resetTransientWorkspaceState(){
     setHtml('callsBody', '');
     setHtml('jobsBody', '');
     setHtml('replBody', '');
+    setHtml('changedFilesList', '');
+    const cfStrip = document.getElementById('changedFilesStrip');
+    if (cfStrip) cfStrip.hidden = true;
+    const dispOut = document.getElementById('dispatchOutputPane');
+    if (dispOut) dispOut.innerHTML = '';
     setHtml('wsStatusFlags', '');
     hideEl('wsStatusFlags');
     setTxt('stCalls', '0');

@@ -138,4 +138,55 @@ describe('snapshot store unit behavior', () => {
     assert.equal(fs.readFileSync(srcAbs, 'utf8'), 'moved-payload\n');
     assert.equal(fs.existsSync(dstAbs), false);
   });
+
+  it('aggregates changed files across multiple calls, generates session diffs, and supports per-file rollback with conflict checks', async (t) => {
+    const { dir, store } = makeStore(t, { 'app.js': 'v2\n' });
+    const appAbs = path.join(dir, 'app.js');
+    const newAbs = path.join(dir, 'created.txt');
+    fs.writeFileSync(newAbs, 'fresh\n');
+
+    store.recordCallSnapshot(41, 'edit_files', [{
+      kind: 'file', abs: appAbs, rel: 'app.js', existed: true,
+      prevBuf: Buffer.from('v0\n'), postHash: sha256Buf(Buffer.from('v1\n'))
+    }]);
+    store.recordCallSnapshot(42, 'edit_files', [{
+      kind: 'file', abs: appAbs, rel: 'app.js', existed: true,
+      prevBuf: Buffer.from('v1\n'), postHash: sha256Buf(Buffer.from('v2\n'))
+    }]);
+    store.recordCallSnapshot(43, 'write_files', [{
+      kind: 'file', abs: newAbs, rel: 'created.txt', existed: false,
+      prevBuf: null, postHash: sha256Buf(Buffer.from('fresh\n'))
+    }]);
+
+    const files = store.listChangedFiles();
+    assert.equal(files.length, 2);
+    const appRec = files.find(f => f.rel === 'app.js');
+    const newRec = files.find(f => f.rel === 'created.txt');
+    assert.equal(appRec.status, 'modified');
+    assert.equal(appRec.callCount, 2);
+    assert.deepEqual(appRec.callIds, [42, 41]);
+    assert.equal(newRec.status, 'created');
+
+    // Session diff spans earliest pre-state (v0) to current disk state (v2)
+    const diff = await store.getFileDiffAsync('app.js');
+    assert.equal(diff.beforeText, 'v0\n');
+    assert.equal(diff.afterText, 'v2\n');
+    assert.equal(diff.canRevert, true);
+
+    // External modification triggers 409 conflict unless force=true
+    fs.writeFileSync(appAbs, 'external-tamper\n');
+    await assertRejectsCode(() => store.revertFileAsync('app.js', false), 'SNAPSHOT_CONFLICT', { statusCode: 409, conflict: true });
+
+    // Force revert restores earliest v0 content and marks both calls reverted
+    const forced = await store.revertFileAsync('app.js', true);
+    assert.deepEqual(forced.revertedCalls, [41, 42]);
+    assert.equal(fs.readFileSync(appAbs, 'utf8'), 'v0\n');
+    assert.equal(store.getSnapshotMeta(41).reverted, true);
+    assert.equal(store.getSnapshotMeta(42).reverted, true);
+
+    // Reverting a created file deletes it cleanly
+    await store.revertFileAsync('created.txt', false);
+    assert.equal(fs.existsSync(newAbs), false);
+    assert.equal(store.listChangedFiles().every(f => f.reverted && !f.canRevert), true);
+  });
 });

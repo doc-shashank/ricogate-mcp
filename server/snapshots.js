@@ -291,6 +291,305 @@ function createSnapshotStore({ pathGuard, getProjectRoot, pushServerLog }) {
     };
   }
 
+  function normRelKey(rel) {
+    const cleaned = String(rel || '').replace(/\\/g, '/').replace(/^\.\//, '');
+    return process.platform === 'win32' ? cleaned.toLowerCase() : cleaned;
+  }
+
+  function listChangedFiles() {
+    const projectRoot = getProjectRoot();
+    const byKey = new Map();
+    for (const snap of callSnapshots.values()) {
+      if (!snap || snap.unavailableReason || snap.projectRoot !== projectRoot) continue;
+      const entries = Array.isArray(snap.entries) ? snap.entries : [];
+      for (let idx = 0; idx < entries.length; idx++) {
+        const e = entries[idx];
+        if (!e || typeof e !== 'object') continue;
+        const rel = e.kind === 'move' ? (e.dstRel || e.srcRel || '') : (e.rel || '');
+        if (!rel) continue;
+        const key = normRelKey(rel);
+        let rec = byKey.get(key);
+        if (!rec) {
+          rec = {
+            rel,
+            kind: e.kind === 'move' ? 'move' : 'file',
+            srcRel: e.kind === 'move' ? (e.srcRel || '') : '',
+            dstRel: e.kind === 'move' ? (e.dstRel || '') : '',
+            existedInitially: e.kind === 'move' ? true : !!e.existed,
+            deletedAtEnd: e.kind === 'file' ? (e.postHash === null) : false,
+            activeCount: 0,
+            totalCount: 0,
+            callIds: [],
+            latestCallId: snap.callId,
+            earliestCallId: snap.callId,
+            latestTool: snap.tool || '',
+            latestTs: snap.ts || '',
+            hasMove: e.kind === 'move'
+          };
+          byKey.set(key, rec);
+        }
+        rec.totalCount++;
+        if (!e.reverted) rec.activeCount++;
+        if (!rec.callIds.includes(snap.callId)) rec.callIds.push(snap.callId);
+        if (e.kind === 'move') {
+          rec.hasMove = true;
+          rec.kind = 'move';
+          rec.srcRel = e.srcRel || rec.srcRel;
+          rec.dstRel = e.dstRel || rec.dstRel;
+        }
+        if (snap.callId >= rec.latestCallId) {
+          rec.latestCallId = snap.callId;
+          rec.latestTool = snap.tool || rec.latestTool;
+          rec.latestTs = snap.ts || rec.latestTs;
+          rec.deletedAtEnd = e.kind === 'file' ? (e.postHash === null) : false;
+        }
+        if (snap.callId < rec.earliestCallId) {
+          rec.earliestCallId = snap.callId;
+          rec.existedInitially = e.kind === 'move' ? true : !!e.existed;
+        }
+      }
+    }
+    const out = [];
+    for (const rec of byKey.values()) {
+      const canRevert = rec.activeCount > 0;
+      const reverted = !canRevert;
+      let status = 'modified';
+      if (reverted) status = 'reverted';
+      else if (rec.hasMove) status = 'moved';
+      else if (!rec.existedInitially && !rec.deletedAtEnd) status = 'created';
+      else if (rec.existedInitially && rec.deletedAtEnd) status = 'deleted';
+      else status = 'modified';
+      out.push({
+        rel: rec.rel,
+        kind: rec.kind,
+        srcRel: rec.srcRel,
+        dstRel: rec.dstRel,
+        status,
+        canRevert,
+        reverted,
+        callCount: rec.callIds.length,
+        callIds: [...rec.callIds].sort((a, b) => b - a),
+        latestCallId: rec.latestCallId,
+        earliestCallId: rec.earliestCallId,
+        latestTool: rec.latestTool,
+        latestTs: rec.latestTs
+      });
+    }
+    out.sort((a, b) => {
+      if (a.canRevert !== b.canRevert) return a.canRevert ? -1 : 1;
+      return b.latestCallId - a.latestCallId;
+    });
+    return out;
+  }
+
+  function findEntriesForRel(relPath) {
+    const projectRoot = getProjectRoot();
+    const targetKey = normRelKey(relPath);
+    if (!targetKey) return [];
+    const matches = [];
+    for (const snap of callSnapshots.values()) {
+      if (!snap || snap.unavailableReason || snap.projectRoot !== projectRoot) continue;
+      const entries = Array.isArray(snap.entries) ? snap.entries : [];
+      for (let idx = 0; idx < entries.length; idx++) {
+        const e = entries[idx];
+        if (!e || typeof e !== 'object') continue;
+        const eRel = e.kind === 'move' ? (e.dstRel || e.srcRel || '') : (e.rel || '');
+        if (eRel && normRelKey(eRel) === targetKey) {
+          matches.push({ snap, entry: e, entryIndex: idx });
+        }
+      }
+    }
+    matches.sort((a, b) => (a.snap.callId - b.snap.callId) || (a.entryIndex - b.entryIndex));
+    return matches;
+  }
+
+  async function getFileDiffAsync(relPath, opts = {}) {
+    const cleanRel = String(relPath || '').trim();
+    if (!cleanRel) throw new HttpError(400, 'File path is required');
+    const matches = findEntriesForRel(cleanRel);
+    if (!matches.length) throw new HttpError(404, `No session snapshot found for ${cleanRel}`);
+
+    const activeMatches = matches.filter(m => !m.entry.reverted);
+    const scopeMatches = activeMatches.length ? activeMatches : matches;
+    const earliest = scopeMatches[0];
+    const latest = scopeMatches[scopeMatches.length - 1];
+    const targetAbs = latest.entry.kind === 'move'
+      ? (latest.entry.dstAbs || latest.entry.srcAbs)
+      : latest.entry.abs;
+
+    if (targetAbs) {
+      pathGuard.resolveInProject(targetAbs);
+      pathGuard.assertNotSensitive(targetAbs);
+    }
+
+    const MAX_DIFF_PREVIEW_BYTES = 64 * 1024;
+    const redactFn = typeof opts.redactSecrets === 'function' ? opts.redactSecrets : (s) => String(s ?? '');
+
+    const existedBefore = earliest.entry.kind === 'move' ? true : !!earliest.entry.existed;
+    let beforeBuf = Buffer.alloc(0);
+    if (earliest.entry.kind === 'file' && existedBefore && Buffer.isBuffer(earliest.entry.prevBuf)) {
+      beforeBuf = earliest.entry.prevBuf;
+    }
+
+    let existsNow = false;
+    let afterBuf = Buffer.alloc(0);
+    if (targetAbs && await pathExists(targetAbs)) {
+      existsNow = true;
+      try {
+        afterBuf = await fs.promises.readFile(targetAbs);
+      } catch {
+        afterBuf = Buffer.alloc(0);
+      }
+    }
+
+    if (earliest.entry.kind === 'move' && !beforeBuf.length && existsNow) {
+      beforeBuf = afterBuf;
+    }
+
+    const isBin = (buf) => {
+      const n = Math.min(buf.length, 4096);
+      for (let i = 0; i < n; i++) {
+        if (buf[i] === 0) return true;
+      }
+      return false;
+    };
+    const binary = isBin(beforeBuf) || isBin(afterBuf);
+    let truncated = false;
+    let beforeText = '';
+    let afterText = '';
+    if (!binary) {
+      if (beforeBuf.length > MAX_DIFF_PREVIEW_BYTES) {
+        truncated = true;
+        beforeText = redactFn(beforeBuf.subarray(0, MAX_DIFF_PREVIEW_BYTES).toString('utf8'));
+      } else {
+        beforeText = redactFn(beforeBuf.toString('utf8'));
+      }
+      if (afterBuf.length > MAX_DIFF_PREVIEW_BYTES) {
+        truncated = true;
+        afterText = redactFn(afterBuf.subarray(0, MAX_DIFF_PREVIEW_BYTES).toString('utf8'));
+      } else {
+        afterText = redactFn(afterBuf.toString('utf8'));
+      }
+    }
+
+    const callIds = [...new Set(matches.map(m => m.snap.callId))].sort((a, b) => b - a);
+    const canRevert = activeMatches.length > 0;
+    const status = !canRevert
+      ? 'reverted'
+      : (latest.entry.kind === 'move' ? 'moved' : (!existedBefore && existsNow ? 'created' : (existedBefore && !existsNow ? 'deleted' : 'modified')));
+
+    return {
+      rel: latest.entry.kind === 'move' ? (latest.entry.dstRel || latest.entry.srcRel || cleanRel) : (latest.entry.rel || cleanRel),
+      kind: latest.entry.kind === 'move' ? 'move' : 'file',
+      srcRel: latest.entry.kind === 'move' ? (latest.entry.srcRel || '') : '',
+      dstRel: latest.entry.kind === 'move' ? (latest.entry.dstRel || '') : '',
+      status,
+      canRevert,
+      existedBefore,
+      existsNow,
+      binary,
+      truncated,
+      beforeText,
+      afterText,
+      callIds,
+      latestCallId: latest.snap.callId,
+      latestTool: latest.snap.tool || '',
+      latestTs: latest.snap.ts || ''
+    };
+  }
+
+  async function revertFileAsync(relPath, force = false) {
+    const cleanRel = String(relPath || '').trim();
+    if (!cleanRel) throw new HttpError(400, 'File path is required');
+    const matches = findEntriesForRel(cleanRel);
+    const activeMatches = matches.filter(m => !m.entry.reverted);
+    if (!activeMatches.length) {
+      throw new HttpError(matches.length ? 400 : 404, matches.length ? `File "${cleanRel}" has already been reverted` : `No snapshot available for "${cleanRel}"`);
+    }
+
+    // If any active match is a move, delegate atomically to the snapshot's full revert (single-file moves)
+    if (activeMatches.some(m => m.entry.kind === 'move')) {
+      const latestMove = [...activeMatches].reverse().find(m => m.entry.kind === 'move');
+      if (latestMove && latestMove.snap.entries.length === 1) {
+        const res = await revertCallSnapshotAsync(latestMove.snap.callId, force);
+        return { rel: cleanRel, revertedCalls: [latestMove.snap.callId], ...res };
+      }
+      throw new HttpError(400, `Move changes for "${cleanRel}" must be reverted atomically from call #${latestMove.snap.callId}`);
+    }
+
+    const earliest = activeMatches[0].entry;
+    const latest = activeMatches[activeMatches.length - 1].entry;
+
+    pathGuard.resolveInProject(earliest.abs);
+    if (typeof pathGuard.assertWritable === 'function') pathGuard.assertWritable(earliest.abs);
+    pathGuard.assertNotSensitive(earliest.abs);
+    pathGuard.assertNotGitInternal(earliest.abs);
+
+    // Conflict check against latest recorded postHash unless forced
+    if (!force) {
+      const existsNow = await pathExists(latest.abs);
+      let conflicted = false;
+      if (latest.postHash === null) {
+        if (existsNow) conflicted = true;
+      } else if (!existsNow) {
+        conflicted = true;
+      } else {
+        try {
+          const curHash = sha256Buf(await fs.promises.readFile(latest.abs));
+          if (curHash !== latest.postHash) conflicted = true;
+        } catch {
+          conflicted = true;
+        }
+      }
+      if (conflicted) {
+        const err = new HttpError(409, `File modified outside tracked calls after #${activeMatches[activeMatches.length - 1].snap.callId}: ${latest.rel}. Force revert?`, 'SNAPSHOT_CONFLICT');
+        err.conflict = true;
+        err.conflicts = [latest.rel];
+        throw err;
+      }
+    }
+
+    // Restore earliest pre-state
+    const nowIso = new Date().toISOString();
+    let detailMsg = '';
+    if (earliest.existed) {
+      await fs.promises.mkdir(path.dirname(earliest.abs), { recursive: true });
+      await fs.promises.writeFile(earliest.abs, earliest.prevBuf);
+      detailMsg = `restored ${earliest.rel}`;
+    } else {
+      if (await pathExists(earliest.abs)) {
+        await fs.promises.unlink(earliest.abs);
+        detailMsg = `removed ${earliest.rel}`;
+      } else {
+        detailMsg = `${earliest.rel} (already absent)`;
+      }
+    }
+
+    const touchedCallIds = [];
+    for (const m of activeMatches) {
+      m.entry.reverted = true;
+      m.entry.revertedAt = nowIso;
+      if (!touchedCallIds.includes(m.snap.callId)) touchedCallIds.push(m.snap.callId);
+      const total = m.snap.entries.length;
+      const rev = m.snap.entries.filter(x => x && x.reverted).length;
+      if (rev >= total) {
+        m.snap.reverted = true;
+        m.snap.revertedAt = nowIso;
+      }
+    }
+
+    if (pushServerLog) {
+      pushServerLog('warn', 'server', `Reverted file ${earliest.rel} across ${touchedCallIds.length} call(s)${force ? ' (forced)' : ''}: ${detailMsg}`);
+    }
+
+    return {
+      rel: earliest.rel,
+      revertedAt: nowIso,
+      revertedCalls: touchedCallIds,
+      details: [detailMsg]
+    };
+  }
+
   function clearSnapshots() {
     callSnapshots.clear();
   }
@@ -300,6 +599,9 @@ function createSnapshotStore({ pathGuard, getProjectRoot, pushServerLog }) {
     formatBytesShort,
     recordCallSnapshot,
     getSnapshotMeta,
+    listChangedFiles,
+    getFileDiffAsync,
+    revertFileAsync,
     revertCallSnapshotAsync,
     clearSnapshots
   };

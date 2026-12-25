@@ -385,12 +385,24 @@ function createToolRegistry({
     const props = t.inputSchema && t.inputSchema.properties;
     if (!props || typeof props !== 'object') return [];
     const reqSet = new Set(Array.isArray(t.inputSchema.required) ? t.inputSchema.required : []);
-    return Object.entries(props).map(([name, spec]) => ({
-      name,
-      type: (spec && spec.type) ? String(spec.type) : 'any',
-      required: reqSet.has(name),
-      description: (spec && spec.description) ? String(spec.description) : ''
-    }));
+    return Object.entries(props).map(([name, spec]) => {
+      const out = {
+        name,
+        type: (spec && spec.type) ? String(spec.type) : 'any',
+        required: reqSet.has(name),
+        description: (spec && spec.description) ? String(spec.description) : ''
+      };
+      if (spec && Array.isArray(spec.enum) && spec.enum.length) {
+        out.enum = spec.enum.slice();
+      }
+      if (spec && spec.default !== undefined) {
+        out.default = spec.default;
+      }
+      if (spec && spec.type === 'array' && spec.items && spec.items.type) {
+        out.itemsType = String(spec.items.type);
+      }
+      return out;
+    });
   }
 
   function isProfileExecBlockedByReadOnly(t) {
@@ -574,12 +586,13 @@ function createToolRegistry({
       };
       const { text, meta, isError, error } = await runSingleToolCore(tool, normalizedArgs, ctx, projectRoot, canonicalRoot);
       onCallCompleted(name, !isError, Date.now() - t0, { id, ts, startedAt: t0, args: normalizedArgs, meta, result: text, error, sessionId, source, userAgent });
-      return { text, meta, isError, error };
+      return { callId: id, text, meta, isError, error };
     } catch (err) {
       const safeMsg = redactProjectRoot(err && err.message ? err.message : String(err), projectRoot, canonicalRoot, fsHelpers.getExtraRootsForRedaction());
       onCallCompleted(name, false, Date.now() - t0, { id, ts, startedAt: t0, args: toolArgs, error: safeMsg, sessionId, source, userAgent });
       if (err instanceof ScopeError) throw err;
       const wrapped = new Error(safeMsg);
+      wrapped.callId = id;
       if (err && typeof err === 'object') {
         if (err.code) wrapped.code = err.code;
         if (err.statusCode !== undefined) wrapped.statusCode = err.statusCode;
