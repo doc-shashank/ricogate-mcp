@@ -197,7 +197,7 @@ describe('MCP protocol validation, sessions, prompts/resources, idempotency, and
       signal: abortCtrl.signal
     }));
     await new Promise(r => setTimeout(r, 150));
-    const activeJobs = assertMcpToolOk(await app.mcp('tools/call', { name: 'background_job', arguments: { action: 'list', active_only: true } }, { sessionId: sid, id: 306 }));
+    const activeJobs = assertMcpToolOk(await app.mcp('tools/call', { name: 'check_jobs', arguments: { active_only: true } }, { sessionId: sid, id: 306 }));
     const orphanId = activeJobs.match(/job#\d+/)?.[0];
     assert.ok(orphanId);
     await app.mcp('tools/call', { name: 'background_job', arguments: { action: 'stop', id: orphanId } }, { sessionId: sid, id: 307 });
@@ -369,7 +369,7 @@ describe('MCP protocol validation, sessions, prompts/resources, idempotency, and
     assert.equal(idemEntry.meta?.idempotent, true);
     assert.match(idemEntry.summary, /Idempotent/);
 
-    // 4. Concurrent background_job(action: "status") polls with different JSON-RPC IDs coalesce cleanly
+    // 4. Concurrent check_jobs(id) polls with different JSON-RPC IDs coalesce cleanly
     const startOut = assertMcpToolOk(await app.mcp('tools/call', {
       name: 'background_job',
       arguments: { action: 'start', command: `"${process.execPath}" -e "setTimeout(() => console.log('POLL_DONE'), 450)"` }
@@ -378,14 +378,14 @@ describe('MCP protocol validation, sessions, prompts/resources, idempotency, and
     assert.ok(jobId);
 
     const [p1, p2] = await Promise.all([
-      app.mcp('tools/call', { name: 'background_job', arguments: { action: 'status', id: jobId, wait_ms: 4000 } }, { sessionId: sid, id: 507 }),
-      app.mcp('tools/call', { name: 'background_job', arguments: { action: 'status', id: jobId, wait_ms: 4000 } }, { sessionId: sid, id: 508 })
+      app.mcp('tools/call', { name: 'check_jobs', arguments: { id: jobId, wait_ms: 4000 } }, { sessionId: sid, id: 507 }),
+      app.mcp('tools/call', { name: 'check_jobs', arguments: { id: jobId, wait_ms: 4000 } }, { sessionId: sid, id: 508 })
     ]);
     assert.match(assertMcpToolOk(p1), /POLL_DONE/);
     assert.match(assertMcpToolOk(p2), /POLL_DONE/);
 
     const dash3 = (await app.admin('/api/dashboard')).data;
-    const statusCalls = dash3.recentCalls.filter(c => c.tool === 'background_job' && c.meta?.action === 'status');
+    const statusCalls = dash3.recentCalls.filter(c => c.tool === 'check_jobs' && c.meta?.action === 'status');
     assert.equal(statusCalls.length, 2);
     assert.equal(statusCalls.some(c => c.meta?.coalesced === true), true);
   });

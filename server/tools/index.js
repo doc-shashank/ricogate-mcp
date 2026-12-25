@@ -30,6 +30,7 @@ const gitMod = require('./core/git');
 const webMod = require('./core/web');
 const cliMod = require('./core/cli');
 const batchMod = require('./core/batch');
+const lspMod = require('./core/lsp');
 
 // Language profile tool modules
 const dotnetMod = require('./profiles/dotnet');
@@ -41,7 +42,7 @@ const pythonMod = require('./profiles/python');
 const byName = new Map();
 for (const mod of [
   fileReadMod, fileWriteMod, fileEditMod, searchMod, shellMod, projectMod,
-  gitMod, webMod, cliMod, batchMod,
+  gitMod, webMod, cliMod, batchMod, lspMod,
   dotnetMod, cargoMod, nodeMod, pythonMod
 ]) {
   for (const spec of mod.tools) {
@@ -50,11 +51,11 @@ for (const mod of [
 }
 
 const ORDERED_TOOL_NAMES = [
-  'read_files', 'file_outline',
+  'read_files', 'file_outline', 'lsp',
   'write_files', 'edit_files',
   'list_directory', 'search_files',
   'delete_file', 'move_file', 'find_files',
-  'execute_command', 'background_job', 'git', 'project_summary',
+  'execute_command', 'background_job', 'check_jobs', 'git', 'project_summary',
   'fetch_url', 'run_preset', 'set_project',
   'dotnet_build', 'dotnet_test', 'dotnet_format', 'dotnet_project',
   'cargo_check', 'cargo_build', 'cargo_test', 'cargo_lint',
@@ -115,6 +116,9 @@ function createToolRegistry({
   sleep = null,
   subcallMinIntervalMs = null,
   fetchUrl = null,
+  backends = null,
+  lsp = null,
+  hasEnabledLsp = () => false,
   nextCallId
 }) {
   const DEFAULT_FALLBACK_PROFILE = {
@@ -332,7 +336,8 @@ function createToolRegistry({
         authCtx,
         overrideProfile: canOverrideProfile,
         buildReadOnlyErr,
-        permittedProfileExecTools
+        permittedProfileExecTools,
+        hasEnabledLsp: !!hasEnabledLsp()
       });
     }
     return { tool, normalizedArgs, effectiveProfile, overrideProfile: canOverrideProfile };
@@ -399,7 +404,9 @@ function createToolRegistry({
     now,
     sleep,
     subcallMinIntervalMs,
-    fetchUrl
+    fetchUrl,
+    backends,
+    lsp
   };
 
   TOOLS = ALL_TOOL_SPECS.map(spec => ({
@@ -470,7 +477,7 @@ function createToolRegistry({
   function isToolVisibleInProfile(t, { profile, effReadOnly, effDisableShell, disabledTools, skipJail, visiblePresets, scopes }) {
     if (isToolBlockedByProfile(t, profile)) return false;
     const hasDetachable = hasDetachableToolsActive(profile, visiblePresets, disabledTools, effReadOnly);
-    if (isToolPolicyHidden(t, { effReadOnly, effDisableShell, skipJail, visiblePresets, activeJobsCount: runner.jobs.size, hasDetachable })) {
+    if (isToolPolicyHidden(t, { effReadOnly, effDisableShell, skipJail, visiblePresets, activeJobsCount: runner.jobs.size, hasDetachable, hasEnabledLsp: !!hasEnabledLsp() })) {
       return false;
     }
     if (disabledTools.has(t.name)) return false;
@@ -494,7 +501,8 @@ function createToolRegistry({
       skipJail,
       visiblePresets,
       activeJobsCount: runner.jobs.size,
-      hasDetachable
+      hasDetachable,
+      hasEnabledLsp: !!hasEnabledLsp()
     });
     return {
       profileBlocked,

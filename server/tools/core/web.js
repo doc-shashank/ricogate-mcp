@@ -243,18 +243,25 @@ const tools = [
         }
         const cap = max_chars !== undefined ? max_chars : 25000;
         const effOffset = offset !== undefined ? offset : 0;
-        const fetchFn = (deps && typeof deps.fetchUrl === 'function') ? deps.fetchUrl : fetchUrl;
-        const res = await fetchFn(url, 0, 500000);
+        let res = null;
+        if (!raw && deps && deps.backends && typeof deps.backends.fetchWebContent === 'function') {
+          res = await deps.backends.fetchWebContent(url);
+        }
+        if (!res) {
+          const fetchFn = (deps && typeof deps.fetchUrl === 'function') ? deps.fetchUrl : fetchUrl;
+          res = await fetchFn(url, 0, 500000);
+        }
+        const providerTag = res.provider ? `, via ${res.provider}` : '';
         const isHtml = /text\/html|application\/xhtml/i.test(res.contentType || '');
         const fullText = (!raw && isHtml) ? htmlToReadableText(res.body, res.finalUrl || url) : res.body;
         const totalChars = fullText.length;
         const offsetTag = effOffset > 0 ? `, offset ${effOffset.toLocaleString('en-US')}` : '';
-        const header = `URL: ${res.finalUrl} (HTTP ${res.statusCode}, ${res.contentType || 'unknown'}${isHtml && !raw ? ', extracted text' : ''}${offsetTag})`;
+        const header = `URL: ${res.finalUrl} (HTTP ${res.statusCode}, ${res.contentType || 'unknown'}${isHtml && !raw ? ', extracted text' : ''}${providerTag}${offsetTag})`;
         const isHttpErr = res.statusCode >= 400;
         if (effOffset > 0 && effOffset >= totalChars) {
           return {
             text: `${header}\n\n[offset ${effOffset.toLocaleString('en-US')} is past end of document (${totalChars.toLocaleString('en-US')} chars total)]`,
-            meta: { url: res.finalUrl, statusCode: res.statusCode, contentType: res.contentType, offset: effOffset, totalChars },
+            meta: { url: res.finalUrl, statusCode: res.statusCode, contentType: res.contentType, offset: effOffset, totalChars, ...(res.provider ? { provider: res.provider } : {}) },
             isError: isHttpErr,
             error: isHttpErr ? `HTTP ${res.statusCode}: ${res.finalUrl}` : ''
           };
@@ -281,6 +288,7 @@ const tools = [
             statusCode: res.statusCode,
             contentType: res.contentType,
             totalChars,
+            ...(res.provider ? { provider: res.provider } : {}),
             ...(effOffset > 0 ? { offset: effOffset } : {}),
             ...(nextOffset !== null ? { nextOffset } : {})
           },

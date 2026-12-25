@@ -1,6 +1,29 @@
 # Ricogate MCP Release Notes
 
-## Ricogate MCP v1.0.0
+## Ricogate MCP v0.0.30
+
+### What's New in Ricogate MCP v0.0.30
+
+- **3-Tier Windows Search Performance:**
+  - Added TTL-cached trusted binary resolution (`findSystemBinaryAsync` with `clearBinaryLookupCache()`).
+  - Added Tier-2 `git grep` and `git ls-files` fallback between `rg`/`fd` and JavaScript scanning, honoring Secret Guard and `.git` exclusions.
+  - Hardened Tier-3 JS fallback with deadline enforcement inside `walkFiles`, directory exclusion during traversal, bounded concurrent reads (10 workers), and early exit once results saturate pagination.
+- **Read-Only `check_jobs` Tool & Strict `background_job` Split:**
+  - Added read-only `check_jobs` (`readOnlyHint: true`, `mcp:read` scope) to list jobs (omit `id`) or inspect instant status/tail (`wait_ms` defaults to `0`, optional up to `25000` ms).
+  - Narrowed `background_job` strictly to `start` and `stop` (`mcp:shell`).
+- **Activity Tab, Changed Files Overhaul & Dispatch Updates:**
+  - Renamed the **Tool Calls** tab to **Activity** and ordered rail sections: **Recent Calls**, **Jobs & REPLs**, **Changed Files**, **Dispatch**, **Stats**.
+  - Streamlined the **Changed Files** Viewer: filename-only truncating header (never displaces Revert), controls sub-bar (Copy, Wrap, Split, `+N -M`) below the header, Warning Modal before reverting, removed Viewer status pills and "Touched by # call" text, alphabetical sorting, collapsible Root Groups for multi-folder workspaces, tab-return `Loading...` overlay, and live modification shimmer.
+  - **Dispatch** now automatically overrides active profile restrictions without a checkbox and permanently blocks manual execution of `set_project`.
+- **Native MCP Context Footprint Tracking:**
+  - Tracks per-session estimated tokens across `initialize`, `tools/list`, `tools/call`, and prompts/resources, surfaced in **Activity → Stats** with a session picker, breakdown bar, and Top Tool Consumers table.
+- **New Backend Tab (Services & Optional LSP Support):**
+  - **Services:** Configure Tier-1 native binaries (`rg`, `fd`, `git`, `ast-grep`) and Tier-2 external `fetch_url` providers (`Jina Reader`, `Firecrawl`, `Tavily`, `Custom HTTP`) with `0o600` secret storage, automatic redaction, SSRF pre-checks, and graceful fallback.
+  - **Optional LSP:** Download, attach, or activate Language Servers (`TypeScript/JS`, `Python`, `Rust`, `C#`, `Go`, `C/C++`, plus Custom LSPs), query them via the read-only `lsp` tool (hidden until enabled), optionally append post-edit diagnostics to `edit_files`/`write_files`, and monitor PID/RAM with idle auto-shutdown and concurrency caps.
+
+---
+
+## Ricogate MCP v1.0.0 (Superseded Pre-Release Tag)
 
 **Ricogate MCP v1.0.0** is the inaugural release of Ricogate MCP, superseding [Easy MCP](https://github.com/doc-shashank/easy-mcp) v3.0.0 as the active repository for all new features and improvements.
 

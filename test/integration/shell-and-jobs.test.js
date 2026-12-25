@@ -39,13 +39,13 @@ describe('shell execution, rate limiting, deduplication, and background jobs', (
       'RATE_LIMITED'
     );
 
-    const listAll = await registry.callTool('background_job', { action: 'list' });
+    const listAll = await registry.callTool('check_jobs', {});
     assert.match(listAll, /\[running, pid \d+/);
 
     await registry.callTool('background_job', { action: 'stop', id: jobId });
-    const listAfter = await registry.callTool('background_job', { action: 'list' });
+    const listAfter = await registry.callTool('check_jobs', {});
     assert.match(listAfter, /\[stopped,/);
-    assert.equal(await registry.callTool('background_job', { action: 'list', active_only: true }), 'No jobs.');
+    assert.equal(await registry.callTool('check_jobs', { active_only: true }), 'No jobs.');
   });
 
   it('deduplicates rapid identical completed commands, bypasses with force:true, invalidates on file writes, and handles promoteNow coalescing', async (t) => {
@@ -102,7 +102,7 @@ describe('shell execution, rate limiting, deduplication, and background jobs', (
     assert.ok(detStart.meta.jobId);
     const waitDeadline = Date.now() + 5000;
     while (Date.now() < waitDeadline) {
-      const st = await registry.callToolDetailed('background_job', { action: 'status', id: detStart.meta.jobId });
+      const st = await registry.callToolDetailed('check_jobs', { id: detStart.meta.jobId });
       if (st.meta.status === 'exited') break;
       await new Promise(r => setTimeout(r, 60));
     }

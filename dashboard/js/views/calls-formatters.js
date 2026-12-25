@@ -444,14 +444,21 @@ function renderOpsDiffBlock(label, rawOps, statsObj, opts){
 
   const blockCls = 'diff-block' +
     (o.unapplied ? ' is-unapplied' : '') +
-    (collapsed ? ' is-collapsed' : '');
+    (collapsed ? ' is-collapsed' : '') +
+    (o.controlsSubbar ? ' has-controls-subbar' : '');
   const emptyText = o.emptyText || '(no changes)';
+  const hdrHtml = o.controlsSubbar
+    ? ('<div class="diff-hdr diff-hdr-subbar">' +
+        '<span class="diff-hdr-left">' + collapseBtn + badges.join('') + '</span>' +
+        controlsHtml +
+      '</div>')
+    : ('<div class="diff-hdr">' +
+        '<span class="diff-hdr-left">' + collapseBtn + '<span class="diff-title" title="' + esc(label) + '">' + esc(label) + '</span>' + badges.join('') + '</span>' +
+        controlsHtml +
+      '</div>');
 
   return '<div class="' + blockCls + '" data-diff-mode-cur="' + (startSplit ? 'split' : 'unified') + '">' +
-    '<div class="diff-hdr">' +
-      '<span class="diff-hdr-left">' + collapseBtn + '<span class="diff-title" title="' + esc(label) + '">' + esc(label) + '</span>' + badges.join('') + '</span>' +
-      controlsHtml +
-    '</div>' +
+    hdrHtml +
     '<div class="diff-content">' +
       '<div class="diff-body diff-unified" style="display:' + (startSplit ? 'none' : 'block') + '">' + (headHtml || '<div class="diff-line diff-ctx"><span class="diff-code">' + esc(emptyText) + '</span></div>') + restHtml + '</div>' +
       splitHtml +

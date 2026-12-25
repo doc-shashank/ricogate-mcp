@@ -11,7 +11,7 @@ const { requireCapability } = require('../helpers/capabilities');
 const { tools: webTools, htmlToReadableText } = require('../../server/tools/core/web');
 
 describe('tool upgrades integration suite', () => {
-  it('background_job(status) supports wait_ms, incremental offset, and diagnostic-preserving slicing', async (t) => {
+  it('check_jobs(id) supports wait_ms, incremental offset, and diagnostic-preserving slicing', async (t) => {
     const { registry } = createTestRegistry(t, { disableShell: false });
     // Start a short-lived job that emits an early error followed by >8 KB of trailing output
     const script = [
@@ -29,8 +29,7 @@ describe('tool upgrades integration suite', () => {
     assert.ok(jobId);
 
     // Wait for completion in a single status call via wait_ms
-    const st1 = await registry.callToolDetailed('background_job', {
-      action: 'status',
+    const st1 = await registry.callToolDetailed('check_jobs', {
       id: jobId,
       wait_ms: 5000,
       max_output_chars: 4000
@@ -45,8 +44,7 @@ describe('tool upgrades integration suite', () => {
     assert.ok(st1.text.length <= 4000);
 
     // Incremental offset at log_offset returns no new output
-    const st2 = await registry.callToolDetailed('background_job', {
-      action: 'status',
+    const st2 = await registry.callToolDetailed('check_jobs', {
       id: jobId,
       offset: st1.meta.log_offset
     });

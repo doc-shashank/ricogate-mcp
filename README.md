@@ -3,7 +3,7 @@
 **Your web AI, working on your files. Nothing else.**
 
 > [!IMPORTANT]
-> **v1.0.0 is not yet finalized.** Ricogate MCP is currently under active development, and features, behavior, or documentation may change before the final `v1.0.0` release.
+> **v0.0.30 is an active pre-release.** Ricogate MCP is currently under active development, and features, behavior, or documentation may change.
 
 > [!NOTE]
 > **Ricogate MCP** supersedes **[Easy MCP](https://github.com/doc-shashank/easy-mcp)** (`v3.0.0`) as the home for all new feature development. It uses its own isolated configuration directory (`~/.ricogate-mcp`), `RICOGATE_MCP_*` environment variables, and default port `2107` so both servers can run side-by-side without conflicts.
@@ -29,11 +29,10 @@
 1. **Start Ricogate MCP** on your project folder (requires Node.js 18+):
 
    ```bash
-   npx -y https://github.com/doc-shashank/ricogate-mcp/archive/refs/tags/v1.0.0.tar.gz /path/to/your/project
+   node ricogate-mcp.js /path/to/your/project
    ```
 
    - Leave out the folder path to pick one from the dashboard instead.
-   - Or clone this repo and run `node ricogate-mcp.js /path/to/your/project` (recommended while `v1.0.0` is not yet finalized).
    - On Windows, you can double-click `ricogate-mcp.bat` (or `ricogate-mcp-headless.bat` to run in the background).
 
 2. **Copy your MCP link** from the dashboard, which opens automatically.
@@ -59,11 +58,12 @@
 
 - **Multiple workspaces:** Run several separate workspaces from one server, each with its own link, folders, and access.
 - **Multiple folders per workspace:** Add extra folders with short names (like `@docs`) and lock any of them as read-only.
-- **34 AI tools:** Read, search, write, and edit files, use Git, fetch web pages, and run approved commands.
+- **36 AI tools:** Read, search (3-tier `rg`/`fd` → `git` → JS), write, and edit files, use Git, fetch web pages, inspect jobs (`check_jobs`), query optional Language Servers (`lsp`), and run approved commands.
 - **Tool Call Profiles:** Ready-made, safe tool sets for **C# / .NET**, **Rust**, **Node.js / TypeScript**, **Python**, and a **CLI Sandbox**. Switch between them at any time.
 - **Presets:** Save commands you trust (like `npm test`) so the AI can run them without full Shell access.
-- **Background jobs:** Slow commands keep running in the background instead of timing out.
-- **Live dashboard & 5 themes:** Watch every tool call as it happens, see diffs of each change, undo with one click, check the server console, and rotate between 5 dashboard themes (**Original**, **Olive Green**, **Purple**, **Blue**, and **Yellow**) directly from the landing page.
+- **Background jobs:** Slow commands keep running in the background instead of timing out, with read-only inspection via `check_jobs`.
+- **Activity, MCP Context Footprint & Changed Files:** Watch every tool call as it happens, track per-session estimated MCP token consumption in **Activity → Stats**, review multi-root Changed Files with collapsible root groups and 1-click Undo, and manually dispatch tools.
+- **Backend Services & Optional LSP Support:** Configure optional Tier-1 native binaries (`rg`, `fd`, `git`, `ast-grep`), Tier-2 web providers, and per-workspace Language Servers with post-edit diagnostics and RAM/lifecycle controls from the **Backend** tab — while keeping core zero-dependency and enforcing Path Jail, Secret Guard, and redaction.
 - **Headless mode:** Run in the background and stop automatically when you close the dashboard.
 - **Secure sign-in:** OAuth 2.1 approval popups, per-workspace tokens, and one-click access revocation.
 
@@ -71,7 +71,7 @@
 
 ## Documentation
 
-- [Release Notes](RELEASE_NOTES.md): what's currently included in Ricogate MCP v1.0.0 (not yet finalized).
+- [Release Notes](RELEASE_NOTES.md): what's included in Ricogate MCP v0.0.30.
 - [Tools Reference](docs/TOOLS.md): every tool and what it does.
 - [Profiles & CLI Sandbox](docs/PROFILES.md): built-in profiles and how to create your own.
 - [Security Model](docs/SECURITY.md): how folders, secrets, and access are protected.

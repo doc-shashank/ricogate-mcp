@@ -198,10 +198,10 @@ function withCallWsQuery(url, wsId){
 
 const TOOL_CALLS_SECTIONS = [
   ['calls', 'tcRailCalls', 'tcPanelCalls', 'Calls'],
-  ['changes', 'tcRailChanges', 'tcPanelChanges', 'Changed Files'],
-  ['stats', 'tcRailStats', 'tcPanelStats', 'Stats'],
   ['jobs', 'tcRailJobs', 'tcPanelJobs', 'Jobs & REPLs'],
-  ['dispatch', 'tcRailDispatch', 'tcPanelDispatch', 'Dispatch']
+  ['changes', 'tcRailChanges', 'tcPanelChanges', 'Changed Files'],
+  ['dispatch', 'tcRailDispatch', 'tcPanelDispatch', 'Dispatch'],
+  ['stats', 'tcRailStats', 'tcPanelStats', 'Stats']
 ];
 const VALID_TOOL_CALLS_SECTIONS = new Set(TOOL_CALLS_SECTIONS.map(s => s[0]));
 
@@ -353,6 +353,9 @@ function setToolCallsSection(section){
   if (prevSection === 'calls' && next !== 'calls') {
     markCallsFeedLeft();
   }
+  if (prevSection === 'changes' && next !== 'changes' && typeof markChangedFilesLeft === 'function') {
+    markChangedFilesLeft();
+  }
   currentToolCallsSection = next;
   if (callDetailOpen) {
     closeCallDetail({ skipRestore: true, skipScrollRestore: true, immediate: true });
@@ -383,14 +386,19 @@ function setToolCallsSection(section){
       }
     }
   }
-  if (next === 'changes' && lastDashboard && typeof renderChangedFilesCard === 'function') {
-    renderChangedFilesCard(lastDashboard, { forceDiff: true });
+  if (next === 'changes') {
+    if (prevSection !== 'changes' && typeof onChangedFilesRevisited === 'function' && (changedFilesLeftAt > 0 || changedFilesDirtyWhileAway)) {
+      onChangedFilesRevisited();
+    } else if (lastDashboard && typeof renderChangedFilesCard === 'function') {
+      renderChangedFilesCard(lastDashboard, { forceDiff: true });
+    }
   }
   if (next === 'dispatch' && lastDashboard && typeof renderDispatchPanel === 'function') {
     renderDispatchPanel(lastDashboard, { forceEditor: true });
   }
-  if (next === 'stats' && lastDashboard && typeof renderToolEfficiency === 'function') {
-    renderToolEfficiency(lastDashboard);
+  if (next === 'stats' && lastDashboard) {
+    if (typeof renderContextFootprint === 'function') renderContextFootprint(lastDashboard);
+    if (typeof renderToolEfficiency === 'function') renderToolEfficiency(lastDashboard);
   }
   if (typeof syncScrollFades === 'function') syncScrollFades();
 }

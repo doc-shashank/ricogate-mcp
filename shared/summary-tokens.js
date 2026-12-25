@@ -125,16 +125,21 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
         }
         break;
       }
-      if (act === 'status') { v('Checked job status'); r(' for ' + _sumDetachedLabel(m.id || a.id || '(unknown)')); break; }
       if (act === 'stop') { v('Stopped'); r(' ' + _sumDetachedLabel(m.id || a.id || '(unknown)')); break; }
-      if (act === 'list') {
-        v('Listed jobs');
-        if (m.count === 0) r(': 0 found');
-        else if (m.count != null) r(': ' + m.count + ' found');
-        break;
-      }
       v('Background job');
       if (act) r(': ' + act);
+      break;
+    }
+    case 'check_jobs': {
+      const id = m.id || a.id || '';
+      if (id) {
+        v('Checked job status');
+        r(' for ' + _sumDetachedLabel(id));
+        break;
+      }
+      v('Listed jobs');
+      if (m.count === 0) r(': 0 found');
+      else if (m.count != null) r(': ' + m.count + ' found');
       break;
     }
     case 'read_files': {
@@ -196,6 +201,24 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
       } else {
         r(' of ');
         file(_sumBaseOf(m.path || a.path || '(unknown)'));
+      }
+      break;
+    }
+    case 'lsp': {
+      const act = m.action || a.action || 'query';
+      const p = m.path || a.path || '';
+      v('LSP ' + act);
+      if (act === 'workspace_symbols') {
+        const q = _sumClip(m.query ?? a.query ?? '', 40);
+        if (q) r(': "' + q + '"');
+      } else if (p && !_sumIsDot(p)) {
+        r(' ');
+        file(_sumBaseOf(p));
+        const ln = m.line || a.line;
+        if (ln != null) { sp(); range('L' + ln); }
+      }
+      if (act === 'diagnostics' && m.errorCount != null) {
+        r(' (' + m.errorCount + ' err)');
       }
       break;
     }

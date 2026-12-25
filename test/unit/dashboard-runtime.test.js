@@ -2075,16 +2075,25 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     t.after(() => app.destroy());
     await app.flush();
 
-    // 1. Changed Files split card lists modified file with file-type icon, loads inline diff, and reverts via /api/revert-file
+    // 1. Changed Files split card lists modified file with file-type icon, filename-only header (no status pill or Touched by), controls sub-bar, and opens Revert Warning Modal before calling /api/revert-file
     assert.equal(app.document.getElementById('tcRailChangesDot').classList.contains('is-visible'), true);
     app.eval("setToolCallsSection('changes')");
     await app.flush();
     assert.equal(app.document.getElementById('tcPanelChanges').hidden, false);
     assert.match(app.document.getElementById('changedFilesList').innerHTML, /app\.js/);
     assert.match(app.document.getElementById('changedFilesList').innerHTML, /file-type-ico ft-js/);
-    assert.match(app.document.getElementById('changedFilesDetailBody').innerHTML, /diff-block/);
+    const cfHdrHtml = app.document.getElementById('changedFilesDetailHeader').innerHTML;
+    assert.match(cfHdrHtml, />app\.js<\/strong>/);
+    assert.equal(cfHdrHtml.includes('Touched by'), false, 'Viewer header must omit Touched by text');
+    assert.equal(cfHdrHtml.includes('cf-status-badge'), false, 'Viewer header must omit status pills');
+    assert.match(app.document.getElementById('changedFilesDetailBody').innerHTML, /diff-hdr-subbar/);
     assert.match(app.document.getElementById('changedFilesDetailBody').innerHTML, /const a = <mark class="diff-word-add">2<\/mark>;/);
-    await app.eval("revertChangedFile('src/app.js', null, false)");
+    const revertPromise = app.eval("revertChangedFile('src/app.js', null, false)");
+    await app.flush();
+    assert.equal(app.document.getElementById('confirmModalOverlay').style.display, 'flex', 'Revert must open Warning Modal first');
+    assert.equal(apiPosts.some(p => p.url === '/api/revert-file'), false, 'Must not call /api/revert-file before confirmation');
+    app.eval('resolveConfirmModal(true)');
+    await revertPromise;
     await app.flush();
     assert.ok(apiPosts.some(p => p.url === '/api/revert-file' && p.body.path === 'src/app.js'));
 

@@ -30,11 +30,183 @@ function clearChangedFilesSearch(){
   setChangedFilesSearch('');
 }
 
-function renderChangedFilesList(d){
+function sortChangedFilesAlphabetically(files){
+  const list = Array.isArray(files) ? files.filter(Boolean).slice() : [];
+  list.sort((a, b) => {
+    const ar = a.canRevert ? 0 : 1;
+    const br = b.canRevert ? 0 : 1;
+    if (ar !== br) return ar - br;
+    const aRel = String(a.rel || '');
+    const bRel = String(b.rel || '');
+    const aBase = aRel.split('/').pop() || aRel;
+    const bBase = bRel.split('/').pop() || bRel;
+    return aBase.localeCompare(bBase, undefined, { sensitivity: 'base' })
+      || aRel.localeCompare(bRel, undefined, { sensitivity: 'base' });
+  });
+  return list;
+}
+
+function getChangedFileRootInfo(rel, d){
+  const raw = String(rel || '');
+  const m = raw.match(/^@([^/]+)(?:\/(.*))?$/);
+  if (m) {
+    return {
+      key: '@' + m[1],
+      label: '@' + m[1],
+      innerRel: m[2] || ''
+    };
+  }
+  const primaryName = (d && d.project && typeof folderNameOf === 'function')
+    ? folderNameOf(d.project)
+    : 'Primary';
+  return {
+    key: '__primary__',
+    label: primaryName || 'Primary',
+    innerRel: raw
+  };
+}
+
+function groupChangedFilesByRoot(files, d){
+  const list = Array.isArray(files) ? files.filter(Boolean) : [];
+  const hasExtraRoots = Array.isArray(d?.extraRoots) && d.extraRoots.length > 0;
+  const hasAliasFile = list.some(f => typeof f.rel === 'string' && f.rel.startsWith('@'));
+  const multiRoot = hasExtraRoots || hasAliasFile;
+  if (!multiRoot) {
+    return {
+      multiRoot: false,
+      groups: [{ key: '__primary__', label: '', files: sortChangedFilesAlphabetically(list) }]
+    };
+  }
+  const map = new Map();
+  for (const f of list) {
+    const info = getChangedFileRootInfo(f.rel, d);
+    let grp = map.get(info.key);
+    if (!grp) {
+      grp = { key: info.key, label: info.label, files: [] };
+      map.set(info.key, grp);
+    }
+    grp.files.push({ ...f, _innerRel: info.innerRel });
+  }
+  const groups = [...map.values()];
+  groups.sort((a, b) => {
+    if (a.key === '__primary__' && b.key !== '__primary__') return -1;
+    if (b.key === '__primary__' && a.key !== '__primary__') return 1;
+    return a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
+  });
+  for (const g of groups) {
+    g.files = sortChangedFilesAlphabetically(g.files);
+  }
+  return { multiRoot: true, groups };
+}
+
+function toggleChangedFilesRootGroup(rootKey){
+  if (!rootKey) return;
+  if (changedFilesCollapsedRoots.has(rootKey)) changedFilesCollapsedRoots.delete(rootKey);
+  else changedFilesCollapsedRoots.add(rootKey);
+  if (lastDashboard) renderChangedFilesList(lastDashboard, { suppressShimmers: true });
+}
+
+function isOnChangedFilesPage(){
+  return currentView === 'workspace'
+    && currentWorkspaceTab === 'tool-calls'
+    && currentToolCallsSection === 'changes'
+    && !callDetailOpen
+    && !(typeof document !== 'undefined' && document.hidden);
+}
+
+function markChangedFilesLeft(){
+  if (!changedFilesHydrated) return;
+  if (!changedFilesLeftAt) changedFilesLeftAt = Date.now();
+}
+
+function refreshChangedFilesWithLoadingTransition(opts){
+  const seq = ++changedFilesRefreshSeq;
+  if (changedFilesLoadingTimer) {
+    clearTimeout(changedFilesLoadingTimer);
+    changedFilesLoadingTimer = null;
+  }
+  changedFilesLeftAt = 0;
+
+  const canAnim = (typeof canAnimateCallsSwap === 'function' ? canAnimateCallsSwap(opts) : true) && typeof document !== 'undefined';
+  const listEl = typeof document !== 'undefined' ? document.getElementById('changedFilesList') : null;
+  const loadingEl = typeof document !== 'undefined' ? document.getElementById('changedFilesLoading') : null;
+  if (!canAnim || !listEl || !loadingEl) {
+    changedFilesDirtyWhileAway = false;
+    changedFilesIsReloading = false;
+    if (loadingEl) loadingEl.hidden = true;
+    if (listEl) listEl.classList.remove('is-fading-out', 'is-fading-in');
+    if (lastDashboard) {
+      prevChangedFilesKey = '';
+      renderChangedFilesCard(lastDashboard, { forceDiff: true, suppressShimmers: true });
+    }
+    if (typeof tick === 'function' && !(opts && opts.skipTick)) tick();
+    return;
+  }
+
+  changedFilesIsReloading = true;
+  listEl.classList.remove('is-fading-in');
+  listEl.classList.add('is-fading-out');
+  loadingEl.hidden = false;
+
+  const minDwell = new Promise(r => {
+    changedFilesLoadingTimer = setTimeout(() => {
+      changedFilesLoadingTimer = null;
+      r();
+    }, 200);
+  });
+  const fetchFresh = (typeof tick === 'function' && !(opts && opts.skipTick))
+    ? Promise.resolve(tick()).catch(() => {})
+    : Promise.resolve();
+  Promise.all([minDwell, fetchFresh]).then(() => {
+    if (seq !== changedFilesRefreshSeq) return;
+    changedFilesDirtyWhileAway = false;
+    changedFilesIsReloading = false;
+    loadingEl.hidden = true;
+    if (lastDashboard) {
+      prevChangedFilesKey = '';
+      renderChangedFilesCard(lastDashboard, { forceDiff: true, suppressShimmers: true });
+    }
+    listEl.classList.remove('is-fading-out');
+    void listEl.offsetWidth;
+    listEl.classList.add('is-fading-in');
+    if (typeof syncScrollFades === 'function') syncScrollFades(listEl);
+  });
+}
+
+function onChangedFilesRevisited(opts){
+  if (!changedFilesLeftAt && !changedFilesDirtyWhileAway && !(opts && opts.forceLoading)) return;
+  const shouldShowLoading = changedFilesDirtyWhileAway || !!(opts && opts.forceLoading);
+  changedFilesLeftAt = 0;
+  if (shouldShowLoading) {
+    changedFilesAwaitingReturnTick = false;
+    refreshChangedFilesWithLoadingTransition(opts);
+  } else if (opts && opts.checkFresh) {
+    changedFilesAwaitingReturnTick = true;
+    if (typeof tick === 'function') tick();
+  }
+}
+
+function renderChangedFilesList(d, opts){
   if (typeof document === 'undefined' || !d) return;
   const listEl = document.getElementById('changedFilesList');
   if (!listEl) return;
   const files = Array.isArray(d.changedFiles) ? d.changedFiles : [];
+  const allowShimmer = changedFilesHydrated && isOnChangedFilesPage() && !(opts && opts.suppressShimmers) && !changedFilesIsReloading;
+  const newlyTouched = new Set();
+  const nextMeta = new Map();
+  for (const f of files) {
+    if (!f || !f.rel) continue;
+    const prev = changedFilesSeenMeta.get(f.rel);
+    const sig = { latestCallId: Number(f.latestCallId || 0), status: String(f.status || ''), callCount: Number(f.callCount || 0) };
+    nextMeta.set(f.rel, sig);
+    if (allowShimmer && (!prev || sig.latestCallId > prev.latestCallId || sig.callCount > prev.callCount || sig.status !== prev.status)) {
+      newlyTouched.add(f.rel);
+    }
+  }
+  changedFilesSeenMeta.clear();
+  for (const [k, v] of nextMeta.entries()) changedFilesSeenMeta.set(k, v);
+  if (!changedFilesHydrated) changedFilesHydrated = true;
+
   if (!files.length) {
     listEl.innerHTML = '<div class="dispatch-list-empty muted">No modified files in this session yet.</div>';
     if (typeof syncScrollFades === 'function') syncScrollFades(listEl);
@@ -49,18 +221,22 @@ function renderChangedFilesList(d){
     if (typeof syncScrollFades === 'function') syncScrollFades(listEl);
     return;
   }
-  listEl.innerHTML = filtered.map(f => {
+
+  const grouped = groupChangedFilesByRoot(filtered, d);
+  const renderItem = (f, stripRootPrefix) => {
     const st = changedFileStatusMeta(f.status);
     const isSel = f.rel === changedFilesSelectedPath;
     const rawRel = String(f.rel || '(file)');
-    const slashIdx = rawRel.lastIndexOf('/');
-    const baseName = slashIdx >= 0 ? rawRel.slice(slashIdx + 1) : rawRel;
-    const dirPart = slashIdx >= 0 ? rawRel.slice(0, slashIdx) : '';
+    const displayRel = stripRootPrefix && typeof f._innerRel === 'string' ? f._innerRel : rawRel;
+    const slashIdx = displayRel.lastIndexOf('/');
+    const baseName = slashIdx >= 0 ? displayRel.slice(slashIdx + 1) : (rawRel.split('/').pop() || rawRel);
+    const dirPart = slashIdx >= 0 ? displayRel.slice(0, slashIdx) : '';
     const subLabel = f.kind === 'move' && f.srcRel && f.dstRel
       ? ('from ' + f.srcRel)
       : (dirPart || (f.callCount > 1 ? (f.callCount + ' edits') : ('call #' + f.latestCallId)));
     const fileIco = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(rawRel, 18) : toolIconSvg('edit_files');
-    return '<button type="button" class="dispatch-tool-item cf-list-item' + (isSel ? ' is-selected' : '') + (f.reverted ? ' is-reverted' : '') + '" data-cf-select="' + esc(rawRel) + '" title="' + esc(rawRel) + '">' +
+    const shimmerCls = newlyTouched.has(rawRel) ? ' cf-row-shimmer' : '';
+    return '<button type="button" class="dispatch-tool-item cf-list-item' + (isSel ? ' is-selected' : '') + (f.reverted ? ' is-reverted' : '') + shimmerCls + '" data-cf-select="' + esc(rawRel) + '" title="' + esc(rawRel) + '">' +
       fileIco +
       '<span class="dispatch-tool-item-text">' +
         '<span class="dispatch-tool-item-name">' + esc(baseName) + '</span>' +
@@ -68,7 +244,28 @@ function renderChangedFilesList(d){
       '</span>' +
       '<span class="cf-status-badge ' + st.cls + '">' + esc(st.label) + '</span>' +
     '</button>';
-  }).join('');
+  };
+
+  if (!grouped.multiRoot) {
+    listEl.innerHTML = grouped.groups[0].files.map(f => renderItem(f, false)).join('');
+  } else {
+    const chevSvg = '<svg class="cf-root-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
+    const folderSvg = '<svg class="cf-root-ico" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+    listEl.innerHTML = grouped.groups.map(grp => {
+      const collapsed = changedFilesCollapsedRoots.has(grp.key);
+      const isAlias = grp.key.startsWith('@');
+      const itemsHtml = collapsed ? '' : ('<div class="cf-root-group-items">' + grp.files.map(f => renderItem(f, isAlias)).join('') + '</div>');
+      return '<div class="cf-root-group' + (collapsed ? ' is-collapsed' : '') + '" data-cf-root-group="' + esc(grp.key) + '">' +
+        '<button type="button" class="cf-root-group-hdr" data-cf-group-toggle="' + esc(grp.key) + '" aria-expanded="' + (collapsed ? 'false' : 'true') + '">' +
+          chevSvg +
+          folderSvg +
+          '<span class="cf-root-group-name' + (isAlias ? ' mono' : '') + '">' + esc(grp.label) + '</span>' +
+          '<span class="cf-root-group-count mono">' + esc(grp.files.length) + '</span>' +
+        '</button>' +
+        itemsHtml +
+      '</div>';
+    }).join('');
+  }
   if (typeof syncScrollFades === 'function') syncScrollFades(listEl);
 }
 
@@ -104,10 +301,11 @@ async function loadChangedFileDetail(relPath, opts){
   changedFilesLastRenderedKey = targetKey;
 
   const seq = ++changedFilesDiffSeq;
+  const initBaseName = String(relPath).split('/').pop() || String(relPath);
   const fileIco = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(relPath, 19) : toolIconSvg('edit_files');
   if (hdr) {
     hdr.innerHTML = '<div class="dispatch-head-row"><div class="dispatch-head-title">' + fileIco +
-      '<strong class="mono">' + esc(relPath) + '</strong></div></div>' +
+      '<strong class="cf-detail-title mono" title="' + esc(relPath) + '">' + esc(initBaseName) + '</strong></div></div>' +
       '<div class="dispatch-head-desc">Loading session diff…</div>';
   }
   if (body) body.innerHTML = '<div class="cf-empty-state muted">Loading file diff…</div>';
@@ -118,27 +316,20 @@ async function loadChangedFileDetail(relPath, opts){
     if (seq !== changedFilesDiffSeq) return;
     if (!r.ok || !d.success) throw new Error(d.error || 'Could not load diff');
 
-    const st = changedFileStatusMeta(d.status);
-    const ids = Array.isArray(d.callIds) ? d.callIds : [];
-    const callsLinks = ids.map(cid =>
-      '<button type="button" class="cf-call-link" onclick="openCallDetail(' + Number(cid) + ')">#' + esc(cid) + '</button>'
-    ).join('');
+    const fullRel = String(d.rel || relPath);
+    const baseName = fullRel.split('/').pop() || fullRel;
     const actionHtml = d.canRevert
-      ? '<button type="button" class="btn btn-danger-ghost call-head-revert-btn" data-cf-revert="' + esc(d.rel || relPath) + '">Revert File</button>'
+      ? '<button type="button" class="btn btn-danger-ghost call-head-revert-btn" data-cf-revert="' + esc(fullRel) + '">Revert File</button>'
       : '<span class="pill info call-head-rev-badge">Reverted</span>';
     if (hdr) {
       hdr.innerHTML =
         '<div class="dispatch-head-row">' +
           '<div class="dispatch-head-title">' +
-            (typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(d.rel || relPath, 19) : toolIconSvg('edit_files')) +
-            '<strong class="cf-detail-title mono" title="' + esc(d.rel || relPath) + '">' + esc(d.rel || relPath) + '</strong>' +
-            '<span class="cf-status-badge ' + st.cls + '">' + esc(st.label) + '</span>' +
+            (typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(fullRel, 19) : toolIconSvg('edit_files')) +
+            '<strong class="cf-detail-title mono" title="' + esc(fullRel) + '">' + esc(baseName) + '</strong>' +
           '</div>' +
           '<div class="cf-detail-head-actions">' + actionHtml + '</div>' +
-        '</div>' +
-        (ids.length
-          ? '<div class="call-head-meta cf-detail-calls"><span>Touched by ' + esc(ids.length) + ' call' + (ids.length === 1 ? '' : 's') + ':</span>' + callsLinks + '</div>'
-          : '');
+        '</div>';
     }
 
     if (d.binary) {
@@ -149,11 +340,12 @@ async function loadChangedFileDetail(relPath, opts){
 
     const diffLabel = d.kind === 'move' && d.srcRel && d.dstRel
       ? ('Moved ' + d.srcRel + ' → ' + d.dstRel)
-      : (d.rel || relPath);
+      : fullRel;
     const diffHtml = typeof renderDiffBlock === 'function'
       ? renderDiffBlock(diffLabel, d.beforeText || '', d.afterText || '', {
           oldStartLine: 1,
           newStartLine: 1,
+          controlsSubbar: true,
           removedTruncated: !!d.truncated,
           insertedTruncated: !!d.truncated,
           truncationCap: 65536,
@@ -182,7 +374,7 @@ async function loadChangedFileDetail(relPath, opts){
 function selectChangedFile(relPath, opts){
   if (!relPath) return;
   changedFilesSelectedPath = relPath;
-  if (lastDashboard) renderChangedFilesList(lastDashboard);
+  if (lastDashboard) renderChangedFilesList(lastDashboard, { suppressShimmers: true });
   return loadChangedFileDetail(relPath, opts);
 }
 
@@ -208,26 +400,43 @@ function renderChangedFilesCard(d, opts){
       : (activeCnt === files.length ? '(' + files.length + ')' : '(' + activeCnt + '/' + files.length + ')');
   }
 
+  const filesSig = JSON.stringify(files.map(f => [f.rel, f.status, f.canRevert ? 1 : 0, f.callCount, f.latestCallId]));
+  if (changedFilesAwaitingReturnTick) {
+    changedFilesAwaitingReturnTick = false;
+    if (changedFilesHydrated && filesSig !== changedFilesLastRenderedSig && !changedFilesIsReloading) {
+      changedFilesDirtyWhileAway = true;
+      refreshChangedFilesWithLoadingTransition({ skipTick: true });
+      return;
+    }
+  }
+  if (!isOnChangedFilesPage() && changedFilesHydrated && filesSig !== changedFilesLastRenderedSig) {
+    changedFilesDirtyWhileAway = true;
+  }
+  if (changedFilesIsReloading) return;
+
   if (!files.length) {
     changedFilesSelectedPath = '';
     changedFilesLastRenderedKey = '';
+    changedFilesLastRenderedSig = filesSig;
     if (prevChangedFilesKey !== 'empty' || (opts && opts.forceDiff)) {
       prevChangedFilesKey = 'empty';
-      renderChangedFilesList(d);
+      renderChangedFilesList(d, opts);
       renderChangedFilesEmptyDetail();
     }
     return;
   }
 
+  const sortedForDefault = sortChangedFilesAlphabetically(files);
   if (!changedFilesSelectedPath || !files.some(f => f && f.rel === changedFilesSelectedPath)) {
-    changedFilesSelectedPath = files[0].rel;
+    changedFilesSelectedPath = sortedForDefault[0].rel;
   }
 
-  const nextKey = JSON.stringify([changedFilesSelectedPath, files.map(f => [f.rel, f.status, f.canRevert ? 1 : 0, f.callCount, f.latestCallId])]);
+  const nextKey = JSON.stringify([changedFilesSelectedPath, filesSig]);
   const changed = nextKey !== prevChangedFilesKey;
   if (changed) {
     prevChangedFilesKey = nextKey;
-    renderChangedFilesList(d);
+    changedFilesLastRenderedSig = filesSig;
+    renderChangedFilesList(d, opts);
   }
   if ((changed || (opts && opts.forceDiff)) && (currentToolCallsSection === 'changes' || (opts && opts.forceDiff))) {
     loadChangedFileDetail(changedFilesSelectedPath, { force: !!(opts && opts.forceDiff) });
@@ -240,6 +449,22 @@ function renderChangedFilesStrip(d, opts){
 
 async function revertChangedFile(relPath, btn, force){
   if (!relPath) return;
+  if (!force && typeof openConfirmModal === 'function') {
+    const files = Array.isArray(lastDashboard?.changedFiles) ? lastDashboard.changedFiles : [];
+    const rec = files.find(f => f && f.rel === relPath) || null;
+    const isCreated = rec && rec.status === 'created';
+    const baseName = String(relPath).split('/').pop() || String(relPath);
+    const okConfirm = await openConfirmModal({
+      title: 'Revert File Changes?',
+      body: isCreated
+        ? ('Revert "' + baseName + '" (' + relPath + ')? This file was created during this session and will be removed from disk.')
+        : ('Revert all tracked session edits to "' + baseName + '" (' + relPath + ') and restore its pre-session contents?'),
+      warning: 'This overwrites the current file on disk and cannot be undone from the dashboard.',
+      confirmLabel: 'Revert File',
+      variant: 'danger'
+    });
+    if (!okConfirm) return;
+  }
   const origLabel = btn ? btn.textContent : '';
   if (btn) {
     btn.disabled = true;
@@ -283,6 +508,158 @@ async function revertChangedFile(relPath, btn, force){
       btn.textContent = origLabel;
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// 1B. MCP Context Footprint (Stats Tab)
+// ---------------------------------------------------------------------------
+
+function formatCompactTokens(n){
+  const num = Math.max(0, Math.round(Number(n) || 0));
+  if (num >= 1_000_000) return (num / 1_000_000).toFixed(num >= 10_000_000 ? 0 : 1) + 'M';
+  if (num >= 1_000) return (num / 1_000).toFixed(num >= 100_000 ? 0 : 1) + 'k';
+  return String(num);
+}
+
+function setContextFootprintSession(sessionId){
+  contextFootprintSelectedSession = String(sessionId || 'all') || 'all';
+  prevContextFootprintKey = '';
+  if (lastDashboard) renderContextFootprint(lastDashboard);
+}
+
+function renderContextFootprint(d){
+  if (typeof document === 'undefined' || !d) return;
+  const bodyEl = document.getElementById('contextFootprintBody');
+  const summaryEl = document.getElementById('contextFootprintSummary');
+  const pickerEl = document.getElementById('contextFootprintSessionPicker');
+  if (!bodyEl) return;
+
+  const fp = (d.contextFootprint && typeof d.contextFootprint === 'object')
+    ? d.contextFootprint
+    : { aggregate: null, sessions: [] };
+  const sessions = Array.isArray(fp.sessions) ? fp.sessions : [];
+  const aggregate = (fp.aggregate && typeof fp.aggregate === 'object')
+    ? fp.aggregate
+    : { totalTokens: 0, initTokens: 0, toolsListTokens: 0, latestToolsListTokens: 0, toolsListCount: 0, toolRequestTokens: 0, toolResponseTokens: 0, toolCallCount: 0, promptsResourcesTokens: 0, topTools: [] };
+
+  if (contextFootprintSelectedSession !== 'all' && !sessions.some(s => s && s.sessionId === contextFootprintSelectedSession)) {
+    contextFootprintSelectedSession = 'all';
+  }
+
+  const nextKey = contextFootprintSelectedSession + '|' + JSON.stringify([aggregate, sessions]);
+  if (nextKey === prevContextFootprintKey) return;
+  prevContextFootprintKey = nextKey;
+
+  const activeData = contextFootprintSelectedSession === 'all'
+    ? aggregate
+    : (sessions.find(s => s && s.sessionId === contextFootprintSelectedSession) || aggregate);
+
+  if (pickerEl) {
+    if (sessions.length) {
+      const options = [{
+        value: 'all',
+        label: 'Workspace Total (' + formatCompactTokens(aggregate.totalTokens) + ' tok)'
+      }].concat(sessions.map(s => {
+        const who = s.clientName || (s.provider && s.provider !== 'mcp' ? s.provider : 'MCP');
+        const dot = s.active ? '● ' : '';
+        return {
+          value: s.sessionId,
+          label: dot + who + ' · ' + s.shortId + ' (' + formatCompactTokens(s.totalTokens) + ' tok)'
+        };
+      }));
+      pickerEl.innerHTML = renderAppDropdownHtml({
+        id: 'contextFootprintSessionSelect',
+        value: contextFootprintSelectedSession,
+        options,
+        ariaLabel: 'Select MCP Session',
+        compact: true,
+        onchange: 'setContextFootprintSession(this.value)'
+      });
+    } else {
+      pickerEl.innerHTML = '';
+    }
+  }
+
+  const totalTok = Number(activeData.totalTokens) || 0;
+  if (summaryEl) {
+    const pills = [
+      '<span class="eff-summary-pill"><strong>~' + esc(formatCompactTokens(totalTok)) + '</strong> est. tokens</span>'
+    ];
+    if (Number(activeData.latestToolsListTokens) > 0) {
+      pills.push('<span class="eff-summary-pill"><strong>~' + esc(formatCompactTokens(activeData.latestToolsListTokens)) + '</strong> schemas</span>');
+    }
+    if (Number(activeData.toolCallCount) > 0) {
+      pills.push('<span class="eff-summary-pill"><strong>' + esc(activeData.toolCallCount) + '</strong> calls</span>');
+    }
+    summaryEl.innerHTML = pills.join('');
+  }
+
+  if (totalTok <= 0) {
+    bodyEl.innerHTML = '<div class="eff-empty muted">No MCP context activity recorded in this workspace session yet.</div>';
+    return;
+  }
+
+  const segments = [
+    { key: 'schemas', label: 'Schemas (tools/list)', cls: 'cfp-seg-schemas', tokens: Number(activeData.toolsListTokens) || 0 },
+    { key: 'init', label: 'Instructions (init)', cls: 'cfp-seg-init', tokens: Number(activeData.initTokens) || 0 },
+    { key: 'req', label: 'Tool Inputs', cls: 'cfp-seg-req', tokens: Number(activeData.toolRequestTokens) || 0 },
+    { key: 'res', label: 'Tool Outputs', cls: 'cfp-seg-res', tokens: Number(activeData.toolResponseTokens) || 0 },
+    { key: 'other', label: 'Prompts / Resources', cls: 'cfp-seg-other', tokens: Number(activeData.promptsResourcesTokens) || 0 }
+  ];
+
+  const barHtml = '<div class="cfp-bar" role="img" aria-label="Estimated MCP context token breakdown">' +
+    segments.filter(seg => seg.tokens > 0).map(seg => {
+      const pct = Math.max(1.5, (seg.tokens / totalTok) * 100);
+      return '<span class="cfp-bar-seg ' + seg.cls + '" style="width:' + pct.toFixed(2) + '%" title="' + esc(seg.label + ': ~' + seg.tokens.toLocaleString('en-US') + ' est. tokens') + '"></span>';
+    }).join('') +
+    '</div>';
+
+  const legendHtml = '<div class="cfp-legend">' +
+    segments.map(seg => {
+      const pct = totalTok > 0 ? Math.round((seg.tokens / totalTok) * 100) : 0;
+      return '<span class="cfp-legend-item' + (seg.tokens === 0 ? ' is-zero' : '') + '">' +
+        '<span class="cfp-dot ' + seg.cls + '"></span>' +
+        '<span class="cfp-legend-lbl">' + esc(seg.label) + '</span>' +
+        '<strong class="mono">~' + esc(formatCompactTokens(seg.tokens)) + '</strong>' +
+        (seg.tokens > 0 ? '<span class="muted">(' + esc(pct) + '%)</span>' : '') +
+      '</span>';
+    }).join('') +
+    '</div>';
+
+  const topTools = Array.isArray(activeData.topTools) ? activeData.topTools : [];
+  const labels = (d && d.toolLabels) || {};
+  let consumersHtml = '';
+  if (topTools.length) {
+    const maxTok = Math.max(1, ...topTools.map(t => Number(t.totalTokens) || 0));
+    consumersHtml = '<div class="cfp-consumers-head">Top Tool Consumers</div>' +
+      '<div class="eff-table cfp-consumers-list" role="list">' +
+      topTools.slice(0, 10).map(t => {
+        const label = labels[t.tool] || t.tool;
+        const pct = Math.max(3, Math.round(((Number(t.totalTokens) || 0) / maxTok) * 100));
+        return '<button type="button" class="eff-row cfp-tool-row" role="listitem" data-eff-tool="' + esc(t.tool) + '" title="Filter Recent Calls by ' + esc(t.tool) + '">' +
+          '<div class="eff-row-main">' +
+            '<div class="eff-tool-col">' +
+              toolIconSvg(t.tool) +
+              '<span class="eff-tool-names">' +
+                '<span class="eff-tool-friendly">' + esc(label) + '</span>' +
+                '<span class="eff-tool-raw mono">' + esc(t.tool) + '</span>' +
+              '</span>' +
+            '</div>' +
+            '<div class="eff-metrics-col">' +
+              '<span class="eff-metric"><strong>~' + esc(formatCompactTokens(t.totalTokens)) + '</strong> tok</span>' +
+              '<span class="eff-metric-sep">·</span>' +
+              '<span class="eff-metric">in ' + esc(formatCompactTokens(t.reqTokens)) + ' / out ' + esc(formatCompactTokens(t.resTokens)) + '</span>' +
+              '<span class="eff-metric-sep">·</span>' +
+              '<span class="eff-metric">' + esc(t.calls) + ' call' + (t.calls === 1 ? '' : 's') + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="eff-bar-track"><div class="eff-bar-fill cfp-bar-fill" style="width:' + pct + '%"></div></div>' +
+        '</button>';
+      }).join('') +
+      '</div>';
+  }
+
+  bodyEl.innerHTML = barHtml + legendHtml + consumersHtml;
 }
 
 // ---------------------------------------------------------------------------
@@ -463,17 +840,15 @@ function buildDispatchArgsFromForm(toolMeta, formValues){
   return args;
 }
 
-function getDispatchToolLockInfo(toolMeta, d, opts){
+function getDispatchToolLockInfo(toolMeta, d){
   if (!toolMeta) return { locked: false, profileOverride: false, reason: '' };
+  if (toolMeta.name === 'set_project') {
+    return { locked: true, profileOverride: false, reason: 'set_project cannot be run manually from Dispatch.' };
+  }
   if (toolMeta.disabled) {
     return { locked: true, profileOverride: false, reason: 'Tool "' + toolMeta.name + '" is disabled in the Tools drawer.' };
   }
-  const wantOverride = opts && opts.overrideProfile !== undefined ? !!opts.overrideProfile : !!dispatchOverrideProfile;
-  const canOverrideProfile = wantOverride && toolMeta.name !== 'set_project';
   const checkWorkspacePolicyLock = () => {
-    if (toolMeta.name === 'set_project' && toolMeta.policyHidden) {
-      return { locked: true, profileOverride: false, reason: 'set_project is disabled while Folder Jail is ON (cannot be overridden).' };
-    }
     if (d?.readOnly && (toolMeta.write || toolMeta.shell || toolMeta.profileExec)) {
       return { locked: true, profileOverride: false, reason: 'Blocked while workspace Read-Only Mode is ON.' };
     }
@@ -484,24 +859,15 @@ function getDispatchToolLockInfo(toolMeta, d, opts){
   };
   if (toolMeta.profileBlocked) {
     const profName = d?.profilesSummary?.activeProfileName || 'Active Profile';
-    if (canOverrideProfile) {
-      const wsLock = checkWorkspacePolicyLock();
-      if (wsLock) return wsLock;
-      if (toolMeta.profileBlockReason === 'profile_shell_disabled') {
-        return { locked: false, profileOverride: true, reason: 'Shell is disabled by profile "' + profName + '" — will run with profile override.' };
-      }
-      if (toolMeta.profileBlockReason === 'profile_read_only') {
-        return { locked: false, profileOverride: true, reason: 'Profile "' + profName + '" enforces Read-Only — will run with profile override.' };
-      }
-      return { locked: false, profileOverride: true, reason: 'Not in active profile "' + profName + '" — will run with profile override.' };
-    }
+    const wsLock = checkWorkspacePolicyLock();
+    if (wsLock) return wsLock;
     if (toolMeta.profileBlockReason === 'profile_shell_disabled') {
-      return { locked: true, profileOverride: false, reason: 'Shell tools are disabled by profile "' + profName + '".' };
+      return { locked: false, profileOverride: true, reason: 'Shell is disabled by profile "' + profName + '" — manual Dispatch automatically overrides profiles.' };
     }
     if (toolMeta.profileBlockReason === 'profile_read_only') {
-      return { locked: true, profileOverride: false, reason: 'Write/execution tools are locked by Read-Only profile "' + profName + '".' };
+      return { locked: false, profileOverride: true, reason: 'Profile "' + profName + '" enforces Read-Only — manual Dispatch automatically overrides profiles.' };
     }
-    return { locked: true, profileOverride: false, reason: 'Not enabled in active profile "' + profName + '".' };
+    return { locked: false, profileOverride: true, reason: 'Not in active profile "' + profName + '" — manual Dispatch automatically overrides profiles.' };
   }
   if (toolMeta.policyHidden) {
     const wsLock = checkWorkspacePolicyLock();
@@ -509,12 +875,6 @@ function getDispatchToolLockInfo(toolMeta, d, opts){
     return { locked: true, profileOverride: false, reason: 'Currently restricted by active workspace policy.' };
   }
   return { locked: false, profileOverride: false, reason: '' };
-}
-
-function setDispatchOverrideProfile(checked){
-  dispatchOverrideProfile = !!checked;
-  prevDispatchKey = '';
-  if (lastDashboard) renderDispatchPanel(lastDashboard, { forceEditor: true });
 }
 
 function positionDispatchHintPopover(btn, pop){
@@ -807,11 +1167,14 @@ function renderDispatchEditor(d){
 
   const lock = getDispatchToolLockInfo(toolMeta, d);
   const label = toolMeta.friendlyName || (d?.toolLabels && d.toolLabels[toolMeta.name]) || toolMeta.name;
-  const bannerHtml = lock.locked
-    ? '<div class="dispatch-lock-banner">' + esc(lock.reason) + ' Dispatching will run through the live policy engine and show the exact server error.</div>'
-    : (lock.profileOverride
-      ? '<div class="dispatch-override-banner">' + esc(lock.reason) + '</div>'
-      : '');
+  const isForbiddenManual = toolMeta.name === 'set_project';
+  const bannerHtml = isForbiddenManual
+    ? '<div class="dispatch-lock-banner">' + esc(lock.reason) + '</div>'
+    : (lock.locked
+      ? '<div class="dispatch-lock-banner">' + esc(lock.reason) + ' Dispatching will run through the live policy engine and show the exact server error.</div>'
+      : (lock.profileOverride
+        ? '<div class="dispatch-override-banner">' + esc(lock.reason) + '</div>'
+        : ''));
   hdrEl.innerHTML =
     '<div class="dispatch-head-row">' +
       '<div class="dispatch-head-title">' +
@@ -827,7 +1190,7 @@ function renderDispatchEditor(d){
     (toolMeta.summary ? '<div class="dispatch-head-desc">' + esc(toolMeta.summary) + '</div>' : '') +
     bannerHtml;
 
-  if (runBtn) runBtn.disabled = !!dispatchRunning;
+  if (runBtn) runBtn.disabled = !!dispatchRunning || isForbiddenManual;
 
   if (dispatchMode === 'json') {
     argsEl.innerHTML =
@@ -972,16 +1335,12 @@ function renderDispatchPanel(d, opts){
     }
   }
 
-  const overrideCb = document.getElementById('dispatchOverrideProfileCb');
-  if (overrideCb) overrideCb.checked = !!dispatchOverrideProfile;
-
   const nextKey = JSON.stringify([
     d.workspaceId,
     d.readOnly,
     d.disableShell,
     d.profilesSummary?.activeProfileId || '',
     dispatchSelectedTool,
-    !!dispatchOverrideProfile,
     presetNames,
     tools.map(t => [t.name, !!t.disabled, !!t.profileBlocked, !!t.policyHidden])
   ]);
@@ -1003,6 +1362,18 @@ async function runManualDispatch(btn){
   const toolMeta = getDispatchToolMeta(dispatchSelectedTool, d);
   if (!toolMeta) {
     showToast('Select a tool first.', 'warn');
+    return;
+  }
+  if (toolMeta.name === 'set_project') {
+    dispatchLastResult = {
+      ok: false,
+      tool: 'set_project',
+      code: 'DISPATCH_FORBIDDEN',
+      ms: 0,
+      error: 'set_project cannot be run manually from Dispatch.'
+    };
+    renderDispatchOutput();
+    showToast('set_project cannot be run manually from Dispatch.', 'err');
     return;
   }
 
@@ -1040,7 +1411,7 @@ async function runManualDispatch(btn){
         tool: toolMeta.name,
         arguments: argsObj,
         workspaceId: selectedWorkspaceId,
-        overrideProfile: toolMeta.name === 'set_project' ? false : !!dispatchOverrideProfile
+        overrideProfile: true
       }
     });
     const out = await res.json();

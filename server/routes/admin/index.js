@@ -8,6 +8,7 @@ const { handleProfilesAdminRoute } = require('./profiles');
 const { handlePresetsAdminRoute } = require('./presets');
 const { handleSecurityAdminRoute } = require('./security');
 const { handleRuntimeAdminRoute } = require('./runtime');
+const { handleBackendsAdminRoute } = require('./backends');
 
 const MAX_DASHBOARD_SSE = 8;
 
@@ -24,6 +25,8 @@ function createAdminRouter({
   getTokenMeta,
   getWorkspaceManager,
   getProfileManager,
+  getBackendStore = () => null,
+  getLspManager = () => null,
   getOAuth,
   getTunnel,
   presets,
@@ -169,6 +172,8 @@ function createAdminRouter({
     getTokenMeta,
     getWorkspaceManager,
     getProfileManager,
+    getBackendStore,
+    getLspManager,
     getOAuth,
     getTunnel,
     presets,
@@ -259,6 +264,7 @@ function createAdminRouter({
     if (await handlePresetsAdminRoute(req, res, url, routeCtx)) return true;
     if (await handleProfilesAdminRoute(req, res, url, routeCtx)) return true;
     if (await handleSecurityAdminRoute(req, res, url, routeCtx)) return true;
+    if (await handleBackendsAdminRoute(req, res, url, routeCtx)) return true;
 
     return false;
   }

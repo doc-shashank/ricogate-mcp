@@ -534,14 +534,16 @@ describe('dashboard pure UI helper functions', () => {
     assert.match(sBatchTargets, /Batch Read.*\(4: Read A\.cs, B\.cs, C\.cs, \+1 more\)/);
     assert.equal(sBatchTargets.includes('read_files'), false);
 
-    // background_job start/list wording + ellipsis on clipped commands
+    // background_job start + check_jobs list/status wording + ellipsis on clipped commands
     const longCmd = 'dotnet test tests/VeryLongProjectName.Tests.csproj --filter FullyQualifiedName~SomeReallyLongTestNamespace';
     const sJobStart = ui.formatCallTableSummaryHtml({ tool: 'background_job', ok: true, meta: { action: 'start', id: 'job#14', command: longCmd } });
     assert.match(sJobStart, />Started job#14<\/span>.*dotnet test.*…/);
-    const sJobList0 = ui.formatCallTableSummaryHtml({ tool: 'background_job', ok: true, meta: { action: 'list', count: 0 } });
+    const sJobList0 = ui.formatCallTableSummaryHtml({ tool: 'check_jobs', ok: true, meta: { action: 'list', count: 0 } });
     assert.match(sJobList0, />Listed jobs<\/span><span class="sum-rest">: 0 found<\/span>/);
-    const sJobList13 = ui.formatCallTableSummaryHtml({ tool: 'background_job', ok: true, meta: { action: 'list', count: 13 } });
+    const sJobList13 = ui.formatCallTableSummaryHtml({ tool: 'check_jobs', ok: true, meta: { action: 'list', count: 13 } });
     assert.match(sJobList13, />Listed jobs<\/span><span class="sum-rest">: 13 found<\/span>/);
+    const sJobStatus = ui.formatCallTableSummaryHtml({ tool: 'check_jobs', ok: true, meta: { action: 'status', id: 'job#14' } });
+    assert.match(sJobStatus, />Checked job status<\/span><span class="sum-rest"> for job#14<\/span>/);
 
     // Concise structured error summary in both feed HTML and Markdown audit export (never dumps Closest region wall)
     const noisyErr = 'Edit #1 (DraftCliCommand.cs): old_text not found in DraftCliCommand.cs.\nClosest region on disk (lines 10-40):\n' + 'x'.repeat(400);
@@ -1042,48 +1044,70 @@ describe('dashboard pure UI helper functions', () => {
     assert.equal(lockShell.locked, true);
     assert.match(lockShell.reason, /Shell execution is OFF/i);
 
-    // Profile override unlocks inactive-profile tools, respects workspace locks, and never overrides set_project
+    // Dispatch automatically overrides profile restrictions, respects workspace locks, and permanently blocks set_project
     const profOverrideOk = ui.getDispatchToolLockInfo(
       { name: 'node_script', profileExec: true, profileBlocked: true },
-      { readOnly: false, disableShell: true, profilesSummary: { activeProfileName: 'Default' } },
-      { overrideProfile: true }
+      { readOnly: false, disableShell: true, profilesSummary: { activeProfileName: 'Default' } }
     );
     assert.equal(profOverrideOk.locked, false);
     assert.equal(profOverrideOk.profileOverride, true);
 
-    const profOverrideOff = ui.getDispatchToolLockInfo(
-      { name: 'node_script', profileExec: true, profileBlocked: true },
-      { readOnly: false, disableShell: true, profilesSummary: { activeProfileName: 'Default' } },
-      { overrideProfile: false }
-    );
-    assert.equal(profOverrideOff.locked, true);
-    assert.equal(profOverrideOff.profileOverride, false);
-
     const profOverrideWsReadOnly = ui.getDispatchToolLockInfo(
       { name: 'node_script', profileExec: true, profileBlocked: true },
-      { readOnly: true, disableShell: true, profilesSummary: { activeProfileName: 'Default' } },
-      { overrideProfile: true }
+      { readOnly: true, disableShell: true, profilesSummary: { activeProfileName: 'Default' } }
     );
     assert.equal(profOverrideWsReadOnly.locked, true);
     assert.match(profOverrideWsReadOnly.reason, /Read-Only Mode/i);
 
     const setProjLocked = ui.getDispatchToolLockInfo(
-      { name: 'set_project', profileBlocked: true, policyHidden: true },
-      { readOnly: false, disableShell: false, profilesSummary: { activeProfileName: 'Custom' } },
-      { overrideProfile: true }
+      { name: 'set_project', profileBlocked: false, policyHidden: false },
+      { readOnly: false, disableShell: false, skipJail: true, profilesSummary: { activeProfileName: 'Default' } }
     );
     assert.equal(setProjLocked.locked, true);
     assert.equal(setProjLocked.profileOverride, false);
+    assert.match(setProjLocked.reason, /set_project cannot be run manually/i);
 
-    // Dispatcher & Stats scroll panes use edge-scroll-flush (no negative right margin clipping) and include hint popover + override toggle
+    // Dispatcher & Stats scroll panes use edge-scroll-flush; profile override checkbox removed; Activity & Backend landmarks present
     const dom = parseDashboardHtml(path.join(__dirname, '../../dashboard/index.html'));
     assert.ok(dom.getElementById('dispatchHintPopover'), 'Missing #dispatchHintPopover');
-    assert.ok(dom.getElementById('dispatchOverrideProfileCb'), 'Missing #dispatchOverrideProfileCb');
+    assert.equal(dom.getElementById('dispatchOverrideProfileCb'), null, 'Profile override checkbox must be removed');
     assert.equal(dom.getElementById('dispatchMainScroll').classList.contains('edge-scroll-flush'), true);
     assert.equal(dom.getElementById('dispatchMainScroll').classList.contains('edge-scroll'), false);
     assert.equal(dom.getElementById('changedFilesDetailScroll').classList.contains('edge-scroll-flush'), true);
     assert.equal(dom.getElementById('changedFilesDetailScroll').classList.contains('edge-scroll'), false);
     assert.equal(dom.getElementById('toolEfficiencyBody').classList.contains('edge-scroll-flush'), true);
+    assert.ok(dom.getElementById('contextFootprintCard'), 'Missing #contextFootprintCard');
+    assert.ok(dom.getElementById('changedFilesLoading'), 'Missing #changedFilesLoading');
+    assert.ok(dom.getElementById('navBackend'), 'Missing #navBackend');
+    assert.ok(dom.getElementById('pageBackend'), 'Missing #pageBackend');
+    assert.match(dom.getElementById('navToolCalls').textContent, /Activity/);
+
+    // Activity rail sections ordered: Recent Calls, Jobs & REPLs, Changed Files, Dispatch, Stats
+    assert.deepEqual(
+      ui.TOOL_CALLS_SECTIONS.map(s => s[0]),
+      ['calls', 'jobs', 'changes', 'dispatch', 'stats']
+    );
+    assert.equal(ui.normalizeWorkspaceTabId('activity'), 'tool-calls');
+    assert.equal(ui.normalizeWorkspaceTabId('backend'), 'backend');
+
+    // Changed Files alphabetical sorting (active before reverted) and multi-root grouping
+    const sortedCf = ui.sortChangedFilesAlphabetically([
+      { rel: 'src/zeta.js', canRevert: true },
+      { rel: 'src/alpha.js', canRevert: false },
+      { rel: 'src/beta.js', canRevert: true }
+    ]);
+    assert.deepEqual(sortedCf.map(f => f.rel), ['src/beta.js', 'src/zeta.js', 'src/alpha.js']);
+
+    const groupedCf = ui.groupChangedFilesByRoot([
+      { rel: '@docs/guide.md', canRevert: true },
+      { rel: 'src/z.js', canRevert: true },
+      { rel: '@api/server.js', canRevert: true },
+      { rel: 'src/a.js', canRevert: true }
+    ], { project: '/repo/main', extraRoots: [{ alias: 'docs' }, { alias: 'api' }] });
+    assert.equal(groupedCf.multiRoot, true);
+    assert.deepEqual(groupedCf.groups.map(g => g.key), ['__primary__', '@api', '@docs']);
+    assert.deepEqual(groupedCf.groups[0].files.map(f => f.rel), ['src/a.js', 'src/z.js']);
+    assert.equal(ui.formatCompactTokens(1500), '1.5k');
   });
 
   it('builds connector heads-up content with live port warnings and renders safe Markdown tables', () => {

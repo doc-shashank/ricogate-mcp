@@ -74,7 +74,8 @@ function applyViewStateToDom(){
     ['mcp', 'navMcp', 'pageMcp'],
     ['tool-calls', 'navToolCalls', 'pageToolCalls'],
     ['security', 'navSecurity', 'pageSecurity'],
-    ['profiles', 'navProfiles', 'pageProfiles']
+    ['profiles', 'navProfiles', 'pageProfiles'],
+    ['backend', 'navBackend', 'pageBackend']
   ];
   for (const [key, navId, pageId] of tabMap) {
     const active = currentWorkspaceTab === key;
@@ -194,8 +195,9 @@ function showLandingView(opts){
   if (opts && opts.force && typeof discardUnsavedProfileChanges === 'function' && typeof isProfileEditorDirty === 'function' && isProfileEditorDirty()) {
     discardUnsavedProfileChanges({ skipRender: true });
   }
-  if (currentView === 'workspace' && currentWorkspaceTab === 'tool-calls' && typeof markCallsFeedLeft === 'function') {
-    markCallsFeedLeft();
+  if (currentView === 'workspace' && currentWorkspaceTab === 'tool-calls') {
+    if (typeof markCallsFeedLeft === 'function') markCallsFeedLeft();
+    if (typeof markChangedFilesLeft === 'function') markChangedFilesLeft();
   }
   if (typeof cancelInlineWorkspaceRename === 'function') cancelInlineWorkspaceRename();
   if (typeof closeAllWorkspaceOverlays === 'function') closeAllWorkspaceOverlays();
@@ -344,10 +346,12 @@ function enterWorkspaceView(wsId, tab, opts){
   isNewWorkspaceDraft = false;
   const wasOnToolCalls = currentView === 'workspace' && currentWorkspaceTab === 'tool-calls';
   const nextId = String(wsId || 'default').trim() || 'default';
-  const nextTab = VALID_WORKSPACE_TABS.has(tab) ? tab : 'mcp';
+  const normTab = typeof normalizeWorkspaceTabId === 'function' ? normalizeWorkspaceTabId(tab) : (VALID_WORKSPACE_TABS.has(tab) ? tab : '');
+  const nextTab = normTab || 'mcp';
   const wsChanged = nextId !== selectedWorkspaceId;
-  if (wasOnToolCalls && (nextTab !== 'tool-calls' || wsChanged) && typeof markCallsFeedLeft === 'function') {
-    markCallsFeedLeft();
+  if (wasOnToolCalls && (nextTab !== 'tool-calls' || wsChanged)) {
+    if (typeof markCallsFeedLeft === 'function') markCallsFeedLeft();
+    if (typeof markChangedFilesLeft === 'function') markChangedFilesLeft();
   }
   selectedWorkspaceId = nextId;
   currentView = 'workspace';
@@ -376,9 +380,13 @@ function enterWorkspaceView(wsId, tab, opts){
     }
     if (typeof refreshProfilesMetaFromApi === 'function') refreshProfilesMetaFromApi();
   }
+  if (nextTab === 'backend' && typeof refreshBackendStatus === 'function') {
+    refreshBackendStatus({ force: true });
+  }
 }
 
-function setWorkspaceTab(tab, opts){
+function setWorkspaceTab(rawTab, opts){
+  const tab = typeof normalizeWorkspaceTabId === 'function' ? normalizeWorkspaceTabId(rawTab) : rawTab;
   if (!VALID_WORKSPACE_TABS.has(tab)) return;
   if (isNewWorkspaceDraft && tab !== 'mcp') return;
   if (tab !== currentWorkspaceTab && !(opts && opts.force) && typeof isProfileEditorDirty === 'function' && isProfileEditorDirty()) {
@@ -391,16 +399,21 @@ function setWorkspaceTab(tab, opts){
     discardUnsavedProfileChanges({ skipRender: true });
   }
   const prevTab = currentWorkspaceTab;
-  if (prevTab === 'tool-calls' && tab !== 'tool-calls' && typeof markCallsFeedLeft === 'function') {
-    markCallsFeedLeft();
+  if (prevTab === 'tool-calls' && tab !== 'tool-calls') {
+    if (typeof markCallsFeedLeft === 'function') markCallsFeedLeft();
+    if (typeof markChangedFilesLeft === 'function') markChangedFilesLeft();
   }
   currentWorkspaceTab = tab;
   if (currentView === 'workspace' && !isNewWorkspaceDraft && !(opts && opts.skipHistory)) {
     syncUrlParams(selectedWorkspaceId, tab, { push: true });
   }
   applyViewStateToDom();
-  if (tab === 'tool-calls' && prevTab !== 'tool-calls' && currentToolCallsSection === 'calls' && !callDetailOpen && typeof onCallsFeedRevisited === 'function') {
-    onCallsFeedRevisited();
+  if (tab === 'tool-calls' && prevTab !== 'tool-calls' && !callDetailOpen) {
+    if (currentToolCallsSection === 'calls' && typeof onCallsFeedRevisited === 'function') {
+      onCallsFeedRevisited();
+    } else if (currentToolCallsSection === 'changes' && typeof onChangedFilesRevisited === 'function') {
+      onChangedFilesRevisited();
+    }
   }
   if (tab === 'profiles') {
     if (typeof prevProfilesDrawerKey !== 'undefined') prevProfilesDrawerKey = '';
@@ -410,6 +423,9 @@ function setWorkspaceTab(tab, opts){
     }
     if (typeof syncProfileSelectorMarquees === 'function') syncProfileSelectorMarquees();
     if (typeof refreshProfilesMetaFromApi === 'function') refreshProfilesMetaFromApi();
+  }
+  if (tab === 'backend' && typeof refreshBackendStatus === 'function') {
+    refreshBackendStatus({ force: true });
   }
   if (typeof syncScrollFades === 'function') {
     setTimeout(() => {

@@ -243,7 +243,7 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     let jStat = '';
     const jobDeadline = Date.now() + 5000;
     while (Date.now() < jobDeadline) {
-      jStat = (await app.callTool('background_job', { action: 'status', id: jobId, wait_ms: 0 })).data.result;
+      jStat = (await app.callTool('check_jobs', { id: jobId, wait_ms: 0 })).data.result;
       if (/^JOB_KEYS=/m.test(jStat)) break;
       await new Promise(r => setTimeout(r, 80));
     }
@@ -661,7 +661,7 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     assert.equal(revRes.data.success, true);
     assert.equal(fs.readFileSync(path.join(app.workDir, 'note.txt'), 'utf8'), 'hello world\n');
 
-    // 4. Manual dispatch profile override: runs inactive-profile tools (e.g. node_script under Default), respects overrideProfile: false, and never overrides set_project
+    // 4. Manual dispatch automatically overrides profiles (even if overrideProfile: false is passed) and permanently blocks set_project
     fs.writeFileSync(path.join(app.workDir, 'package.json'), JSON.stringify({ name: 'demo', scripts: { check: 'echo ok' } }), 'utf8');
     const overrideRun = await app.admin('/api/dispatch', {
       method: 'POST',
@@ -671,22 +671,21 @@ describe('dashboard control-plane API, SSE push, granular revert, REPL logs, and
     assert.equal(overrideRun.data.ok, true);
     assert.match(overrideRun.data.text, /check: echo ok/);
 
-    const noOverrideRun = await app.admin('/api/dispatch', {
+    const stillOverrides = await app.admin('/api/dispatch', {
       method: 'POST',
       body: { tool: 'node_script', arguments: { list_only: true }, overrideProfile: false }
     });
-    assert.equal(noOverrideRun.status, 200);
-    assert.equal(noOverrideRun.data.ok, false);
-    assert.equal(noOverrideRun.data.code, 'PROFILE_BLOCKED');
+    assert.equal(stillOverrides.status, 200);
+    assert.equal(stillOverrides.data.ok, true);
+    assert.match(stillOverrides.data.text, /check: echo ok/);
 
-    // set_project cannot be overridden even when overrideProfile: true is explicitly passed
+    // set_project is permanently forbidden via manual dispatch
     const setProjRun = await app.admin('/api/dispatch', {
       method: 'POST',
       body: { tool: 'set_project', arguments: { path: app.workDir }, overrideProfile: true }
     });
-    assert.equal(setProjRun.status, 200);
-    assert.equal(setProjRun.data.ok, false);
-    assert.equal(setProjRun.data.code, 'TOOL_DISABLED');
+    assert.equal(setProjRun.status, 400);
+    assert.equal(setProjRun.data.code, 'DISPATCH_FORBIDDEN');
 
     // Error calls recorded in telemetry use "Tried ..." phrasing
     const dashAfter = (await app.admin('/api/dashboard')).data;

@@ -53,7 +53,7 @@ describe('agent-turn-saving tooling upgrades and bug fixes', () => {
     assert.equal(jsSecond.match.startLine, 5);
   });
 
-  it('background_job(status) defaults wait_ms to 0 (non-blocking) and supports explicit wait_ms to wait for exit', async (t) => {
+  it('check_jobs(id) defaults wait_ms to 0 (non-blocking) and supports explicit wait_ms to wait for exit', async (t) => {
     const { registry } = createTestRegistry(t, { disableShell: false });
     const slowJob = await registry.callToolDetailed('background_job', {
       action: 'start',
@@ -61,11 +61,10 @@ describe('agent-turn-saving tooling upgrades and bug fixes', () => {
     });
     const t0 = Date.now();
     // Omitting wait_ms returns immediately without blocking
-    const inst = await registry.callToolDetailed('background_job', {
-      action: 'status',
+    const inst = await registry.callToolDetailed('check_jobs', {
       id: slowJob.meta.id
     });
-    assert.ok(Date.now() - t0 < 2000, 'default background_job(status) should return immediately');
+    assert.ok(Date.now() - t0 < 2000, 'default check_jobs(id) should return immediately');
     assert.equal(inst.meta.status, 'running');
     assert.equal(inst.meta.waitedMs, undefined);
     await registry.callTool('background_job', { action: 'stop', id: slowJob.meta.id });
@@ -77,7 +76,7 @@ describe('agent-turn-saving tooling upgrades and bug fixes', () => {
     });
     const jobId = fastExit.meta.id;
     assert.ok(jobId);
-    const st = await registry.callToolDetailed('background_job', { action: 'status', id: jobId, wait_ms: 5000 });
+    const st = await registry.callToolDetailed('check_jobs', { id: jobId, wait_ms: 5000 });
     assert.equal(st.meta.status, 'exited');
     assert.equal(st.meta.exitCode, 0);
     assert.match(st.text, /WAIT_EXPLICIT_DONE/);

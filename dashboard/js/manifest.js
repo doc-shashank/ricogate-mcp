@@ -28,6 +28,7 @@ const DASHBOARD_SCRIPTS = [
   'views/drawers.js',
   'views/profiles-cli-drawer.js',
   'views/profiles-editor.js',
+  'views/backends.js',
   'core/events-boot.js'
 ];
 

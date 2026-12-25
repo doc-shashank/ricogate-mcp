@@ -322,7 +322,7 @@ function createMcpRouter({
           (hasBatch && !effReadOnly)
             ? 'Combine edit_files + build/test in a single batch call to save turns'
             : '',
-          'For suspected long-running commands (builds, full test suites, installs, dev servers, watchers), invoke background_job(action: "start") directly instead of calling execute_command and letting it auto-detach. Any foreground command exceeding detach_after_ms (default 20s, max 25s, cannot be disabled) still auto-detaches to background_job; never re-run a detached command — inspect it with background_job(action: "status", id) without wait_ms (non-blocking by default, returns current progress immediately)',
+          'For suspected long-running commands (builds, full test suites, installs, dev servers, watchers), invoke background_job(action: "start") directly instead of calling execute_command and letting it auto-detach. Any foreground command exceeding detach_after_ms (default 20s, max 25s, cannot be disabled) still auto-detaches to background_job; never re-run a detached command — inspect it with check_jobs(id) (read-only, non-blocking by default, returns current progress immediately)',
           'On Windows, pass shell: "powershell" to execute_command when using pipes, regexes, or complex quoting'
         ].filter(Boolean);
         const agentsMdMode = (ws.agentsMdMode === 'inline' || ws.agentsMdMode === 'off') ? ws.agentsMdMode : 'pointer';
@@ -385,7 +385,7 @@ function createMcpRouter({
           serverInfo.websiteUrl = 'https://github.com/doc-shashank/ricogate-mcp';
           serverInfo.icons = getMcpServerIcons(rpcOpts.publicBaseUrl || '');
         }
-        return reply({
+        const initResult = {
           protocolVersion: negotiatedPv,
           capabilities: {
             tools: { listChanged: true },
@@ -394,7 +394,12 @@ function createMcpRouter({
           },
           serverInfo,
           instructions
-        });
+        };
+        if (sessionId && ws.contextFootprint && typeof ws.contextFootprint.recordInitialize === 'function') {
+          const initClientName = (params.clientInfo && typeof params.clientInfo.name === 'string') ? params.clientInfo.name.trim() : '';
+          ws.contextFootprint.recordInitialize(sessionId, { clientName: initClientName, userAgent }, initResult);
+        }
+        return reply(initResult);
       }
       case 'notifications/initialized':
         return null;
@@ -412,7 +417,12 @@ function createMcpRouter({
             return fail(-32602, 'Invalid cursor');
           }
         }
-        return reply({ tools: ws.toolRegistry.toolList(authCtx) });
+        const listedTools = ws.toolRegistry.toolList(authCtx);
+        if (ws.contextFootprint && typeof ws.contextFootprint.recordToolsList === 'function') {
+          const fpKey = sessionId || (authCtx?.clientId ? `client:${authCtx.clientId}` : 'stateless');
+          ws.contextFootprint.recordToolsList(fpKey, listedTools, { userAgent });
+        }
+        return reply({ tools: listedTools });
       }
       case 'tools/call': {
         if (!params || typeof params !== 'object' || Array.isArray(params)) {
@@ -436,16 +446,31 @@ function createMcpRouter({
         const rpcKey = (id !== undefined && id !== null && callSig)
           ? `${authKey}:${typeof id}:${String(id)}:${callSig}`
           : '';
+        const fpKey = sessionId || (authCtx?.clientId ? `client:${authCtx.clientId}` : 'stateless');
+        const recordCallFootprint = (resObj) => {
+          if (ws.contextFootprint && typeof ws.contextFootprint.recordToolCall === 'function') {
+            ws.contextFootprint.recordToolCall(
+              fpKey,
+              params.name,
+              params.arguments,
+              resObj?.content?.[0]?.text || '',
+              !!resObj?.isError,
+              { userAgent }
+            );
+          }
+        };
         if (rpcKey) {
           const existing = ws.telemetry.getRpcEntry(rpcKey);
           if (existing) {
             if (existing.inFlight) {
               pushServerLog('warn', 'server', `Coalesced in-flight duplicate JSON-RPC tools/call id=${String(id)} (${params.name})`, { workspaceId: ws.id });
               const coalescedResult = await existing.promise;
+              recordCallFootprint(coalescedResult);
               return reply(coalescedResult);
             }
             if (sessionId && (Date.now() - existing.ts <= RPC_DEDUP_TTL_MS)) {
               pushServerLog('warn', 'server', `Coalesced duplicate JSON-RPC tools/call id=${String(id)} (${params.name})`, { workspaceId: ws.id });
+              recordCallFootprint(existing.result);
               return reply(existing.result);
             }
           }
@@ -462,8 +487,7 @@ function createMcpRouter({
           || params.name === 'execute'
           || (params.name === 'background_job' && (params.arguments?.action === 'start' || params.arguments?.action === 'stop'))
         );
-        const isCacheableReadTool = READ_ONLY_TOOLS.has(params.name)
-          || (params.name === 'background_job' && params.arguments?.action === 'list');
+        const isCacheableReadTool = READ_ONLY_TOOLS.has(params.name) && params.name !== 'check_jobs';
         const wsPolicyKey = [
           ws.projectRoot || '',
           Array.isArray(ws.extraRoots) ? ws.extraRoots.map(r => `${r.alias}:${r.path}:${r.readOnly ? 1 : 0}`).join(',') : '',
@@ -490,6 +514,7 @@ function createMcpRouter({
                 source,
                 userAgent
               });
+              recordCallFootprint(coalescedResult);
               return reply(coalescedResult);
             }
             if (isCacheableReadTool && ws.projectRoot && progressToken === null && sigHit.result && (Date.now() - sigHit.ts <= CROSS_ID_DEDUP_TTL_MS)) {
@@ -504,11 +529,12 @@ function createMcpRouter({
                 source,
                 userAgent
               });
+              recordCallFootprint(sigHit.result);
               return reply(sigHit.result);
             }
           }
         }
-        if (!isCacheableReadTool && !(params.name === 'background_job' && params.arguments?.action === 'status')) {
+        if (!isCacheableReadTool && params.name !== 'check_jobs') {
           ws.telemetry.clearSigCache();
         }
         const stopProgress = (progressToken !== null && typeof rpcOpts.startProgress === 'function')
@@ -551,16 +577,22 @@ function createMcpRouter({
             ws.telemetry.deleteSigEntry(sigKey);
           }
         }
-        if (!isCacheableReadTool && !(params.name === 'background_job' && params.arguments?.action === 'status')) {
+        if (!isCacheableReadTool && params.name !== 'check_jobs') {
           ws.telemetry.clearSigCache();
         }
+        recordCallFootprint(rpcResult);
         return reply(rpcResult);
       }
       case 'prompts/list': {
         if (authCtx && authCtx.scopes && !scopeAllowsRead(authCtx.scopes)) {
           return fail(-32003, 'Insufficient OAuth scope for prompts/list (requires "mcp:read")');
         }
-        return reply({ prompts: ws.toolRegistry.listPrompts() });
+        const resObj = { prompts: ws.toolRegistry.listPrompts() };
+        if (ws.contextFootprint && typeof ws.contextFootprint.recordOtherPayload === 'function') {
+          const fpKey = sessionId || (authCtx?.clientId ? `client:${authCtx.clientId}` : 'stateless');
+          ws.contextFootprint.recordOtherPayload(fpKey, 'prompts/list', params, resObj, { userAgent });
+        }
+        return reply(resObj);
       }
       case 'prompts/get': {
         if (authCtx && authCtx.scopes && !scopeAllowsRead(authCtx.scopes)) {
@@ -571,6 +603,10 @@ function createMcpRouter({
         }
         try {
           const res = await ws.toolRegistry.getPrompt(params.name, params.arguments);
+          if (ws.contextFootprint && typeof ws.contextFootprint.recordOtherPayload === 'function') {
+            const fpKey = sessionId || (authCtx?.clientId ? `client:${authCtx.clientId}` : 'stateless');
+            ws.contextFootprint.recordOtherPayload(fpKey, 'prompts/get', params, res, { userAgent });
+          }
           return reply(res);
         } catch (err) {
           return fail(-32602, err.message);
@@ -580,13 +616,23 @@ function createMcpRouter({
         if (authCtx && authCtx.scopes && !scopeAllowsRead(authCtx.scopes)) {
           return fail(-32003, 'Insufficient OAuth scope for resources/list (requires "mcp:read")');
         }
-        return reply({ resources: await ws.toolRegistry.listResources() });
+        const resObj = { resources: await ws.toolRegistry.listResources() };
+        if (ws.contextFootprint && typeof ws.contextFootprint.recordOtherPayload === 'function') {
+          const fpKey = sessionId || (authCtx?.clientId ? `client:${authCtx.clientId}` : 'stateless');
+          ws.contextFootprint.recordOtherPayload(fpKey, 'resources/list', params, resObj, { userAgent });
+        }
+        return reply(resObj);
       }
       case 'resources/templates/list': {
         if (authCtx && authCtx.scopes && !scopeAllowsRead(authCtx.scopes)) {
           return fail(-32003, 'Insufficient OAuth scope for resources/templates/list (requires "mcp:read")');
         }
-        return reply({ resourceTemplates: ws.toolRegistry.listResourceTemplates() });
+        const resObj = { resourceTemplates: ws.toolRegistry.listResourceTemplates() };
+        if (ws.contextFootprint && typeof ws.contextFootprint.recordOtherPayload === 'function') {
+          const fpKey = sessionId || (authCtx?.clientId ? `client:${authCtx.clientId}` : 'stateless');
+          ws.contextFootprint.recordOtherPayload(fpKey, 'resources/templates/list', params, resObj, { userAgent });
+        }
+        return reply(resObj);
       }
       case 'resources/read': {
         if (authCtx && authCtx.scopes && !scopeAllowsRead(authCtx.scopes)) {
@@ -597,6 +643,10 @@ function createMcpRouter({
         }
         try {
           const res = await ws.toolRegistry.readResource(params.uri);
+          if (ws.contextFootprint && typeof ws.contextFootprint.recordOtherPayload === 'function') {
+            const fpKey = sessionId || (authCtx?.clientId ? `client:${authCtx.clientId}` : 'stateless');
+            ws.contextFootprint.recordOtherPayload(fpKey, 'resources/read', params, res, { userAgent });
+          }
           return reply(res);
         } catch (err) {
           return fail(-32002, err.message);
@@ -880,6 +930,9 @@ function createMcpRouter({
           userAgent: ua,
           protocolVersion: negotiatedPv
         });
+        if (!sseId && activeWs.contextFootprint && typeof activeWs.contextFootprint.recordInitialize === 'function') {
+          activeWs.contextFootprint.recordInitialize(sessionId, { clientName: clientInfoName, userAgent: ua }, initOut.result);
+        }
       }
       if (!outs.length) {
         if (streamedSse) { try { res.end(); } catch {} return true; }

@@ -169,6 +169,13 @@ const tools = [
 
         await deps.fs.writeFilesAtomically(prepared, ctx);
 
+        let lspDiag = null;
+        if (deps.lsp && typeof deps.lsp.collectPostEditDiagnosticsAsync === 'function') {
+          try {
+            lspDiag = await deps.lsp.collectPostEditDiagnosticsAsync(prepared, ctx?.signal || null);
+          } catch {}
+        }
+
         const addedLines = prepared.reduce((s, f) => s + f.addedLines, 0);
         const removedLines = prepared.reduce((s, f) => s + f.removedLines, 0);
         const linesOut = prepared.map(f => {
@@ -192,7 +199,7 @@ const tools = [
           pruneRecentEditLedger(deps.recentEditLedger, nowMs);
         }
         return {
-          text: linesOut.join('\n'),
+          text: linesOut.join('\n') + (lspDiag && lspDiag.text ? `\n\n${lspDiag.text}` : ''),
           meta: {
             files: prepared.map(f => ({
               path: f.rel,
@@ -201,7 +208,8 @@ const tools = [
               removedLines: f.removedLines
             })),
             addedLines,
-            removedLines
+            removedLines,
+            ...(lspDiag && lspDiag.meta ? { lspDiagnostics: lspDiag.meta } : {})
           }
         };
       });

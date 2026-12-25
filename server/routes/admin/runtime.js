@@ -144,12 +144,21 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
       sendJson(res, 400, { success: false, error: 'Tool name is required' });
       return true;
     }
+    if (toolName === 'set_project') {
+      sendJson(res, 400, {
+        success: false,
+        ok: false,
+        code: 'DISPATCH_FORBIDDEN',
+        error: 'set_project cannot be invoked manually from Dispatch'
+      });
+      return true;
+    }
     const rawArgs = body.arguments;
     if (rawArgs !== undefined && (rawArgs === null || typeof rawArgs !== 'object' || Array.isArray(rawArgs))) {
       sendJson(res, 400, { success: false, error: 'arguments must be a JSON object' });
       return true;
     }
-    const overrideProfile = body.overrideProfile !== false && toolName !== 'set_project';
+    const overrideProfile = true;
     const reqAbort = new AbortController();
     const onResClose = () => { if (!res.writableEnded) reqAbort.abort(); };
     res.once('close', onResClose);

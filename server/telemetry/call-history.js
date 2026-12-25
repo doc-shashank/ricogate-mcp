@@ -10,8 +10,8 @@ const CROSS_ID_DEDUP_TTL_MS = 3000;
 const CROSS_ID_DEDUP_MAX = 200;
 
 const RESULT_PREVIEW_TOOLS = new Set([
-  'execute_command', 'run_preset', 'background_job',
-  'project_summary', 'list_directory', 'find_files', 'git',
+  'execute_command', 'run_preset', 'background_job', 'check_jobs',
+  'project_summary', 'list_directory', 'find_files', 'git', 'lsp',
   'dotnet_build', 'dotnet_test', 'dotnet_format', 'dotnet_project',
   'cargo_check', 'cargo_build', 'cargo_test', 'cargo_lint',
   'node_script', 'node_test', 'node_typecheck',
