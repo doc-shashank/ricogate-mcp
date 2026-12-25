@@ -208,11 +208,149 @@ function getToolCallsSectionLabel(section){
   return found ? found[3] : 'Calls';
 }
 
+function canAnimateCallsSwap(opts){
+  if (opts && opts.immediate) return false;
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function') return false;
+  const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return !reduced;
+}
+
+function formatDetailInlineMeta(ms, ts, opts){
+  const parts = [];
+  if (opts && opts.live) {
+    parts.push('<span id="liveDrawerElapsed">' + esc(formatDurationShort(ms ?? 0)) + '</span>');
+  } else if (ms != null && isFinite(Number(ms))) {
+    parts.push('<span title="' + esc(String(ms) + ' ms') + '">' + esc(formatDurationShort(ms)) + '</span>');
+  }
+  if (ts) {
+    parts.push('<span title="' + esc(formatCallTime(ts)) + '" data-time-ago="' + esc(ts) + '">' + esc(timeAgo(ts)) + '</span>');
+  }
+  if (!parts.length) return '';
+  return '<span class="call-head-inline-meta mono">' + parts.join('<span class="call-head-dot">·</span>') + '</span>';
+}
+
+function syncBatchToggleButton(){
+  if (typeof document === 'undefined') return;
+  const btn = document.getElementById('callDetailBatchToggleBtn');
+  if (!btn) return;
+  const body = document.getElementById('callDetailBody');
+  if (!callDetailOpen || !body) {
+    btn.style.display = 'none';
+    return;
+  }
+  const cards = [...body.querySelectorAll('.batch-step-card')].filter(c => c.style.display !== 'none');
+  if (!cards.length) {
+    btn.style.display = 'none';
+    return;
+  }
+  const allOpen = cards.every(c => !!(c.open || c.hasAttribute('open')));
+  btn.style.display = 'inline-flex';
+  btn.dataset.batchToggleMode = allOpen ? 'collapse' : 'expand';
+  btn.textContent = allOpen ? 'Collapse all' : 'Expand all';
+}
+
+function toggleAllBatchDetailSteps(){
+  if (typeof document === 'undefined') return;
+  const btn = document.getElementById('callDetailBatchToggleBtn');
+  const body = document.getElementById('callDetailBody');
+  if (!btn || !body) return;
+  const expand = (btn.dataset?.batchToggleMode || btn.getAttribute('data-batch-toggle-mode')) !== 'collapse';
+  body.querySelectorAll('.batch-step-card').forEach(card => {
+    if (card.style.display === 'none') return;
+    card.open = expand;
+  });
+  if (expand && typeof syncAllSplitDiffHeights === 'function') syncAllSplitDiffHeights();
+  syncBatchToggleButton();
+}
+
+function isOnToolCallsFeedPage(){
+  return currentView === 'workspace'
+    && currentWorkspaceTab === 'tool-calls'
+    && currentToolCallsSection === 'calls'
+    && !(typeof document !== 'undefined' && document.hidden);
+}
+
+function markCallsFeedLeft(){
+  if (!callsTableHydrated) return;
+  if (!callsFeedLeftAt) {
+    callsFeedLeftAt = Date.now();
+  }
+}
+
+function refreshCallsFeedWithLoadingTransition(opts){
+  const seq = ++callsFeedRefreshSeq;
+  if (callsFeedLoadingTimer) {
+    clearTimeout(callsFeedLoadingTimer);
+    callsFeedLoadingTimer = null;
+  }
+  clearCallsRenderQueue();
+  callsFeedLeftAt = 0;
+
+  const canAnim = canAnimateCallsSwap(opts) && typeof document !== 'undefined';
+  const scrollEl = typeof document !== 'undefined' ? document.getElementById('callsFeedScroll') : null;
+  const loadingEl = typeof document !== 'undefined' ? document.getElementById('callsFeedLoading') : null;
+  if (!canAnim || !scrollEl || !loadingEl) {
+    callsFeedDirtyWhileAway = false;
+    callsFeedIsReloading = false;
+    if (loadingEl) loadingEl.hidden = true;
+    if (scrollEl) scrollEl.classList.remove('is-fading-out', 'is-fading-in');
+    if (lastDashboard || latestCallsDashboard) {
+      prevCallsKey = '';
+      renderCallsTable(lastDashboard || latestCallsDashboard, { flushAll: true, suppressShimmers: true });
+    }
+    if (typeof tick === 'function' && !(opts && opts.skipTick)) tick();
+    return;
+  }
+
+  callsFeedIsReloading = true;
+  scrollEl.classList.remove('is-fading-in');
+  scrollEl.classList.add('is-fading-out');
+
+  callsFeedLoadingTimer = setTimeout(() => {
+    callsFeedLoadingTimer = null;
+    if (seq !== callsFeedRefreshSeq) return;
+    loadingEl.hidden = false;
+    const minDwell = new Promise(r => setTimeout(r, 170));
+    const fetchFresh = (typeof tick === 'function' && !(opts && opts.skipTick))
+      ? Promise.resolve(tick()).catch(() => {})
+      : Promise.resolve();
+    Promise.all([minDwell, fetchFresh]).then(() => {
+      if (seq !== callsFeedRefreshSeq) return;
+      callsFeedDirtyWhileAway = false;
+      callsFeedIsReloading = false;
+      const snap = lastDashboard || latestCallsDashboard;
+      if (snap) {
+        prevCallsKey = '';
+        renderCallsTable(snap, { flushAll: true, suppressShimmers: true });
+      }
+      loadingEl.hidden = true;
+      scrollEl.classList.remove('is-fading-out');
+      void scrollEl.offsetWidth;
+      scrollEl.classList.add('is-fading-in');
+      if (typeof syncScrollFades === 'function') syncScrollFades();
+    });
+  }, 125);
+}
+
+function onCallsFeedRevisited(opts){
+  if (!callsFeedLeftAt) return;
+  const awayMs = Date.now() - callsFeedLeftAt;
+  const shouldShowLoading = callsFeedDirtyWhileAway || awayMs >= 1500 || !!(opts && opts.forceLoading);
+  callsFeedLeftAt = 0;
+  if (shouldShowLoading) {
+    refreshCallsFeedWithLoadingTransition(opts);
+  }
+}
+
 function setToolCallsSection(section){
+  const prevSection = currentToolCallsSection;
   const next = VALID_TOOL_CALLS_SECTIONS.has(section) ? section : 'calls';
+  if (prevSection === 'calls' && next !== 'calls') {
+    markCallsFeedLeft();
+  }
   currentToolCallsSection = next;
   if (callDetailOpen) {
-    closeCallDetail({ skipRestore: true, skipScrollRestore: true });
+    closeCallDetail({ skipRestore: true, skipScrollRestore: true, immediate: true });
   }
   if (typeof document === 'undefined') return;
   for (const [key, btnId, panelId] of TOOL_CALLS_SECTIONS) {
@@ -227,6 +365,9 @@ function setToolCallsSection(section){
       panel.classList.toggle('is-active', isAct);
       panel.hidden = !isAct;
     }
+  }
+  if (next === 'calls' && prevSection !== 'calls') {
+    onCallsFeedRevisited();
   }
   if (next === 'jobs' && typeof jobsPendingScrollToBottom !== 'undefined' && jobsPendingScrollToBottom) {
     jobsPendingScrollToBottom = false;
@@ -243,21 +384,35 @@ function setToolCallsSection(section){
 function getNavigableCallEntries(){
   const d = lastDashboard;
   if (!d) return [];
-  const activeCalls = Array.isArray(d.inFlightCalls) ? d.inFlightCalls : [];
-  const recentCalls = Array.isArray(d.recentCalls) ? d.recentCalls : [];
-  const filteredActive = filterRecentCalls(activeCalls.map(c => ({ ...c, ok: true })), callsFilterMode, callsSearchQuery);
+  const activeCalls = expandBatchReadFeedCalls(Array.isArray(d.inFlightCalls) ? d.inFlightCalls : [], true);
+  const recentCalls = expandBatchReadFeedCalls(Array.isArray(d.recentCalls) ? d.recentCalls : [], false);
+  const filteredActive = filterRecentCalls(activeCalls.map(c => ({ ...c, ok: c.running ? true : c.ok })), callsFilterMode, callsSearchQuery);
   const filteredDone = filterRecentCalls(recentCalls, callsFilterMode, callsSearchQuery);
   const out = [];
   const seen = new Set();
   for (const c of filteredActive) {
-    if (!c || c.id == null || seen.has(c.id)) continue;
-    seen.add(c.id);
-    out.push({ id: c.id, live: true, workspaceId: c.workspaceId || selectedWorkspaceId });
+    if (!c || c.id == null) continue;
+    const key = c._flatKey || String(c.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: c._flatBatchStep ? c._parentCallId : c.id,
+      stepIndex: c._flatBatchStep ? c._stepIndex : null,
+      live: true,
+      workspaceId: c.workspaceId || selectedWorkspaceId
+    });
   }
   for (const c of filteredDone) {
-    if (!c || c.id == null || seen.has(c.id)) continue;
-    seen.add(c.id);
-    out.push({ id: c.id, live: false, workspaceId: c.workspaceId || selectedWorkspaceId });
+    if (!c || c.id == null) continue;
+    const key = c._flatKey || String(c.id);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      id: c._flatBatchStep ? c._parentCallId : c.id,
+      stepIndex: c._flatBatchStep ? c._stepIndex : null,
+      live: false,
+      workspaceId: c.workspaceId || selectedWorkspaceId
+    });
   }
   return out;
 }
@@ -274,7 +429,8 @@ function syncCallDetailNav(){
     return;
   }
   const entries = getNavigableCallEntries();
-  const idx = entries.findIndex(e => String(e.id) === String(callDetailTargetId));
+  const targetStep = callDetailStepIndex != null ? Number(callDetailStepIndex) : null;
+  const idx = entries.findIndex(e => String(e.id) === String(callDetailTargetId) && (e.stepIndex ?? null) === targetStep);
   if (entries.length < 2 || idx < 0) {
     navEl.style.display = 'none';
     return;
@@ -288,24 +444,34 @@ function syncCallDetailNav(){
 function stepCallDetail(delta){
   if (!callDetailOpen || (callDetailKind !== 'call' && callDetailKind !== 'live-call')) return;
   const entries = getNavigableCallEntries();
-  const idx = entries.findIndex(e => String(e.id) === String(callDetailTargetId));
+  const targetStep = callDetailStepIndex != null ? Number(callDetailStepIndex) : null;
+  const idx = entries.findIndex(e => String(e.id) === String(callDetailTargetId) && (e.stepIndex ?? null) === targetStep);
   if (idx < 0) return;
   const nextIdx = idx + Number(delta || 0);
   if (nextIdx < 0 || nextIdx >= entries.length) return;
   const target = entries[nextIdx];
-  if (target.live) openLiveCall(target.id, { workspaceId: target.workspaceId });
-  else openCallDetail(target.id, { workspaceId: target.workspaceId });
+  const stepOpts = {
+    workspaceId: target.workspaceId,
+    ...(target.stepIndex != null ? { stepIndex: target.stepIndex } : {})
+  };
+  if (target.live) openLiveCall(target.id, stepOpts);
+  else openCallDetail(target.id, stepOpts);
 }
 
 function enterCallDetailStage(kind, targetId, opts){
   if (typeof document === 'undefined') return;
+  if (callDetailTransitionTimer) {
+    clearTimeout(callDetailTransitionTimer);
+    callDetailTransitionTimer = null;
+  }
   if (typeof isDrawerOpen === 'function' && isDrawerOpen('consoleDrawer') && typeof closeConsoleDrawer === 'function') {
     closeConsoleDrawer();
   }
   if (currentView === 'workspace' && currentWorkspaceTab !== 'tool-calls' && typeof setWorkspaceTab === 'function') {
     setWorkspaceTab('tool-calls');
   }
-  if (!callDetailOpen) {
+  const wasOpen = !!callDetailOpen;
+  if (!wasOpen) {
     callDetailReturnSection = (opts && opts.returnSection && VALID_TOOL_CALLS_SECTIONS.has(opts.returnSection))
       ? opts.returnSection
       : (VALID_TOOL_CALLS_SECTIONS.has(currentToolCallsSection) ? currentToolCallsSection : 'calls');
@@ -315,9 +481,16 @@ function enterCallDetailStage(kind, targetId, opts){
   callDetailOpen = true;
   callDetailKind = kind;
   callDetailTargetId = targetId;
+  callDetailStepIndex = (opts && opts.stepIndex != null) ? Number(opts.stepIndex) : null;
 
-  const backLabel = document.getElementById('callDetailBackLabel');
-  if (backLabel) backLabel.textContent = getToolCallsSectionLabel(callDetailReturnSection);
+  const backBtn = document.getElementById('callDetailBackBtn');
+  if (backBtn) {
+    const retLbl = getToolCallsSectionLabel(callDetailReturnSection);
+    backBtn.title = 'Back to ' + retLbl + ' (Esc)';
+    backBtn.setAttribute('aria-label', 'Back to ' + retLbl);
+  }
+  const batchTogBtn = document.getElementById('callDetailBatchToggleBtn');
+  if (batchTogBtn) batchTogBtn.style.display = 'none';
 
   for (const [key, btnId, panelId] of TOOL_CALLS_SECTIONS) {
     const isRet = key === callDetailReturnSection;
@@ -334,14 +507,33 @@ function enterCallDetailStage(kind, targetId, opts){
     }
   }
   const callsCard = document.getElementById('callsCard');
-  if (callsCard) callsCard.classList.add('is-detail');
   const feedView = document.getElementById('callsFeedView');
-  if (feedView) feedView.hidden = true;
   const view = document.getElementById('callDetailView');
-  if (view) {
-    view.hidden = false;
-    view.classList.add('is-active');
-    view.setAttribute('aria-hidden', 'false');
+
+  const commitShowDetail = () => {
+    if (callsCard) callsCard.classList.add('is-detail');
+    if (feedView) {
+      feedView.classList.remove('is-fading-out', 'is-fading-in');
+      feedView.hidden = true;
+    }
+    if (view) {
+      view.classList.remove('is-fading-out');
+      view.hidden = false;
+      view.classList.add('is-active');
+      view.setAttribute('aria-hidden', 'false');
+    }
+  };
+
+  if (!wasOpen && canAnimateCallsSwap(opts) && feedView && !feedView.hidden) {
+    feedView.classList.remove('is-fading-in');
+    feedView.classList.add('is-fading-out');
+    callDetailTransitionTimer = setTimeout(() => {
+      callDetailTransitionTimer = null;
+      if (!callDetailOpen) return;
+      commitShowDetail();
+    }, 115);
+  } else {
+    commitShowDetail();
   }
   syncCallDetailNav();
 }
@@ -384,7 +576,11 @@ async function openLiveCall(id, opts){
   stopDrawerPoll();
   const seq = ++callDrawerOpenSeq;
   const reqWsId = (opts && opts.workspaceId) || '';
-  enterCallDetailStage('live-call', id, { returnSection: (opts && opts.returnSection) || 'calls' });
+  const reqStepIndex = (opts && opts.stepIndex != null) ? Number(opts.stepIndex) : null;
+  enterCallDetailStage('live-call', id, {
+    returnSection: (opts && opts.returnSection) || 'calls',
+    stepIndex: reqStepIndex
+  });
   const titleEl = document.getElementById('callDetailTitle');
   const headActions = document.getElementById('callDetailHeadActions');
   const headMeta = document.getElementById('callDetailHeaderMeta');
@@ -401,35 +597,85 @@ async function openLiveCall(id, opts){
     if (!r.ok) throw new Error(d.error || 'Not found');
     const resolvedWsId = d.workspaceId || reqWsId || selectedWorkspaceId;
     if (d.detachedJobId) return openJobLogs(d.detachedJobId, resolvedWsId);
-    if (!d.running) return openCallDetail(id, { workspaceId: resolvedWsId });
-
-    const labels = (lastDashboard && lastDashboard.toolLabels) || {};
-    const canonicalName = labels[d.tool] || d.tool;
-    if (titleEl) {
-      const rawSuffix = canonicalName !== d.tool
-        ? '<span class="call-head-raw mono" title="' + esc(d.tool) + '">· ' + esc(d.tool) + '</span>'
-        : '';
-      titleEl.innerHTML =
-        toolIconSvg(d.tool) +
-        '<strong class="call-head-name" title="' + esc(canonicalName) + '">' + esc(canonicalName) + '</strong>' +
-        rawSuffix;
-    }
-    if (headActions) headActions.innerHTML = '';
-    if (headMeta) {
-      const timeMeta = d.ts
-        ? '<span>·</span><span title="' + esc(formatCallTime(d.ts)) + '" data-time-ago="' + esc(d.ts) + '">' + esc(timeAgo(d.ts)) + '</span>'
-        : '';
-      headMeta.innerHTML =
-        '<div class="call-head-meta">' +
-        '<span>#' + d.id + '</span><span>·</span>' +
-        '<span class="pill run" id="liveDrawerStatus">' + spinnerIconSvg() + '<span>running</span></span><span>·</span>' +
-        '<span id="liveDrawerElapsed">' + esc(formatDurationShort(d.elapsedMs ?? 0)) + '</span>' +
-        timeMeta +
-        '</div>';
-    }
+    if (!d.running) return openCallDetail(id, { workspaceId: resolvedWsId, ...(reqStepIndex != null ? { stepIndex: reqStepIndex } : {}) });
 
     let parsedArgs = null;
     try { parsedArgs = JSON.parse(d.args || '{}'); } catch (e) {}
+    const labels = (lastDashboard && lastDashboard.toolLabels) || {};
+    const isFlatLiveStep = reqStepIndex != null && d.tool === 'batch_read';
+    const findLiveStep = (payload) => {
+      const liveArr = Array.isArray(payload && payload.liveSteps) ? payload.liveSteps : [];
+      const found = liveArr.find(s => s && Number(s.index) === reqStepIndex);
+      if (found) return found;
+      const planned = Array.isArray(parsedArgs && parsedArgs.calls) ? parsedArgs.calls[reqStepIndex - 1] : null;
+      return planned ? { index: reqStepIndex, tool: planned.tool, running: true, status: 'running', argsObj: planned.arguments || {} } : null;
+    };
+
+    if (isFlatLiveStep) {
+      const st = findLiveStep(d);
+      const stTool = (st && st.tool) || d.tool;
+      const stCanonical = labels[stTool] || stTool;
+      const stRunning = !st || !!(st.running || st.status === 'running');
+      if (titleEl) {
+        titleEl.innerHTML =
+          toolIconSvg(stTool, (!stRunning && st && st.ok === false) ? 'ico-err' : '') +
+          '<strong class="call-head-name" title="' + esc(stCanonical) + '">' + esc(stCanonical) + '</strong>' +
+          formatDetailInlineMeta(stRunning ? (d.elapsedMs ?? 0) : st.ms, d.ts, { live: stRunning });
+      }
+      if (headActions) headActions.innerHTML = '';
+      if (headMeta) {
+        headMeta.innerHTML = stRunning
+          ? '<div class="call-head-meta"><span class="pill run" id="liveDrawerStatus">' + spinnerIconSvg() + '<span>running</span></span></div>'
+          : (st && st.ok === false ? '<div class="call-head-meta"><span class="pill err">ERROR</span></div>' : '');
+      }
+      const stArgs = (st && (st.argsObj || st.args)) || {};
+      const structured = !isBatchToolName(stTool) ? renderStructuredArgs(stTool, stArgs, st?.meta || null) : '';
+      const fallbackSummaryHtml = (!structured && st && st.summary) ? detailRow('Summary', st.summary) : '';
+      const errHtml = (st && !stRunning && st.ok === false && st.error) ? detailTextareaRow('Error', st.error, { variant: 'err', wrap: true, copyable: true }) : '';
+      body.innerHTML = errHtml + fallbackSummaryHtml + structured +
+        renderTechnicalDetailsFooter({ ...d, args: JSON.stringify(stArgs) }, {
+          showRawJson: shouldShowRawJsonArgs(stTool, stArgs, JSON.stringify(stArgs)),
+          extraMetaItems: [{ k: 'Batch Call', v: 'batch_read #' + d.id + ' (step ' + reqStepIndex + ')' }]
+        });
+      syncBatchToggleButton();
+      syncCallDetailNav();
+      let inFlight = false;
+      const poll = async () => {
+        if (seq !== callDrawerOpenSeq || document.hidden || inFlight || !activeDrawerPoll || activeDrawerPoll.kind !== 'live-call' || activeDrawerPoll.targetId !== id) return;
+        inFlight = true;
+        try {
+          const pr = await apiFetch(withCallWsQuery('/api/call-details?id=' + encodeURIComponent(id), resolvedWsId));
+          if (seq !== callDrawerOpenSeq || !activeDrawerPoll || activeDrawerPoll.kind !== 'live-call' || activeDrawerPoll.targetId !== id) return;
+          const pd = await pr.json();
+          if (seq !== callDrawerOpenSeq || !activeDrawerPoll || activeDrawerPoll.kind !== 'live-call' || activeDrawerPoll.targetId !== id) return;
+          if (!pr.ok) { stopDrawerPoll(); return; }
+          const nextWsId = pd.workspaceId || resolvedWsId;
+          if (!pd.running) { stopDrawerPoll(); return openCallDetail(id, { workspaceId: nextWsId, stepIndex: reqStepIndex }); }
+          const elEl = document.getElementById('liveDrawerElapsed');
+          if (elEl) elEl.textContent = formatDurationShort(pd.elapsedMs ?? 0);
+        } catch {} finally {
+          inFlight = false;
+        }
+      };
+      activeDrawerPoll = { kind: 'live-call', targetId: id, poll, timer: setInterval(poll, 600) };
+      return;
+    }
+
+    const canonicalName = labels[d.tool] || d.tool;
+    if (titleEl) {
+      titleEl.innerHTML =
+        toolIconSvg(d.tool) +
+        '<strong class="call-head-name" title="' + esc(canonicalName) + '">' + esc(canonicalName) + '</strong>' +
+        formatDetailInlineMeta(d.elapsedMs ?? 0, d.ts, { live: true });
+    }
+    if (headActions) headActions.innerHTML = '';
+    if (headMeta) {
+      headMeta.innerHTML =
+        '<div class="call-head-meta">' +
+        '<span class="pill run" id="liveDrawerStatus">' + spinnerIconSvg() + '<span>running</span></span>' +
+        '</div>';
+    }
+
     const isLiveBatch = isBatchToolName(d.tool);
     const makeLiveBatchKey = (payload) => {
       const steps = Array.isArray(payload && payload.liveSteps) ? payload.liveSteps : [];
@@ -442,7 +688,7 @@ async function openLiveCall(id, opts){
           s?.error ? '1' : '0'
         ].join(':')).join(',');
     };
-    const renderLiveBatchHtml = (payload, preservedOpenIndices, activeFilter) => {
+    const renderLiveBatchHtml = (payload, preservedOpenIndices) => {
       const liveSteps = Array.isArray(payload && payload.liveSteps) ? payload.liveSteps : [];
       const totalSteps = (payload && payload.totalSteps != null)
         ? Number(payload.totalSteps)
@@ -455,13 +701,12 @@ async function openLiveCall(id, opts){
         liveSteps,
         totalSteps,
         elapsedMs: (payload && payload.elapsedMs) ?? 0,
-        preservedOpenIndices,
-        activeFilter
+        preservedOpenIndices
       });
     };
     let liveBatchKey = isLiveBatch ? makeLiveBatchKey(d) : '';
     const structured = isLiveBatch
-      ? ('<div id="liveBatchStepsContainer">' + renderLiveBatchHtml(d, null, 'all') + '</div>')
+      ? ('<div id="liveBatchStepsContainer">' + renderLiveBatchHtml(d, null) + '</div>')
       : renderStructuredArgs(d.tool, parsedArgs, null);
     const fallbackSummaryHtml = (!structured && d.summary) ? detailRow('Summary', d.summary) : '';
     const techFooterHtml = renderTechnicalDetailsFooter(d, {
@@ -477,6 +722,7 @@ async function openLiveCall(id, opts){
       '<div class="v"><textarea id="liveLogOutput" class="detail-textarea mono wrap" readonly rows="' + liveLogRows + '" spellcheck="false">' +
       esc(lastOutput || '(waiting for output…)') + '</textarea></div></div>' +
       techFooterHtml;
+    syncBatchToggleButton();
 
     const initTa = document.getElementById('liveLogOutput');
     if (initTa) initTa.scrollTop = initTa.scrollHeight;
@@ -507,10 +753,9 @@ async function openLiveCall(id, opts){
                 if (Number.isInteger(idx) && idx > 0) preservedOpen.add(idx);
               }
             });
-            const activeFilterBtn = container.querySelector('button[data-batch-filter].is-active');
-            const activeFilter = activeFilterBtn ? (activeFilterBtn.dataset?.batchFilter || activeFilterBtn.getAttribute('data-batch-filter') || 'all') : 'all';
             liveBatchKey = nextBatchKey;
-            container.innerHTML = renderLiveBatchHtml(pd, preservedOpen, activeFilter);
+            container.innerHTML = renderLiveBatchHtml(pd, preservedOpen);
+            syncBatchToggleButton();
           }
         }
         const nextOut = pd.output || '';
@@ -539,6 +784,7 @@ async function openLiveCall(id, opts){
     if (headActions) headActions.innerHTML = '';
     if (headMeta) headMeta.innerHTML = '';
     body.innerHTML = detailTextareaRow('Details', e.message, { variant: 'err', wrap: true });
+    syncBatchToggleButton();
   }
 }
 
@@ -546,8 +792,12 @@ async function openCallDetail(id, opts){
   stopDrawerPoll();
   const seq = ++callDrawerOpenSeq;
   const reqWsId = (opts && opts.workspaceId) || '';
+  const reqStepIndex = (opts && opts.stepIndex != null) ? Number(opts.stepIndex) : null;
   currentCallDetailData = null;
-  enterCallDetailStage('call', id, { returnSection: (opts && opts.returnSection) || 'calls' });
+  enterCallDetailStage('call', id, {
+    returnSection: (opts && opts.returnSection) || 'calls',
+    stepIndex: reqStepIndex
+  });
   const titleEl = document.getElementById('callDetailTitle');
   const headActions = document.getElementById('callDetailHeadActions');
   const headMeta = document.getElementById('callDetailHeaderMeta');
@@ -563,19 +813,73 @@ async function openCallDetail(id, opts){
     if (seq !== callDrawerOpenSeq) return;
     if (!r.ok) throw new Error(d.error || 'Not found');
     const resolvedWsId = d.workspaceId || reqWsId || selectedWorkspaceId;
-    if (d.running) return openLiveCall(id, { workspaceId: resolvedWsId });
+    if (d.running) return openLiveCall(id, { workspaceId: resolvedWsId, ...(reqStepIndex != null ? { stepIndex: reqStepIndex } : {}) });
     currentCallDetailData = { ...d, workspaceId: resolvedWsId };
 
     const labels = (lastDashboard && lastDashboard.toolLabels) || {};
+
+    if (reqStepIndex != null && Array.isArray(d.meta?.steps)) {
+      const step = d.meta.steps.find(s => s && Number(s.index) === reqStepIndex);
+      if (step) {
+        const stepTool = step.tool || d.tool;
+        const stepCanonical = labels[stepTool] || stepTool;
+        const stepOk = !step.skipped && step.ok !== false;
+        const stepArgs = (step.args && typeof step.args === 'object') ? step.args : {};
+        const stepArgsStr = JSON.stringify(stepArgs);
+        let stepOutput = typeof step.output === 'string' ? step.output : '';
+        if (!stepOutput && stepOk && typeof d.result === 'string' && d.result) {
+          const parsedFallbacks = parseBatchStepOutputs(d.result);
+          stepOutput = parsedFallbacks[reqStepIndex] || '';
+        }
+        if (titleEl) {
+          titleEl.innerHTML =
+            toolIconSvg(stepTool, stepOk ? '' : 'ico-err') +
+            '<strong class="call-head-name" title="' + esc(stepCanonical) + '">' + esc(stepCanonical) + '</strong>' +
+            formatDetailInlineMeta(step.ms, d.ts);
+        }
+        if (headActions) headActions.innerHTML = '';
+        if (headMeta) {
+          headMeta.innerHTML = stepOk ? '' : '<div class="call-head-meta"><span class="pill err">ERROR</span></div>';
+        }
+        const structured = !isBatchToolName(stepTool)
+          ? renderStructuredArgs(stepTool, stepArgs, step.meta, { ok: stepOk, result: stepOutput })
+          : '';
+        const resultHtml = stepOk && stepOutput
+          ? renderToolResult({ ok: true, tool: stepTool, meta: step.meta, result: stepOutput })
+          : '';
+        const showRawJson = shouldShowRawJsonArgs(stepTool, stepArgs, stepArgsStr);
+        const errorHtml = stepOk ? '' : detailTextareaRow('Error', step.error || '(no error message)', { variant: 'err', wrap: true, copyable: true });
+        const fallbackSummaryHtml = (!structured && step.summary) ? detailRow('Summary', step.summary) : '';
+        const rawResponse = (stepOk && !resultHtml && stepOutput) ? stepOutput : '';
+        const totalSteps = d.meta.totalCount || d.meta.steps.length;
+        const techFooterHtml = renderTechnicalDetailsFooter({
+          ...d,
+          ms: step.ms,
+          args: stepArgsStr
+        }, {
+          showRawJson,
+          rawResponse,
+          open: !structured && !resultHtml && !errorHtml,
+          extraMetaItems: [{ k: 'Batch Call', v: (d.tool || 'batch_read') + ' #' + d.id + ' (step ' + step.index + '/' + totalSteps + ')' }]
+        });
+        body.innerHTML = errorHtml + fallbackSummaryHtml + structured + resultHtml + techFooterHtml;
+        syncBatchToggleButton();
+        syncCallDetailNav();
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => syncAllSplitDiffHeights());
+        } else {
+          syncAllSplitDiffHeights();
+        }
+        return;
+      }
+    }
+
     const canonicalName = labels[d.tool] || d.tool;
     if (titleEl) {
-      const rawSuffix = canonicalName !== d.tool
-        ? '<span class="call-head-raw mono" title="' + esc(d.tool) + '">· ' + esc(d.tool) + '</span>'
-        : '';
       titleEl.innerHTML =
         toolIconSvg(d.tool, d.ok ? '' : 'ico-err') +
         '<strong class="call-head-name" title="' + esc(canonicalName) + '">' + esc(canonicalName) + '</strong>' +
-        rawSuffix;
+        formatDetailInlineMeta(d.ms, d.ts);
     }
     if (headActions) {
       if (d.reverted) {
@@ -595,20 +899,14 @@ async function openCallDetail(id, opts){
       }
     }
     if (headMeta) {
-      const statusPill = '<span class="pill ' + (d.ok ? 'ok' : 'err') + '">' + (d.ok ? 'OK' : 'ERROR') + '</span>';
-      const timeMeta = d.ts
-        ? '<span>·</span><span title="' + esc(formatCallTime(d.ts)) + '" data-time-ago="' + esc(d.ts) + '">' + esc(timeAgo(d.ts)) + '</span>'
+      const metaBits = [];
+      if (!d.ok) metaBits.push('<span class="pill err">ERROR</span>');
+      if (!d.reverted && d.partialReverted) {
+        metaBits.push('<span class="pill info">reverted ' + esc(d.revertedCount) + '/' + esc(d.totalEntryCount) + '</span>');
+      }
+      headMeta.innerHTML = metaBits.length
+        ? '<div class="call-head-meta">' + metaBits.join('<span>·</span>') + '</div>'
         : '';
-      const revPill = (!d.reverted && d.partialReverted)
-        ? '<span>·</span><span class="pill info">reverted ' + esc(d.revertedCount) + '/' + esc(d.totalEntryCount) + '</span>'
-        : '';
-      headMeta.innerHTML =
-        '<div class="call-head-meta">' +
-        '<span>#' + d.id + '</span><span>·</span>' +
-        statusPill + '<span>·</span>' +
-        '<span title="' + esc(String(d.ms ?? 0) + ' ms') + '">' + esc(formatDurationShort(d.ms ?? 0)) + '</span>' +
-        timeMeta + revPill +
-        '</div>';
     }
 
     let parsedArgs = null;
@@ -638,6 +936,7 @@ async function openCallDetail(id, opts){
       structured +
       resultHtml +
       techFooterHtml;
+    syncBatchToggleButton();
     syncCallDetailNav();
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => syncAllSplitDiffHeights());
@@ -650,6 +949,7 @@ async function openCallDetail(id, opts){
       if (targetStep) {
         targetStep.open = true;
         targetStep.classList.add('is-focused');
+        syncBatchToggleButton();
         requestAnimationFrame(() => {
           try { targetStep.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {}
         });
@@ -662,50 +962,79 @@ async function openCallDetail(id, opts){
     if (headActions) headActions.innerHTML = '';
     if (headMeta) headMeta.innerHTML = '';
     body.innerHTML = detailTextareaRow('Details', e.message, { variant: 'err', wrap: true });
+    syncBatchToggleButton();
   }
 }
 
 function closeCallDetail(opts){
   callDrawerOpenSeq++;
   stopDrawerPoll();
+  if (callDetailTransitionTimer) {
+    clearTimeout(callDetailTransitionTimer);
+    callDetailTransitionTimer = null;
+  }
   callDetailOpen = false;
   callDetailKind = '';
   callDetailTargetId = null;
+  callDetailStepIndex = null;
   currentCallDetailData = null;
   if (typeof document === 'undefined') return;
   const callsCard = document.getElementById('callsCard');
-  if (callsCard) callsCard.classList.remove('is-detail');
   const feedView = document.getElementById('callsFeedView');
-  if (feedView) feedView.hidden = false;
   const view = document.getElementById('callDetailView');
-  if (view) {
-    view.classList.remove('is-active');
-    view.hidden = true;
-    view.setAttribute('aria-hidden', 'true');
-  }
   const navEl = document.getElementById('callDetailNav');
+  const batchTogBtn = document.getElementById('callDetailBatchToggleBtn');
   if (navEl) navEl.style.display = 'none';
-  if (!(opts && opts.skipRestore)) {
-    const targetSec = VALID_TOOL_CALLS_SECTIONS.has(callDetailReturnSection) ? callDetailReturnSection : currentToolCallsSection;
-    currentToolCallsSection = VALID_TOOL_CALLS_SECTIONS.has(targetSec) ? targetSec : 'calls';
-    for (const [key, btnId, panelId] of TOOL_CALLS_SECTIONS) {
-      const isAct = key === currentToolCallsSection;
-      const btn = document.getElementById(btnId);
-      if (btn) {
-        btn.classList.toggle('is-active', isAct);
-        btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
-      }
-      const panel = document.getElementById(panelId);
-      if (panel) {
-        panel.classList.toggle('is-active', isAct);
-        panel.hidden = !isAct;
+  if (batchTogBtn) batchTogBtn.style.display = 'none';
+
+  const commitClose = (animateFeedIn) => {
+    if (callsCard) callsCard.classList.remove('is-detail');
+    if (feedView) {
+      feedView.classList.remove('is-fading-out', 'is-fading-in');
+      feedView.hidden = false;
+      if (animateFeedIn) {
+        void feedView.offsetWidth;
+        feedView.classList.add('is-fading-in');
       }
     }
-    if (currentToolCallsSection === 'calls' && !(opts && opts.skipScrollRestore)) {
-      const callsScroll = document.querySelector('#callsCard .scroll-box');
-      if (callsScroll) callsScroll.scrollTop = callDetailSavedScrollTop || 0;
+    if (view) {
+      view.classList.remove('is-active', 'is-fading-out');
+      view.hidden = true;
+      view.setAttribute('aria-hidden', 'true');
     }
-    if (typeof syncScrollFades === 'function') syncScrollFades();
+    if (!(opts && opts.skipRestore)) {
+      const targetSec = VALID_TOOL_CALLS_SECTIONS.has(callDetailReturnSection) ? callDetailReturnSection : currentToolCallsSection;
+      currentToolCallsSection = VALID_TOOL_CALLS_SECTIONS.has(targetSec) ? targetSec : 'calls';
+      for (const [key, btnId, panelId] of TOOL_CALLS_SECTIONS) {
+        const isAct = key === currentToolCallsSection;
+        const btn = document.getElementById(btnId);
+        if (btn) {
+          btn.classList.toggle('is-active', isAct);
+          btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        }
+        const panel = document.getElementById(panelId);
+        if (panel) {
+          panel.classList.toggle('is-active', isAct);
+          panel.hidden = !isAct;
+        }
+      }
+      if (currentToolCallsSection === 'calls' && !(opts && opts.skipScrollRestore)) {
+        const callsScroll = document.querySelector('#callsCard .scroll-box');
+        if (callsScroll) callsScroll.scrollTop = callDetailSavedScrollTop || 0;
+      }
+      if (typeof syncScrollFades === 'function') syncScrollFades();
+    }
+  };
+
+  if (!(opts && opts.skipRestore) && canAnimateCallsSwap(opts) && view && !view.hidden) {
+    view.classList.add('is-fading-out');
+    callDetailTransitionTimer = setTimeout(() => {
+      callDetailTransitionTimer = null;
+      if (callDetailOpen) return;
+      commitClose(true);
+    }, 115);
+  } else {
+    commitClose(false);
   }
 }
 
@@ -1096,20 +1425,37 @@ function scheduleCallsRenderQueueDrain(){
   callsRenderQueueTimer = setTimeout(flushNextQueuedCall, delay);
 }
 
+function feedEntryKey(c){
+  if (!c) return '';
+  return c._flatKey || String(c.id);
+}
+
+function compareFeedEntryKeys(a, b){
+  const parse = (k) => {
+    const m = String(k || '').match(/^call:(\d+):s(\d+)$/);
+    if (m) return [Number(m[1]), Number(m[2])];
+    return [Number(k) || 0, 0];
+  };
+  const pa = parse(a);
+  const pb = parse(b);
+  return (pa[0] - pb[0]) || (pa[1] - pb[1]);
+}
+
 function renderCallsTable(d, opts){
   if (!d) return;
   latestCallsDashboard = d;
-  const activeCalls = d.inFlightCalls || [];
-  const activeIdSet = new Set(activeCalls.map(c => c.id));
+  const rawActiveCalls = d.inFlightCalls || [];
+  const activeIdSet = new Set(rawActiveCalls.map(c => c.id));
   for (const existingId of [...liveCallStartMs.keys()]) {
     if (!activeIdSet.has(existingId)) liveCallStartMs.delete(existingId);
   }
-  for (const c of activeCalls) {
+  for (const c of rawActiveCalls) {
     if (!liveCallStartMs.has(c.id)) {
       liveCallStartMs.set(c.id, Date.now() - Math.max(0, Number(c.elapsedMs) || 0));
     }
   }
-  const allRecent = d.recentCalls || [];
+  const activeCalls = expandBatchReadFeedCalls(rawActiveCalls, true);
+  const allRecent = expandBatchReadFeedCalls(d.recentCalls || [], false);
   const filterState = callsFilterMode + '|' + callsSearchQuery;
   const filterChanged = prevCallsFilterState !== '' && prevCallsFilterState !== filterState;
   const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -1117,11 +1463,24 @@ function renderCallsTable(d, opts){
   const docHidden = typeof document !== 'undefined' && !!document.hidden;
 
   let curMaxDoneId = 0;
-  for (const c of allRecent) {
+  for (const c of (d.recentCalls || [])) {
     if (c && Number(c.id) > curMaxDoneId) curMaxDoneId = Number(c.id);
   }
 
   const wasHydrated = callsTableHydrated;
+  if (wasHydrated && (!isOnToolCallsFeedPage() || callsFeedLeftAt > 0 || callsFeedIsReloading) && !(opts && opts.flushAll) && !filterChanged && canAnimateCallsSwap()) {
+    if (!callsFeedLeftAt && !callsFeedIsReloading) {
+      callsFeedLeftAt = Date.now();
+    }
+    const hasChanges = activeCalls.length > 0
+      || activeCalls.some(c => c && !revealedCallIds.has(feedEntryKey(c)))
+      || allRecent.some(c => c && (!revealedCallIds.has(feedEntryKey(c)) || !seenDoneCallIds.has(feedEntryKey(c))));
+    if (hasChanges) {
+      callsFeedDirtyWhileAway = true;
+    }
+    return;
+  }
+
   let pacedReveal = false;
 
   if (!wasHydrated) {
@@ -1130,12 +1489,14 @@ function renderCallsTable(d, opts){
     revealedCallIds.clear();
     maxSeenDoneCallId = curMaxDoneId;
     for (const c of activeCalls) {
-      if (c && c.id != null) revealedCallIds.add(c.id);
+      const k = feedEntryKey(c);
+      if (k) revealedCallIds.add(k);
     }
     for (const c of allRecent) {
-      if (c && c.id != null) {
-        seenDoneCallIds.add(c.id);
-        revealedCallIds.add(c.id);
+      const k = feedEntryKey(c);
+      if (k) {
+        seenDoneCallIds.add(k);
+        revealedCallIds.add(k);
       }
     }
   } else {
@@ -1146,41 +1507,41 @@ function renderCallsTable(d, opts){
       maxSeenDoneCallId = 0;
     }
 
-    const presentIds = new Set();
-    for (const c of activeCalls) if (c && c.id != null) presentIds.add(c.id);
-    for (const c of allRecent) if (c && c.id != null) presentIds.add(c.id);
+    const presentKeys = new Set();
+    for (const c of activeCalls) { const k = feedEntryKey(c); if (k) presentKeys.add(k); }
+    for (const c of allRecent) { const k = feedEntryKey(c); if (k) presentKeys.add(k); }
 
     const bypassQueue = !!(filterChanged || reducedMotion || docHidden || (opts && opts.flushAll));
     if (bypassQueue) {
       clearCallsRenderQueue();
-      for (const id of presentIds) revealedCallIds.add(id);
+      for (const k of presentKeys) revealedCallIds.add(k);
     } else {
-      // Prune queued IDs that disappeared before rendering
+      // Prune queued keys that disappeared before rendering
       if (callsRenderQueue.length) {
-        callsRenderQueue = callsRenderQueue.filter(id => presentIds.has(id) && !revealedCallIds.has(id));
+        callsRenderQueue = callsRenderQueue.filter(k => presentKeys.has(k) && !revealedCallIds.has(k));
       }
       const queuedSet = new Set(callsRenderQueue);
       const newlyDiscovered = [];
-      for (const id of presentIds) {
-        if (!revealedCallIds.has(id) && !queuedSet.has(id)) {
-          newlyDiscovered.push(id);
+      for (const k of presentKeys) {
+        if (!revealedCallIds.has(k) && !queuedSet.has(k)) {
+          newlyDiscovered.push(k);
         }
       }
       if (newlyDiscovered.length) {
-        newlyDiscovered.sort((a, b) => Number(a) - Number(b));
-        for (const id of newlyDiscovered) callsRenderQueue.push(id);
+        newlyDiscovered.sort(compareFeedEntryKeys);
+        for (const k of newlyDiscovered) callsRenderQueue.push(k);
       }
       // Cap huge catch-up bursts (e.g., waking from sleep) so UI stays responsive
       if (callsRenderQueue.length > CALL_RENDER_MAX_QUEUE_BACKLOG * 2) {
         const overflow = callsRenderQueue.splice(0, callsRenderQueue.length - CALL_RENDER_MAX_QUEUE_BACKLOG);
-        for (const id of overflow) revealedCallIds.add(id);
+        for (const k of overflow) revealedCallIds.add(k);
       }
       if (callsRenderQueue.length > 0) {
         const nowMs = Date.now();
         if (!callsRenderQueueTimer && (nowMs - lastCallRevealAt) >= CALL_RENDER_MIN_GAP_MS) {
-          const nextId = callsRenderQueue.shift();
-          if (nextId !== undefined) {
-            revealedCallIds.add(nextId);
+          const nextKey = callsRenderQueue.shift();
+          if (nextKey !== undefined) {
+            revealedCallIds.add(nextKey);
             lastCallRevealAt = nowMs;
             pacedReveal = true;
           }
@@ -1191,53 +1552,72 @@ function renderCallsTable(d, opts){
       }
     }
 
-    if (revealedCallIds.size > 300) {
-      for (const oldId of [...revealedCallIds]) {
-        if (!presentIds.has(oldId)) revealedCallIds.delete(oldId);
+    if (revealedCallIds.size > 400) {
+      for (const oldKey of [...revealedCallIds]) {
+        if (!presentKeys.has(oldKey)) revealedCallIds.delete(oldKey);
       }
     }
   }
 
-  const visibleActive = activeCalls.filter(c => c && revealedCallIds.has(c.id));
-  const visibleRecent = allRecent.filter(c => c && revealedCallIds.has(c.id));
-  const filteredActive = filterRecentCalls(visibleActive.map(c => ({ ...c, ok: true })), callsFilterMode, callsSearchQuery);
+  const visibleActive = activeCalls.filter(c => c && revealedCallIds.has(feedEntryKey(c)));
+  const visibleRecent = allRecent.filter(c => c && revealedCallIds.has(feedEntryKey(c)));
+  const filteredActive = filterRecentCalls(visibleActive.map(c => ({ ...c, ok: c.running ? true : c.ok })), callsFilterMode, callsSearchQuery);
   const filteredCalls = filterRecentCalls(visibleRecent, callsFilterMode, callsSearchQuery);
   const totalCount = visibleRecent.length;
   const countLabel = (callsFilterMode !== 'all' || callsSearchQuery.trim())
     ? '(' + filteredCalls.length + '/' + totalCount + (visibleActive.length ? ' · ' + visibleActive.length + ' running' : '') + ')'
     : '(' + totalCount + (visibleActive.length ? ' · ' + visibleActive.length + ' running' : '') + ')';
   document.getElementById('callsCount').textContent = countLabel;
-  const liveIdsKey = filteredActive.map(c => c.id + ':' + (Array.isArray(c.liveSteps) ? c.liveSteps.map(s => (s.index ?? '') + batchStepStateCode(s)).join('.') : '0') + ':' + (c.totalSteps ?? '')).join(',');
-  const doneKey = filteredCalls.length ? filteredCalls.map(c => c.id + (c.ok ? '' : '!')).join(',') : '0';
-  const revIds = filteredCalls.filter(c => c.reverted || c.partialReverted).map(c => c.id + ':' + (c.reverted ? 'all' : String(c.revertedCount || 0))).join(',');
+  const liveIdsKey = filteredActive.map(c => feedEntryKey(c) + ':' + (c.running ? 'r' : (c.ok ? '1' : '0')) + ':' + (Array.isArray(c.liveSteps) ? c.liveSteps.map(s => (s.index ?? '') + batchStepStateCode(s)).join('.') : '0') + ':' + (c.totalSteps ?? '')).join(',');
+  const doneKey = filteredCalls.length ? filteredCalls.map(c => feedEntryKey(c) + (c.ok ? '' : '!')).join(',') : '0';
+  const revIds = filteredCalls.filter(c => c.reverted || c.partialReverted).map(c => feedEntryKey(c) + ':' + (c.reverted ? 'all' : String(c.revertedCount || 0))).join(',');
   const callsKey = filterState + '|live:' + liveIdsKey + '|done:' + doneKey + '|rev:' + revIds;
   if (callsKey === prevCallsKey) return;
   prevCallsFilterState = filterState;
   prevCallsKey = callsKey;
 
   const newlyFinishedShimmers = [];
+  const suppressShimmers = !!(opts && opts.suppressShimmers);
   if (wasHydrated) {
     for (const c of visibleRecent) {
-      if (!c || c.id == null) continue;
-      if (!seenDoneCallIds.has(c.id)) {
-        seenDoneCallIds.add(c.id);
-        if (!filterChanged) {
+      const k = feedEntryKey(c);
+      if (!k) continue;
+      if (!seenDoneCallIds.has(k)) {
+        seenDoneCallIds.add(k);
+        if (!filterChanged && !suppressShimmers) {
           const cls = getCommandFinishShimmer(c);
-          if (cls) newlyFinishedShimmers.push({ id: String(c.id), cls });
+          if (cls) newlyFinishedShimmers.push({ key: k, id: String(c.id), flatKey: c._flatKey || '', cls });
         }
       }
     }
     if (curMaxDoneId > maxSeenDoneCallId) maxSeenDoneCallId = curMaxDoneId;
-    if (seenDoneCallIds.size > 300) {
-      const keep = new Set(allRecent.map(c => c.id));
-      for (const oldId of [...seenDoneCallIds]) {
-        if (!keep.has(oldId)) seenDoneCallIds.delete(oldId);
+    if (seenDoneCallIds.size > 400) {
+      const keep = new Set(allRecent.map(c => feedEntryKey(c)));
+      for (const oldKey of [...seenDoneCallIds]) {
+        if (!keep.has(oldKey)) seenDoneCallIds.delete(oldKey);
       }
     }
   }
   const cb = document.getElementById('callsBody');
   const liveItems = filteredActive.map(c => {
-    const isBatch = isBatchToolName(c.tool);
+    if (c._flatBatchStep) {
+      const isStepRunning = !!c.running;
+      const rowKey = c._flatKey;
+      const textCls = 'call-detail-text mono' + (!isStepRunning && c.ok === false ? ' call-detail-err' : '');
+      const ico = isStepRunning ? spinnerIconSvg() : toolIconSvg(c.tool, c.ok === false ? 'ico-err' : '');
+      const rowCls = isStepRunning ? 'call-row call-live row-live' : 'call-row';
+      return {
+        key: rowKey,
+        stateKey: (isStepRunning ? 'live-flat|' : 'done-flat|') + (c.ok ? '1' : '0') + '|' + String(c.summary || c.tool),
+        html: '<div class="' + rowCls + '" role="listitem" data-live-call-id="' + c._parentCallId + '" data-step-index="' + c._stepIndex + '" data-flat-key="' + esc(rowKey) + '">' +
+          '<button type="button" class="call-detail-trigger">' +
+          ico +
+          '<span class="' + textCls + '">' + formatCallTableSummaryHtml(isStepRunning ? { ...c, ok: true } : c) + '</span>' +
+          formatCallMetaChipHtml(c, isStepRunning) +
+          '</button></div>'
+      };
+    }
+    const isBatch = c.tool === 'batch';
     const liveSteps = Array.isArray(c.liveSteps) ? c.liveSteps : [];
     if (isBatch) {
       const batchHeadHtml = formatBatchRowHeadHtml(c, true);
@@ -1263,7 +1643,21 @@ function renderCallsTable(d, opts){
     };
   });
   const doneItems = filteredCalls.map(c => {
-    if (isBatchToolName(c.tool)) {
+    if (c._flatBatchStep) {
+      const rowKey = c._flatKey;
+      const textCls = 'call-detail-text mono' + (c.ok ? '' : ' call-detail-err');
+      return {
+        key: rowKey,
+        stateKey: 'done-flat|' + (c.ok ? '1' : '0') + '|' + String(c.summary || c.tool),
+        html: '<div class="call-row" role="listitem" data-call-id="' + c._parentCallId + '" data-step-index="' + c._stepIndex + '" data-flat-key="' + esc(rowKey) + '">' +
+          '<button type="button" class="call-detail-trigger">' +
+          toolIconSvg(c.tool, c.ok ? '' : 'ico-err') +
+          '<span class="' + textCls + '">' + formatCallTableSummaryHtml(c) + '</span>' +
+          formatCallMetaChipHtml(c, false) +
+          '</button></div>'
+      };
+    }
+    if (c.tool === 'batch') {
       const stepCnt = Array.isArray(c.meta?.stepSummaries) ? c.meta.stepSummaries.length : 0;
       const revState = c.reverted ? 'all' : (c.partialReverted ? ('p' + (c.revertedCount || 0)) : '0');
       return {
@@ -1295,13 +1689,16 @@ function renderCallsTable(d, opts){
   reconcileTableRows(
     cb,
     allItems,
-    el => el.dataset.liveCallId ? 'call:' + el.dataset.liveCallId : (el.dataset.callId ? 'call:' + el.dataset.callId : ''),
+    el => el.dataset.flatKey || (el.dataset.liveCallId ? 'call:' + el.dataset.liveCallId : (el.dataset.callId ? 'call:' + el.dataset.callId : '')),
     '<div class="calls-feed-empty empty">' + (totalCount ? 'No tool calls match the current filter.' : 'No tool calls yet.') + '</div>',
     { animateShift: !filterChanged, pacedReveal }
   );
   if (!reducedMotion && newlyFinishedShimmers.length && newlyFinishedShimmers.length <= 4) {
     for (const item of newlyFinishedShimmers) {
-      const rowEl = cb.querySelector('.call-row[data-call-id="' + item.id + '"]');
+      const sel = item.flatKey
+        ? ('.call-row[data-flat-key="' + item.flatKey + '"]')
+        : ('.call-row[data-call-id="' + item.id + '"]');
+      const rowEl = cb.querySelector(sel);
       if (rowEl) triggerCallFinishShimmer(rowEl, item.cls);
     }
   }

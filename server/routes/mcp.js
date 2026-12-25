@@ -203,20 +203,25 @@ function createMcpRouter({
 
     const authCtx = authorized(req, url, authTargetWs);
     if (!authCtx) {
-      const failRes = bearerFailLimiter.record(rateKey);
-      if (!failRes.allowed) {
-        if (isProtectedTransport) recordTransportError(req, 429, 'Rate limit exceeded (too many authentication failures)');
-        res.setHeader('Retry-After', String(failRes.retryAfterSec));
-        sendJson(res, 429, { error: 'rate_limited', error_description: 'Too many authentication failures, try again in a minute' });
-        return false;
-      }
       const given = bearerOf(req, url);
       const hasToken = !!given;
+      const isQuietUnauthDelete = isProtectedTransport && canonicalPath === '/mcp' && !hasToken && req.method === 'DELETE';
+      if (!isQuietUnauthDelete) {
+        const failRes = bearerFailLimiter.record(rateKey);
+        if (!failRes.allowed) {
+          if (isProtectedTransport) recordTransportError(req, 429, 'Rate limit exceeded (too many authentication failures)');
+          res.setHeader('Retry-After', String(failRes.retryAfterSec));
+          sendJson(res, 429, { error: 'rate_limited', error_description: 'Too many authentication failures, try again in a minute' });
+          return false;
+        }
+      }
       if (isProtectedTransport) {
         const cleanPath = String(url.pathname || '/').replace(/^((?:\/w\/[^/]+)?\/mcp)\/[^/]+$/, '$1/<token>');
         if (canonicalPath === '/mcp' && !hasToken && ['GET', 'HEAD', 'POST'].includes(req.method)) {
           pushServerLog('info', 'http', `${req.method} ${cleanPath} -> HTTP 401 (OAuth discovery / client probe)`, { workspaceId: authTargetWs.id });
           authTargetWs.sessions.logEvent('mcp', 'oauth-probe', rateKey);
+        } else if (isQuietUnauthDelete) {
+          // Quietly return 401 for unauthenticated MCP client DELETE cleanup retries without flooding Console/transport errors
         } else if (hasToken && oauth.isExpiredOAuthToken(given, authTargetWs.id)) {
           pushServerLog('warn', 'http', `${req.method} ${cleanPath} -> HTTP 401 (Expired OAuth access token — awaiting refresh)`, { workspaceId: authTargetWs.id });
           authTargetWs.sessions.logEvent('oauth', 'token-expired', rateKey);
@@ -306,7 +311,7 @@ function createMcpRouter({
           (hasBatch && !effReadOnly)
             ? 'Combine edit_files + build/test in a single batch call to save turns'
             : '',
-          'Long-running commands automatically detach to background_job (default 20s, max 25s, cannot be disabled); never re-run a detached command — poll background_job(action: "status", id, wait_ms: 25000) until finished, and use background_job(action: "start") directly for dev servers or watchers',
+          'For suspected long-running commands (builds, full test suites, installs, dev servers, watchers), invoke background_job(action: "start") directly instead of calling execute_command and letting it auto-detach. Any foreground command exceeding detach_after_ms (default 20s, max 25s, cannot be disabled) still auto-detaches to background_job; never re-run a detached command — inspect it with background_job(action: "status", id) (non-blocking by default; pass a short wait_ms such as 3000–5000 only when waiting for completion)',
           'On Windows, pass shell: "powershell" to execute_command when using pipes, regexes, or complex quoting'
         ].filter(Boolean);
         const agentsMdMode = (ws.agentsMdMode === 'inline' || ws.agentsMdMode === 'off') ? ws.agentsMdMode : 'pointer';

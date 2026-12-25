@@ -51,7 +51,14 @@ let callDetailOpen = false;
 let callDetailReturnSection = 'calls';
 let callDetailKind = ''; // 'call' | 'live-call' | 'job' | 'repl'
 let callDetailTargetId = null;
+let callDetailStepIndex = null;
 let callDetailSavedScrollTop = 0;
+let callDetailTransitionTimer = null;
+let callsFeedLeftAt = 0;
+let callsFeedDirtyWhileAway = false;
+let callsFeedRefreshSeq = 0;
+let callsFeedLoadingTimer = null;
+let callsFeedIsReloading = false;
 let callsFilterMode = 'all';
 let callsSearchQuery = '';
 let jobsTableHydrated = false;
@@ -238,6 +245,19 @@ function resetTransientWorkspaceState(){
     clearTimeout(callsRenderQueueTimer);
     callsRenderQueueTimer = null;
   }
+  if (callDetailTransitionTimer) {
+    clearTimeout(callDetailTransitionTimer);
+    callDetailTransitionTimer = null;
+  }
+  if (callsFeedLoadingTimer) {
+    clearTimeout(callsFeedLoadingTimer);
+    callsFeedLoadingTimer = null;
+  }
+  callDetailStepIndex = null;
+  callsFeedLeftAt = 0;
+  callsFeedDirtyWhileAway = false;
+  callsFeedRefreshSeq++;
+  callsFeedIsReloading = false;
   callsRenderQueue = [];
   revealedCallIds.clear();
   lastCallRevealAt = 0;

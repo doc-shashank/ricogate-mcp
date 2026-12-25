@@ -598,8 +598,16 @@
                       <button type="button" class="btn" style="padding:4px 10px;font-size:11px;" onclick="exportCallHistory(this)" title="Export visible call history as Markdown">Export</button>
                     </div>
                   </div>
-                  <div class="scroll-box scroll-no-x edge-scroll">
-                    <div id="callsBody" class="calls-feed" role="list"></div>
+                  <div class="tc-calls-feed-stage">
+                    <div class="scroll-box scroll-no-x edge-scroll" id="callsFeedScroll">
+                      <div id="callsBody" class="calls-feed" role="list"></div>
+                    </div>
+                    <div id="callsFeedLoading" class="tc-calls-loading" aria-live="polite" hidden>
+                      <span class="tc-calls-loading-inner">
+                        <svg class="tool-ico ico-spin" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                        <span>Loading</span>
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -608,21 +616,21 @@
                   <div class="tc-detail-head">
                     <div class="call-drawer-top">
                       <div class="tc-detail-title-wrap">
-                        <button type="button" class="btn tc-detail-back-btn" id="callDetailBackBtn" onclick="closeCallDetail()" title="Back (Esc)">
+                        <button type="button" class="btn tc-detail-back-btn" id="callDetailBackBtn" onclick="closeCallDetail()" title="Back to Calls (Esc)" aria-label="Back to Calls">
                           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-                          <span id="callDetailBackLabel">Calls</span>
                         </button>
                         <div id="callDetailTitle" class="call-drawer-title"></div>
                       </div>
                       <div class="call-drawer-top-actions">
                         <span id="callDetailHeadActions" class="call-drawer-head-actions"></span>
+                        <button type="button" class="btn tc-detail-batch-toggle" id="callDetailBatchToggleBtn" style="display:none;" data-batch-toggle-mode="expand" onclick="toggleAllBatchDetailSteps()">Expand all</button>
                         <div id="callDetailNav" class="tc-detail-nav" style="display:none;">
                           <button type="button" class="btn tc-detail-nav-btn" id="callDetailPrevBtn" onclick="stepCallDetail(-1)" title="Newer call (←)" aria-label="Previous call">
-                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
                           </button>
                           <span id="callDetailNavPos" class="tc-detail-nav-pos mono"></span>
                           <button type="button" class="btn tc-detail-nav-btn" id="callDetailNextBtn" onclick="stepCallDetail(1)" title="Older call (→)" aria-label="Next call">
-                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
                           </button>
                         </div>
                       </div>

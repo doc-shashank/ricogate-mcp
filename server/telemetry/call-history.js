@@ -181,9 +181,32 @@ function createCallHistory({
     if (recentCalls.length > MAX_RECENT_CALLS) {
       recentCalls.length = MAX_RECENT_CALLS;
     }
-    const logText = ok
-      ? `$ ${tool} — ${String(summary || tool).slice(0, 220)} (${ms} ms)`
-      : `$ ${tool} — FAILED (${ms} ms): ${fullError.split(/\r?\n/)[0].slice(0, 240)}`;
+    let logText;
+    if (tool === 'batch_read') {
+      const m = (extra.meta && typeof extra.meta === 'object') ? extra.meta : {};
+      const steps = Array.isArray(m.steps) ? m.steps : (Array.isArray(m.stepSummaries) ? m.stepSummaries : []);
+      const total = m.totalCount != null ? Number(m.totalCount) : steps.length;
+      const okCnt = m.okCount != null ? Number(m.okCount) : steps.filter(s => s && s.ok && !s.skipped).length;
+      const failCnt = m.failedCount != null ? Number(m.failedCount) : steps.filter(s => s && !s.ok && !s.skipped).length;
+      const skippedSteps = steps.filter(s => s && s.skipped);
+      const skipCnt = m.skippedCount != null ? Number(m.skippedCount) : skippedSteps.length;
+      const skippedNames = skippedSteps.map(s => s.tool + (s.id ? `(${s.id})` : '')).join(', ');
+      const skipSuffix = skipCnt > 0
+        ? `; ${skipCnt} skipped${skippedNames ? ': ' + skippedNames : ''}`
+        : '';
+      if (ok && failCnt === 0 && skipCnt === 0) {
+        const countStr = total > 0 ? ` (${total} call${total === 1 ? '' : 's'})` : '';
+        logText = `$ batch_read — Batch Read${countStr} (${ms} ms)`;
+      } else if (ok) {
+        logText = `$ batch_read — Batch Read (${okCnt}/${total} succeeded, ${failCnt} failed${skipSuffix}) (${ms} ms)`;
+      } else {
+        logText = `$ batch_read — FAILED (${ms} ms): ${fullError.split(/\r?\n/)[0].slice(0, 200)}${skipSuffix}`;
+      }
+    } else {
+      logText = ok
+        ? `$ ${tool} — ${String(summary || tool).slice(0, 220)} (${ms} ms)`
+        : `$ ${tool} — FAILED (${ms} ms): ${fullError.split(/\r?\n/)[0].slice(0, 240)}`;
+    }
     pushServerLog(ok ? 'ok' : 'error', 'tool', logText, { callId, workspaceId });
     noteSessionActivity(extra.sessionId);
   }

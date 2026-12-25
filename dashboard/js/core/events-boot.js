@@ -780,9 +780,19 @@ if (typeof document !== 'undefined') {
   }
   document.getElementById('callsBody').addEventListener('click', (e) => {
     const liveRow = e.target.closest('.call-row[data-live-call-id]');
-    if (liveRow) return openLiveCall(Number(liveRow.dataset.liveCallId));
+    if (liveRow) {
+      const stIdx = liveRow.dataset.stepIndex ? Number(liveRow.dataset.stepIndex) : null;
+      return openLiveCall(
+        Number(liveRow.dataset.liveCallId),
+        Number.isInteger(stIdx) && stIdx > 0 ? { stepIndex: stIdx } : undefined
+      );
+    }
     const row = e.target.closest('.call-row[data-call-id]');
     if (row) {
+      const rowStepIdx = row.dataset.stepIndex ? Number(row.dataset.stepIndex) : null;
+      if (Number.isInteger(rowStepIdx) && rowStepIdx > 0) {
+        return openCallDetail(Number(row.dataset.callId), { stepIndex: rowStepIdx });
+      }
       const subStep = e.target.closest('.call-batch-subline[data-step-index]');
       const focusIdx = subStep && subStep.dataset.stepIndex ? Number(subStep.dataset.stepIndex) : null;
       openCallDetail(Number(row.dataset.callId), Number.isInteger(focusIdx) && focusIdx > 0 ? { focusStepIndex: focusIdx } : undefined);
@@ -1062,38 +1072,6 @@ if (typeof document !== 'undefined') {
       }
       return;
     }
-    const batchToggleBtn = e.target.closest('#callDetailBody button[data-batch-toggle-all]');
-    if (batchToggleBtn) {
-      const wrap = batchToggleBtn.closest('.batch-steps-wrap');
-      if (wrap) {
-        const expand = (batchToggleBtn.dataset?.batchToggleAll || batchToggleBtn.getAttribute('data-batch-toggle-all')) === 'expand';
-        wrap.querySelectorAll('.batch-step-card').forEach(card => {
-          if (card.style.display === 'none') return;
-          card.open = expand;
-        });
-        if (expand && typeof syncAllSplitDiffHeights === 'function') syncAllSplitDiffHeights();
-      }
-      return;
-    }
-    const batchFilterBtn = e.target.closest('#callDetailBody button[data-batch-filter]');
-    if (batchFilterBtn) {
-      const wrap = batchFilterBtn.closest('.batch-steps-wrap');
-      if (wrap) {
-        const mode = batchFilterBtn.dataset?.batchFilter || batchFilterBtn.getAttribute('data-batch-filter') || 'all';
-        wrap.querySelectorAll('button[data-batch-filter]').forEach(btn => {
-          const isCur = btn === batchFilterBtn;
-          btn.classList.toggle('is-active', isCur);
-          btn.setAttribute('aria-pressed', isCur ? 'true' : 'false');
-        });
-        wrap.querySelectorAll('.batch-step-card').forEach(card => {
-          const isWrite = (card.dataset?.stepWrite || card.getAttribute('data-step-write')) === '1';
-          const isErr = (card.dataset?.stepError || card.getAttribute('data-step-error')) === '1';
-          const show = mode === 'all' || (mode === 'writes' && isWrite) || (mode === 'errors' && isErr);
-          card.style.display = show ? '' : 'none';
-        });
-      }
-      return;
-    }
   });
   document.addEventListener('change', (e) => {
     const cb = e.target.closest('#toolDrawerBody input[data-toggle-tool]');
@@ -1187,10 +1165,18 @@ if (typeof document !== 'undefined') {
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      if (currentView === 'workspace' && currentWorkspaceTab === 'tool-calls' && typeof markCallsFeedLeft === 'function') {
+        markCallsFeedLeft();
+      }
       if (!shouldKeepSseInBackground()) stopDashboardEvents();
     } else {
       tickClock();
-      tick();
+      const onCallsFeed = currentView === 'workspace' && currentWorkspaceTab === 'tool-calls' && currentToolCallsSection === 'calls' && !callDetailOpen;
+      if (onCallsFeed && callsFeedLeftAt > 0 && typeof onCallsFeedRevisited === 'function') {
+        onCallsFeedRevisited();
+      } else {
+        tick();
+      }
       startDashboardEvents();
       if (activeDrawerPoll && typeof activeDrawerPoll.poll === 'function') activeDrawerPoll.poll();
     }
@@ -1223,6 +1209,7 @@ if (typeof document !== 'undefined') {
       if (card.open && typeof syncSplitDiffRowHeights === 'function') {
         card.querySelectorAll('.diff-block').forEach(b => syncSplitDiffRowHeights(b));
       }
+      if (typeof syncBatchToggleButton === 'function') syncBatchToggleButton();
     }, true);
   }
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {

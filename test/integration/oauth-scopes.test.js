@@ -215,14 +215,21 @@ describe('OAuth 2.1 scopes, discovery, SSE scope binding, dashboard gating, and 
     const fullGrant = await app.obtainOAuthToken({ scope: undefined });
 
     // Discovery probes return 401 with WWW-Authenticate and do NOT pollute transportErrors
-    for (const method of ['POST', 'GET', 'HEAD']) {
+    for (const method of ['POST', 'GET', 'HEAD', 'DELETE']) {
       const probe = await fetch(`${app.baseUrl}/mcp`, { method, headers: { 'X-Forwarded-For': '198.51.100.20' } });
       assert.equal(probe.status, 401);
       assert.ok(probe.headers.get('www-authenticate'));
     }
+    // Repeated unauthenticated DELETE cleanup retries stay 401 without tripping bearerFailLimiter or polluting logs
+    for (let i = 0; i < 25; i++) {
+      const delProbe = await fetch(`${app.baseUrl}/mcp`, { method: 'DELETE', headers: { 'X-Forwarded-For': '198.51.100.29' } });
+      assert.equal(delProbe.status, 401);
+    }
     const authedHead = await fetch(`${app.baseUrl}/mcp`, { method: 'HEAD', headers: { Authorization: `Bearer ${fullGrant.token.access_token}` } });
     assert.equal(authedHead.status, 200);
-    assert.equal((await app.admin('/api/dashboard')).data.transportErrors.length, 0);
+    const dashAfterProbes = (await app.admin('/api/dashboard')).data;
+    assert.equal(dashAfterProbes.transportErrors.length, 0);
+    assert.equal(dashAfterProbes.serverLogs.some(l => l.source === 'http' && l.text.includes('DELETE')), false);
 
     // Forged Bearer DOES record a transportError
     const badBearer = await fetch(`${app.baseUrl}/mcp`, {
