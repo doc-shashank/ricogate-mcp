@@ -49,7 +49,7 @@ const tools = [
 
       },
       category: 'Shell',
-      description: 'Run a shell command in the project folder (pass shell: "powershell" on Windows for pipes/regexes/quoting; note that it falls back to Windows PowerShell 5.1 when pwsh is unavailable, where "&&" is invalid — use ";" or shell: "cmd"). Mandatory auto-detach: commands running past detach_after_ms (default 20s, max 25s, cannot be disabled) detach to background_job — poll background_job(action: "status", id) instead of re-running. For dev servers/watchers, call background_job(action: "start") directly. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
+      description: 'Run a short-lived shell command in the project folder (pass shell: "powershell" on Windows for pipes/regexes/quoting; note that it falls back to Windows PowerShell 5.1 when pwsh is unavailable, where "&&" is invalid — use ";" or shell: "cmd"). For suspected long-running commands (builds, full test suites, installs, dev servers, watchers), call background_job(action: "start") directly instead of invoking execute_command and letting it auto-detach. Mandatory auto-detach safety net: commands running past detach_after_ms (default 20s, max 25s, cannot be disabled) detach to background_job — inspect with background_job(action: "status", id) instead of re-running. Identical duplicate calls coalesce automatically (pass force: true to bypass).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -151,7 +151,7 @@ const tools = [
 
       },
       category: 'Shell',
-      description: 'Manage long-running or auto-detached background jobs. Use action: "start" directly for dev servers/watchers (optional cwd); use action: "status" (with id, optional wait_ms up to 25s — defaults to 10000ms when the job is still running, pass wait_ms: 0 for an instant non-blocking check — plus incremental offset and max_output_chars) to wait for or tail detached commands; use action: "stop" (with id) to terminate; use action: "list" to inspect active/recent jobs.',
+      description: 'Manage long-running or auto-detached background jobs. Prefer action: "start" directly for any suspected long-running command (builds, full test suites, installs, dev servers, watchers; optional cwd) instead of calling execute_command and letting it auto-detach. Use action: "status" (with id; returns immediately by default with wait_ms: 0 — pass optional wait_ms up to 25s only when waiting for exit, plus incremental offset and max_output_chars) to inspect or tail jobs; use action: "stop" (with id) to terminate; use action: "list" to inspect active/recent jobs.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -160,9 +160,9 @@ const tools = [
           cwd: { type: 'string', description: 'Optional working directory relative to the project root or a mounted @alias root when action="start" (jail-checked).' },
           id: { type: 'string', minLength: 1, description: 'Job identifier such as "job#1" (required when action="status" or "stop").' },
           shell: { type: 'string', enum: ['auto', 'powershell', 'cmd', 'sh', 'bash'], description: 'Optional shell override when action="start".' },
-          wait_ms: { type: 'number', minimum: 0, maximum: 25000, description: 'When action="status", optional milliseconds to wait for a running job to exit before returning (0–25000; defaults to 10000 when running, 0 when finished; pass 0 for an instant non-blocking check).' },
-          offset: { type: 'number', minimum: 0, description: 'When action="status", optional character offset from a previous log_offset to read only newly appended output.' },
-          max_output_chars: { type: 'number', minimum: 2000, maximum: 60000, description: 'When action="status", optional max output chars before diagnostic-preserving slicing (2000–60000, default 20000).' },
+          wait_ms: { type: 'number', minimum: 0, maximum: 25000, description: 'When action="status", optional milliseconds to wait for a running job to exit before returning (0–25000; defaults to 0 for an instant non-blocking status check).' },
+          offset: { type: 'integer', minimum: 0, description: 'When action="status", optional character offset from a previous log_offset to read only newly appended output.' },
+          max_output_chars: { type: 'integer', minimum: 2000, maximum: 60000, description: 'When action="status", optional max output chars before diagnostic-preserving slicing (2000–60000, default 20000).' },
           active_only: { type: 'boolean', description: 'When action="list", return only currently running jobs.' },
           force: { type: 'boolean', description: 'When action="start", bypass duplicate-command coalescing and force a fresh run.' }
         },
@@ -170,7 +170,7 @@ const tools = [
       },
       async run({ action, command, cwd, id, shell, wait_ms, offset, max_output_chars, active_only, force }, ctx, deps) {
         if (action === 'start') {
-          if (typeof command !== 'string' || !command.trim()) throw new Error('command must be a non-empty string for action="start"');
+          if (typeof command !== 'string' || !command.trim()) throw codedError('VALIDATION_ERROR', 'command must be a non-empty string for action="start"');
           const { cwdAbs, cwdRel } = await resolveShellCwdAsync(deps, cwd);
           const cwdMeta = cwdRel && cwdRel !== '.' ? { cwd: cwdRel } : {};
           const job = await deps.runner.startJob(command, shell || 'auto', { force: !!force, cwd: cwdAbs, cwdRel });
@@ -187,19 +187,19 @@ const tools = [
           return { text: deps.redactSecrets(`${warnPrefix}Started ${job.id} (pid ${job.pid}): ${command}`), meta: { action: 'start', ...cwdMeta, id: job.id, pid: job.pid, command, shell: shell || 'auto' } };
         }
         if (action === 'status') {
-          if (typeof id !== 'string' || !id.trim()) throw new Error('id must be a non-empty string for action="status"');
+          if (typeof id !== 'string' || !id.trim()) throw codedError('VALIDATION_ERROR', 'id must be a non-empty string for action="status"');
           if (wait_ms !== undefined && (!Number.isFinite(wait_ms) || wait_ms < 0 || wait_ms > 25000)) {
-            throw new Error('wait_ms must be a number between 0 and 25000');
+            throw codedError('VALIDATION_ERROR', 'wait_ms must be a number between 0 and 25000');
           }
           if (offset !== undefined && (!Number.isInteger(offset) || offset < 0)) {
-            throw new Error('offset must be a non-negative integer');
+            throw codedError('VALIDATION_ERROR', 'offset must be a non-negative integer');
           }
           if (max_output_chars !== undefined && (!Number.isInteger(max_output_chars) || max_output_chars < 2000 || max_output_chars > 60000)) {
-            throw new Error('max_output_chars must be an integer between 2000 and 60000');
+            throw codedError('VALIDATION_ERROR', 'max_output_chars must be an integer between 2000 and 60000');
           }
           const job = deps.runner.jobs.get(id);
-          if (!job) throw new Error(`Unknown job: ${id}`);
-          const effWaitMs = wait_ms !== undefined ? wait_ms : (job.status === 'running' ? 10000 : 0);
+          if (!job) throw codedError('UNKNOWN_JOB', `Unknown job: ${id}`);
+          const effWaitMs = wait_ms !== undefined ? wait_ms : 0;
           const effMaxOut = max_output_chars !== undefined ? max_output_chars : 20000;
           const waitStart = Date.now();
           let statusCoalesced = false;
@@ -249,7 +249,7 @@ const tools = [
           };
         }
         if (action === 'stop') {
-          if (typeof id !== 'string' || !id.trim()) throw new Error('id must be a non-empty string for action="stop"');
+          if (typeof id !== 'string' || !id.trim()) throw codedError('VALIDATION_ERROR', 'id must be a non-empty string for action="stop"');
           const res = deps.runner.stopJob(id);
           if (res.alreadyFinished) {
             return {
@@ -279,7 +279,7 @@ const tools = [
             meta: { action: 'list', count: filtered.length, totalCount: allJobs.length, activeOnly: !!active_only }
           };
         }
-        throw new Error(`Invalid action: ${action}`);
+        throw codedError('VALIDATION_ERROR', `Invalid action: ${action}`);
       }
     },
     {

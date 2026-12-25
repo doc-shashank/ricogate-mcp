@@ -57,6 +57,7 @@ if (typeof module !== 'undefined' && module.exports && typeof require === 'funct
     'detailMetaGrid',
     'textareaRowMarkup',
     'filterRecentCalls',
+    'expandBatchReadFeedCalls',
     'formatAuditLogMarkdown',
     'parsePresetCommand',
     'isPresetShellBinary',

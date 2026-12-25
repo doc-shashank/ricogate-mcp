@@ -1331,14 +1331,15 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     const headMeta = app.document.getElementById('callDetailHeaderMeta');
     const body = app.document.getElementById('callDetailBody');
 
-    // Call #601: inline Friendly · raw title, Revert in sticky header, relative time in meta, no top-level Summary/Time/UA/Output
+    // Call #601: friendly name with inline duration & relative time (no raw tool name, #id, or OK pill), Revert in header
     await app.eval('openCallDetail(601)');
     await app.flush();
     assert.match(titleEl.innerHTML, /Edit Files/);
-    assert.match(titleEl.innerHTML, /call-head-raw[^>]*>· edit_files</);
+    assert.equal(titleEl.innerHTML.includes('edit_files'), false, 'Technical tool name should be hidden from detail header');
+    assert.match(titleEl.innerHTML, /call-head-inline-meta/);
+    assert.match(titleEl.innerHTML, /data-time-ago=/);
     assert.match(headActions.innerHTML, /call-head-revert-btn[^>]*>Revert</);
-    assert.match(headMeta.innerHTML, /data-time-ago=/);
-    assert.equal(headMeta.innerHTML.includes('call-head-pills'), false);
+    assert.equal(headMeta.innerHTML, '');
 
     const bodyHtml601 = body.innerHTML;
     const techIdx = bodyHtml601.indexOf('<details class="raw-json tech-details"');
@@ -1461,34 +1462,33 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.flush();
 
     const body = app.document.getElementById('callDetailBody');
-    const clickDoc = (target) => app.document.dispatchEvent({ type: 'click', target });
+    const batchToggleBtn = app.document.getElementById('callDetailBatchToggleBtn');
 
-    // Completed batch #701: step outputs inside step cards, reverted badge, smart auto-open, filters, Expand/Collapse all
+    // Completed batch #701: inline step disclosures without summary strip/step IDs/OK pills, single header Expand/Collapse all toggle
     await app.eval('openCallDetail(701)');
     await app.flush();
     const cards701 = body.querySelectorAll('.batch-step-card');
     assert.equal(cards701.length, 3);
+    assert.equal(body.querySelector('.batch-summary-bar'), null);
+    assert.equal(body.querySelector('.batch-step-id'), null);
     assert.equal(cards701[0].open, false, 'read_file step starts collapsed');
     assert.equal(cards701[1].open, true, 'single write step auto-opens');
     assert.equal(cards701[2].open, true, 'error step auto-opens');
     assert.match(cards701[0].textContent, /const alpha = 42;/);
+    assert.equal(cards701[0].innerHTML.includes('>OK<'), false);
+    assert.match(cards701[2].innerHTML, /ERROR/);
     const revBadge = cards701[1].querySelector('.batch-step-rev');
     assert.ok(revBadge && revBadge.textContent.includes('reverted'));
 
-    // Filter to Writes -> only step 2 visible
-    const writesBtn = body.querySelector('button[data-batch-filter="writes"]');
-    clickDoc(writesBtn);
-    assert.equal(cards701[0].style.display, 'none');
-    assert.equal(cards701[1].style.display, '');
-    assert.equal(cards701[2].style.display, 'none');
-
-    // Reset filter to All -> Expand all -> Collapse all
-    clickDoc(body.querySelector('button[data-batch-filter="all"]'));
-    assert.equal(cards701[0].style.display, '');
-    clickDoc(body.querySelector('button[data-batch-toggle-all="expand"]'));
+    // Single Expand all / Collapse all toggle button in header
+    assert.equal(batchToggleBtn.style.display, 'inline-flex');
+    assert.equal(batchToggleBtn.textContent, 'Expand all');
+    app.eval('toggleAllBatchDetailSteps()');
     assert.equal(cards701.every(c => c.open), true);
-    clickDoc(body.querySelector('button[data-batch-toggle-all="collapse"]'));
+    assert.equal(batchToggleBtn.textContent, 'Collapse all');
+    app.eval('toggleAllBatchDetailSteps()');
     assert.equal(cards701.every(c => !c.open), true);
+    assert.equal(batchToggleBtn.textContent, 'Expand all');
 
     // Live batch #702: initial running state -> poll updates step statuses in place while preserving open card -> completes to final detail
     await app.eval('openLiveCall(702)');
@@ -1506,7 +1506,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.flush();
     liveCards = liveContainer.querySelectorAll('.batch-step-card');
     assert.equal(liveCards[0].open, true, 'Live batch re-render must preserve user-opened step card');
-    assert.match(liveCards[0].textContent, /OK/);
+    assert.equal(liveCards[0].innerHTML.includes('>OK<'), false);
     assert.match(liveCards[0].textContent, /40 ms/);
     assert.match(liveCards[1].textContent, /RUNNING/);
 
@@ -1615,7 +1615,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(app.document.getElementById('callsFeedView').hidden, true);
     assert.equal(app.document.getElementById('callDetailView').hidden, false);
     assert.equal(app.document.getElementById('tcPanelCalls').hidden, false);
-    assert.equal(app.document.getElementById('callDetailBackLabel').textContent, 'Calls');
+    assert.equal(app.document.getElementById('callDetailBackBtn').getAttribute('aria-label'), 'Back to Calls');
     assert.equal(app.document.getElementById('callDetailNav').style.display, 'inline-flex');
     assert.equal(app.document.getElementById('callDetailNavPos').textContent, '1 / 3');
     assert.equal(app.document.getElementById('callDetailPrevBtn').disabled, true);
@@ -1625,7 +1625,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     app.document.dispatchEvent({ type: 'keydown', key: 'ArrowRight', target: app.document.body, preventDefault() {} });
     await app.flush();
     assert.equal(app.document.getElementById('callDetailNavPos').textContent, '2 / 3');
-    assert.match(app.document.getElementById('callDetailHeaderMeta').innerHTML, /#802/);
+    assert.match(app.document.getElementById('callDetailTitle').innerHTML, /9 ms/);
 
     // Escape closes detail view inside same #callsCard and restores scrollTop
     app.document.dispatchEvent({ type: 'keydown', key: 'Escape', target: app.document.body, preventDefault() {} });
@@ -1635,10 +1635,10 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(app.document.getElementById('tcPanelCalls').hidden, false);
     assert.equal(app.document.querySelector('#callsCard .scroll-box').scrollTop, 145);
 
-    // Job logs drill-down shows Back -> Jobs & REPLs, hides call nav, and returns to Jobs section on close
+    // Job logs drill-down sets Back aria-label to Jobs & REPLs, hides call nav, and returns to Jobs section on close
     await app.eval("openJobLogs('job#9')");
     await app.flush();
-    assert.equal(app.document.getElementById('callDetailBackLabel').textContent, 'Jobs & REPLs');
+    assert.equal(app.document.getElementById('callDetailBackBtn').getAttribute('aria-label'), 'Back to Jobs & REPLs');
     assert.equal(app.document.getElementById('callDetailNav').style.display, 'none');
     app.eval('closeCallDetail()');
     assert.equal(app.document.getElementById('tcPanelJobs').hidden, false);
@@ -1870,5 +1870,77 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.eval("changeAgentsMdMode('off')");
     await app.flush();
     assert.ok(apiPosts.some(p => p.url === '/api/settings' && p.body.agentsMdMode === 'off'));
+  });
+
+  it('flattens batch_read steps as normal feed rows, omits skipped steps, and opens single-step details on click', async (t) => {
+    const nowIso = new Date().toISOString();
+    const batchReadDetail = {
+      running: false,
+      workspaceId: 'default',
+      id: 901,
+      tool: 'batch_read',
+      ok: false,
+      ms: 45,
+      ts: nowIso,
+      summary: 'Batch Read (3 calls)',
+      source: 'MCP',
+      args: JSON.stringify({ calls: [{ tool: 'read_files', arguments: { path: 'a.js' } }, { tool: 'search_files', arguments: { query: 'bad[' } }, { tool: 'find_files', arguments: { pattern: '*.js' } }] }),
+      meta: {
+        totalCount: 3, okCount: 1, failedCount: 1, skippedCount: 1,
+        steps: [
+          { index: 1, id: 'r1', tool: 'read_files', ok: true, skipped: false, ms: 12, args: { path: 'a.js' }, meta: { path: 'a.js' }, output: '1|const a = 1;' },
+          { index: 2, id: 's1', tool: 'search_files', ok: false, skipped: false, ms: 15, args: { query: 'bad[' }, error: 'Invalid regex' },
+          { index: 3, id: 'f1', tool: 'find_files', ok: false, skipped: true, ms: 0, args: { pattern: '*.js' }, summary: 'Skipped' }
+        ]
+      }
+    };
+    const dashPayload = sampleDashboardPayload({
+      toolLabels: { read_files: 'Read Files', search_files: 'Search Files', batch_read: 'Batch Read-Only Calls' },
+      recentCalls: [
+        {
+          id: 901,
+          tool: 'batch_read',
+          ok: false,
+          ms: 45,
+          ts: nowIso,
+          summary: 'Batch Read (3 calls)',
+          meta: {
+            totalCount: 3,
+            okCount: 1,
+            failedCount: 1,
+            skippedCount: 1,
+            stepSummaries: [
+              { index: 1, id: 'r1', tool: 'read_files', ok: true, skipped: false, ms: 12, summary: 'Read a.js', meta: { path: 'a.js' } },
+              { index: 2, id: 's1', tool: 'search_files', ok: false, skipped: false, ms: 15, error: 'Invalid regex' },
+              { index: 3, id: 'f1', tool: 'find_files', ok: false, skipped: true, ms: 0, summary: 'Skipped' }
+            ]
+          }
+        }
+      ]
+    });
+    const app = loadDashboardApp({
+      fetchHandler: (url) => {
+        if (url.startsWith('/api/dashboard')) return { status: 200, json: dashPayload };
+        if (url.startsWith('/api/call-details?id=901')) return { status: 200, json: batchReadDetail };
+        return { status: 200, json: { success: true } };
+      }
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    const rows = app.document.getElementById('callsBody').querySelectorAll('.call-row');
+    assert.equal(rows.length, 2, 'Skipped step must be omitted and only executed batch_read steps rendered');
+    assert.equal(rows[0].classList.contains('call-batch-row'), false);
+    assert.equal(rows[0].dataset.stepIndex, '2');
+    assert.equal(rows[1].dataset.stepIndex, '1');
+
+    // Open flattened step #1 detail directly -> displays Read Files instead of Batch Read-Only Calls
+    await app.eval('openCallDetail(901, { stepIndex: 1 })');
+    await app.flush();
+    assert.match(app.document.getElementById('callDetailTitle').innerHTML, /Read Files/);
+    assert.match(app.document.getElementById('callDetailTitle').innerHTML, /12 ms/);
+    assert.match(app.document.getElementById('callDetailBody').innerHTML, /const a = 1;/);
+    assert.equal(app.document.getElementById('callDetailBatchToggleBtn').style.display, 'none');
+    assert.equal(app.document.getElementById('callDetailNavPos').textContent, '2 / 2');
   });
 });

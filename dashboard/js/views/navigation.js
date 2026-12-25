@@ -194,6 +194,9 @@ function showLandingView(opts){
   if (opts && opts.force && typeof discardUnsavedProfileChanges === 'function' && typeof isProfileEditorDirty === 'function' && isProfileEditorDirty()) {
     discardUnsavedProfileChanges({ skipRender: true });
   }
+  if (currentView === 'workspace' && currentWorkspaceTab === 'tool-calls' && typeof markCallsFeedLeft === 'function') {
+    markCallsFeedLeft();
+  }
   if (typeof cancelInlineWorkspaceRename === 'function') cancelInlineWorkspaceRename();
   if (typeof closeAllWorkspaceOverlays === 'function') closeAllWorkspaceOverlays();
   isNewWorkspaceDraft = false;
@@ -339,9 +342,13 @@ function enterWorkspaceView(wsId, tab, opts){
   }
   if (typeof closeAllWorkspaceOverlays === 'function') closeAllWorkspaceOverlays();
   isNewWorkspaceDraft = false;
+  const wasOnToolCalls = currentView === 'workspace' && currentWorkspaceTab === 'tool-calls';
   const nextId = String(wsId || 'default').trim() || 'default';
   const nextTab = VALID_WORKSPACE_TABS.has(tab) ? tab : 'mcp';
   const wsChanged = nextId !== selectedWorkspaceId;
+  if (wasOnToolCalls && (nextTab !== 'tool-calls' || wsChanged) && typeof markCallsFeedLeft === 'function') {
+    markCallsFeedLeft();
+  }
   selectedWorkspaceId = nextId;
   currentView = 'workspace';
   currentWorkspaceTab = nextTab;
@@ -356,7 +363,11 @@ function enterWorkspaceView(wsId, tab, opts){
   if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
-  if (typeof tick === 'function') tick();
+  if (!wsChanged && nextTab === 'tool-calls' && !wasOnToolCalls && currentToolCallsSection === 'calls' && typeof onCallsFeedRevisited === 'function' && callsFeedLeftAt > 0) {
+    onCallsFeedRevisited();
+  } else if (typeof tick === 'function') {
+    tick();
+  }
   if (nextTab === 'profiles') {
     if (typeof prevProfilesDrawerKey !== 'undefined') prevProfilesDrawerKey = '';
     if (!wsChanged && typeof lastDashboard !== 'undefined' && lastDashboard) {
@@ -379,11 +390,18 @@ function setWorkspaceTab(tab, opts){
   if (opts && opts.force && typeof discardUnsavedProfileChanges === 'function' && typeof isProfileEditorDirty === 'function' && isProfileEditorDirty()) {
     discardUnsavedProfileChanges({ skipRender: true });
   }
+  const prevTab = currentWorkspaceTab;
+  if (prevTab === 'tool-calls' && tab !== 'tool-calls' && typeof markCallsFeedLeft === 'function') {
+    markCallsFeedLeft();
+  }
   currentWorkspaceTab = tab;
   if (currentView === 'workspace' && !isNewWorkspaceDraft && !(opts && opts.skipHistory)) {
     syncUrlParams(selectedWorkspaceId, tab, { push: true });
   }
   applyViewStateToDom();
+  if (tab === 'tool-calls' && prevTab !== 'tool-calls' && currentToolCallsSection === 'calls' && !callDetailOpen && typeof onCallsFeedRevisited === 'function') {
+    onCallsFeedRevisited();
+  }
   if (tab === 'profiles') {
     if (typeof prevProfilesDrawerKey !== 'undefined') prevProfilesDrawerKey = '';
     if (typeof lastDashboard !== 'undefined' && lastDashboard) {

@@ -822,46 +822,7 @@ function renderBatchStepsSection(tool, parsedArgs, meta, ctx){
   );
   const showWaterfall = hasOffsetData && timelineTotalMs > 0 && totalCount > 1;
   const autoOpenWrites = !isLive && autoOpenWriteCount > 0 && autoOpenWriteCount <= 2;
-  const activeFilter = (c.activeFilter === 'writes' && writeCount > 0)
-    ? 'writes'
-    : ((c.activeFilter === 'errors' && errCount > 0) ? 'errors' : 'all');
   const preservedOpen = c.preservedOpenIndices instanceof Set ? c.preservedOpenIndices : null;
-
-  const statParts = ['<span class="batch-bar-mode mono">' + esc(modeLabel) + '</span>'];
-  if (isLive) {
-    statParts.push('<span>' + doneCount + '/' + totalCount + ' done</span>');
-    if (runCount > 0) statParts.push('<span class="batch-bar-run">' + runCount + ' running</span>');
-  } else if (m.totalCount != null || doneCount > 0) {
-    const okNum = m.okCount != null ? m.okCount : okCount;
-    const totNum = m.totalCount != null ? m.totalCount : totalCount;
-    statParts.push('<span class="' + (errCount > 0 ? '' : 'batch-bar-ok') + '">' + esc(okNum) + '/' + esc(totNum) + ' succeeded</span>');
-  } else {
-    statParts.push('<span>' + totalCount + ' step' + (totalCount === 1 ? '' : 's') + '</span>');
-  }
-  if (errCount > 0) statParts.push('<span class="batch-bar-err">' + errCount + ' failed</span>');
-  if (skipCount > 0) statParts.push('<span class="muted">' + skipCount + ' skipped</span>');
-
-  const showFilters = (writeCount > 0 && writeCount < totalCount) || (errCount > 0 && errCount < totalCount);
-  const filterBtnsHtml = showFilters
-    ? '<span class="batch-filter-group" role="group" aria-label="Filter batch steps">' +
-      '<button type="button" class="diff-tool-btn' + (activeFilter === 'all' ? ' is-active' : '') + '" data-batch-filter="all" aria-pressed="' + (activeFilter === 'all' ? 'true' : 'false') + '">All (' + totalCount + ')</button>' +
-      (writeCount > 0 ? '<button type="button" class="diff-tool-btn' + (activeFilter === 'writes' ? ' is-active' : '') + '" data-batch-filter="writes" aria-pressed="' + (activeFilter === 'writes' ? 'true' : 'false') + '">Writes (' + writeCount + ')</button>' : '') +
-      (errCount > 0 ? '<button type="button" class="diff-tool-btn' + (activeFilter === 'errors' ? ' is-active' : '') + '" data-batch-filter="errors" aria-pressed="' + (activeFilter === 'errors' ? 'true' : 'false') + '">Errors (' + errCount + ')</button>' : '') +
-      '</span>'
-    : '';
-
-  const controlsHtml =
-    '<div class="batch-summary-controls">' +
-    filterBtnsHtml +
-    '<button type="button" class="diff-tool-btn" data-batch-toggle-all="expand">Expand all</button>' +
-    '<button type="button" class="diff-tool-btn" data-batch-toggle-all="collapse">Collapse all</button>' +
-    '</div>';
-
-  const summaryBarHtml =
-    '<div class="batch-summary-bar">' +
-    '<div class="batch-summary-stats">' + statParts.join('<span class="batch-bar-sep">·</span>') + '</div>' +
-    controlsHtml +
-    '</div>';
 
   const cardsHtml = stepsForView.map((st, idx) => {
     const stTool = st.tool || '(unknown)';
@@ -877,18 +838,17 @@ function renderBatchStepsSection(tool, parsedArgs, meta, ctx){
       ? '<span class="pill run">' + spinnerIconSvg() + '<span>RUNNING</span></span>'
       : (isSkipped
         ? '<span class="pill info">SKIPPED</span>'
-        : (isOk
-          ? '<span class="pill ok">OK</span>'
-          : (isErr
-            ? '<span class="pill err">ERROR</span>'
-            : '<span class="pill info batch-step-pending">PENDING</span>')));
+        : (isErr
+          ? '<span class="pill err">ERROR</span>'
+          : (isPending
+            ? '<span class="pill info batch-step-pending">PENDING</span>'
+            : '')));
 
     const revState = getBatchStepRevertState(st, c.entries, !!c.reverted);
     const revPillHtml = revState === 'all'
       ? '<span class="pill info batch-step-rev">reverted</span>'
       : (revState === 'partial' ? '<span class="pill info batch-step-rev">partial revert</span>' : '');
 
-    const idTag = st.id ? '<span class="batch-step-id mono" title="Step ID: ' + esc(st.id) + '">' + esc(st.id) + '</span>' : '';
     const msTag = st.ms != null ? '<span class="batch-step-ms">' + esc(formatDurationShort(st.ms)) + '</span>' : '';
 
     const stArgs = (st.args && typeof st.args === 'object') ? st.args : {};
@@ -967,7 +927,6 @@ function renderBatchStepsSection(tool, parsedArgs, meta, ctx){
       : (isErr ||
         (c.focusStepIndex != null && Number(c.focusStepIndex) === Number(stepNum)) ||
         (autoOpenWrites && BATCH_AUTO_OPEN_WRITE_TOOLS.has(stTool)));
-    const hiddenByFilter = (activeFilter === 'writes' && !isWrite) || (activeFilter === 'errors' && !isErr);
     const cardCls = 'batch-step-card' +
       (isRunning ? ' is-running' : '') +
       (isErr ? ' is-error' : '') +
@@ -976,14 +935,12 @@ function renderBatchStepsSection(tool, parsedArgs, meta, ctx){
     return '<details class="' + cardCls + '" data-step-index="' + esc(stepNum) + '" data-step-tool="' + esc(stTool) + '"' +
       (isWrite ? ' data-step-write="1"' : '') +
       (isErr ? ' data-step-error="1"' : '') +
-      (hiddenByFilter ? ' style="display:none"' : '') +
       (shouldOpen ? ' open' : '') + '>' +
       '<summary class="batch-step-head">' +
       '<span class="batch-step-chevron" aria-hidden="true">' + renderDiffChevronSvg() + '</span>' +
       '<span class="batch-step-idx">#' + esc(stepNum) + '</span>' +
       (isRunning ? spinnerIconSvg() : toolIconSvg(stTool, isErr ? 'ico-err' : '')) +
       '<span class="batch-step-summary mono" title="' + esc(plainSumTitle) + '">' + summaryHtml + '</span>' +
-      idTag +
       '<span class="batch-step-right">' +
       revPillHtml +
       pillHtml +
@@ -996,7 +953,6 @@ function renderBatchStepsSection(tool, parsedArgs, meta, ctx){
   }).join('');
 
   return '<div class="batch-steps-wrap">' +
-    summaryBarHtml +
     '<div class="batch-steps-list">' + cardsHtml + '</div>' +
     '</div>';
 }
@@ -1303,6 +1259,11 @@ function renderTechnicalDetailsFooter(d, opts){
   if (d.revertedAt) metaItems.push({ k: 'Reverted At', html: formatCallTimeHtml(d.revertedAt), title: d.revertedAt });
   if (d.revertNote && !d.canRevert && !d.reverted) metaItems.push({ k: 'Undo / Snapshot', v: d.revertNote, wide: true });
   if (d.ua) metaItems.push({ k: 'Client (User-Agent)', v: d.ua, title: d.ua, wide: true });
+  if (Array.isArray(o.extraMetaItems)) {
+    for (const item of o.extraMetaItems) {
+      if (item) metaItems.push(item);
+    }
+  }
 
   let inner = '';
   if (metaItems.length) inner += detailMetaGrid(metaItems);
@@ -1386,6 +1347,51 @@ function renderToolResult(d){
 }
 
 const WRITE_TOOL_NAMES = new Set(['write_files', 'edit_files', 'delete_file', 'move_file']);
+
+function expandBatchReadFeedCalls(calls, isLive){
+  const list = Array.isArray(calls) ? calls : [];
+  const out = [];
+  for (const c of list) {
+    if (!c) continue;
+    if (c.tool !== 'batch_read') {
+      out.push(c);
+      continue;
+    }
+    const rawSteps = isLive
+      ? (Array.isArray(c.liveSteps) ? c.liveSteps : [])
+      : (Array.isArray(c.meta?.stepSummaries) ? c.meta.stepSummaries : (Array.isArray(c.meta?.steps) ? c.meta.steps : []));
+    const visibleSteps = rawSteps.filter(st => st && !st.skipped && st.status !== 'skipped');
+    if (!visibleSteps.length) {
+      out.push(c);
+      continue;
+    }
+    const ordered = visibleSteps.slice().sort((a, b) => Number(b.index || 0) - Number(a.index || 0));
+    for (const st of ordered) {
+      const isStepRunning = !!(isLive && (st.running || st.status === 'running'));
+      const stepIdx = st.index != null ? Number(st.index) : 0;
+      out.push({
+        _flatBatchStep: true,
+        _flatKey: 'call:' + c.id + ':s' + stepIdx,
+        _parentCallId: c.id,
+        _stepIndex: stepIdx,
+        id: c.id,
+        ts: c.ts,
+        tool: st.tool || 'batch_read',
+        ok: isStepRunning ? true : (st.ok !== false),
+        ms: st.ms != null ? st.ms : null,
+        elapsedMs: isStepRunning ? Math.max(0, Number(c.elapsedMs || 0) - Math.max(0, Number(st.offsetMs || 0))) : (st.ms ?? 0),
+        running: isStepRunning,
+        summary: st.summary || '',
+        error: st.error || '',
+        argsObj: (st.argsObj && typeof st.argsObj === 'object') ? st.argsObj : ((st.args && typeof st.args === 'object') ? st.args : null),
+        meta: (st.meta && typeof st.meta === 'object') ? st.meta : null,
+        source: c.source,
+        workspaceId: c.workspaceId
+      });
+    }
+  }
+  return out;
+}
 
 function filterRecentCalls(calls, mode, query){
   const list = Array.isArray(calls) ? calls : [];

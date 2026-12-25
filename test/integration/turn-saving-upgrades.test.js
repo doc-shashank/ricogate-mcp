@@ -53,37 +53,35 @@ describe('agent-turn-saving tooling upgrades and bug fixes', () => {
     assert.equal(jsSecond.match.startLine, 5);
   });
 
-  it('background_job(status) defaults wait_ms to 10s when running and supports wait_ms: 0 for instant check', async (t) => {
+  it('background_job(status) defaults wait_ms to 0 (non-blocking) and supports explicit wait_ms to wait for exit', async (t) => {
     const { registry } = createTestRegistry(t, { disableShell: false });
-    const fastExit = await registry.callToolDetailed('background_job', {
-      action: 'start',
-      command: `"${process.execPath}" -e "setTimeout(() => { console.log('WAIT_DEFAULT_DONE'); process.exit(0); }, 250)"`
-    });
-    const jobId = fastExit.meta.id;
-    assert.ok(jobId);
-
-    // Omitting wait_ms waits automatically and returns exited in a single call
-    const st = await registry.callToolDetailed('background_job', { action: 'status', id: jobId });
-    assert.equal(st.meta.status, 'exited');
-    assert.equal(st.meta.exitCode, 0);
-    assert.match(st.text, /WAIT_DEFAULT_DONE/);
-    assert.equal(typeof st.meta.waitedMs, 'number');
-
-    // Explicit wait_ms: 0 returns immediately on a long-running job
     const slowJob = await registry.callToolDetailed('background_job', {
       action: 'start',
       command: `"${process.execPath}" -e "setTimeout(() => {}, 8000)"`
     });
     const t0 = Date.now();
+    // Omitting wait_ms returns immediately without blocking
     const inst = await registry.callToolDetailed('background_job', {
       action: 'status',
-      id: slowJob.meta.id,
-      wait_ms: 0
+      id: slowJob.meta.id
     });
-    assert.ok(Date.now() - t0 < 2000, 'wait_ms: 0 should return immediately');
+    assert.ok(Date.now() - t0 < 2000, 'default background_job(status) should return immediately');
     assert.equal(inst.meta.status, 'running');
     assert.equal(inst.meta.waitedMs, undefined);
     await registry.callTool('background_job', { action: 'stop', id: slowJob.meta.id });
+
+    // Explicit wait_ms waits until exit in a single call
+    const fastExit = await registry.callToolDetailed('background_job', {
+      action: 'start',
+      command: `"${process.execPath}" -e "setTimeout(() => { console.log('WAIT_EXPLICIT_DONE'); process.exit(0); }, 250)"`
+    });
+    const jobId = fastExit.meta.id;
+    assert.ok(jobId);
+    const st = await registry.callToolDetailed('background_job', { action: 'status', id: jobId, wait_ms: 5000 });
+    assert.equal(st.meta.status, 'exited');
+    assert.equal(st.meta.exitCode, 0);
+    assert.match(st.text, /WAIT_EXPLICIT_DONE/);
+    assert.equal(typeof st.meta.waitedMs, 'number');
   });
 
   it('read_files supports multi-slice ranges with default top-level path, mutual exclusion, and 60 KB budget', async (t) => {
@@ -307,7 +305,8 @@ describe('agent-turn-saving tooling upgrades and bug fixes', () => {
     assert.equal(init.status, 200);
     const instr = init.data?.result?.instructions || '';
     assert.match(instr, /default 20s, max 25s/);
-    assert.match(instr, /wait_ms: 25000/);
+    assert.match(instr, /invoke background_job\(action: "start"\) directly instead of calling execute_command/);
+    assert.match(instr, /non-blocking by default/);
     assert.doesNotMatch(instr, /batch_search/);
     assert.doesNotMatch(instr, /run_if|from_step/);
   });

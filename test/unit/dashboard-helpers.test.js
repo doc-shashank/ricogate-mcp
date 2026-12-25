@@ -322,8 +322,8 @@ describe('dashboard pure UI helper functions', () => {
       'tcStageArea', 'tcRail', 'tcRailCalls', 'tcRailStats', 'tcRailJobs', 'tcRailJobsDot',
       'tcStageContent', 'tcPanelCalls', 'tcPanelStats', 'tcPanelJobs', 'tcJobsEmpty',
       'shellWarnCollapse', 'shellWarn',
-      'callsCard', 'callsFeedView', 'callDetailView', 'callDetailBackBtn', 'callDetailBackLabel', 'callDetailTitle', 'callDetailHeadActions',
-      'callDetailNav', 'callDetailPrevBtn', 'callDetailNextBtn', 'callDetailNavPos', 'callDetailHeaderMeta', 'callDetailBody',
+      'callsCard', 'callsFeedView', 'callsFeedScroll', 'callsFeedLoading', 'callDetailView', 'callDetailBackBtn', 'callDetailTitle', 'callDetailHeadActions',
+      'callDetailBatchToggleBtn', 'callDetailNav', 'callDetailPrevBtn', 'callDetailNextBtn', 'callDetailNavPos', 'callDetailHeaderMeta', 'callDetailBody',
       'toolDrawer', 'toolDrawerBody', 'toolSearchInput', 'toolSearchClearBtn', 'toolHideLockedCb', 'callsSearchClearBtn',
       'cliToolDrawer', 'cliToolDrawerOverlay', 'cliToolDrawerTitle', 'cliToolDrawerBody',
       'profilesScopeSwitch', 'profTabBuiltIn', 'profTabCustom', 'profilesAvailableCard', 'profilesListWrap', 'profilesSelectorFoot', 'newProfileBtn',
@@ -340,6 +340,7 @@ describe('dashboard pure UI helper functions', () => {
     assert.equal(dom.getElementById('cfProtoRow'), null);
     assert.equal(dom.getElementById('mcpServerControlsRow'), null);
     assert.equal(dom.getElementById('wsResetBtn'), null);
+    assert.equal(dom.getElementById('callDetailBackLabel'), null);
     assert.equal(dom.getElementById('callDrawer'), null);
     assert.equal(dom.getElementById('callDrawerOverlay'), null);
     assert.equal(dom.getElementById('callDrawerWideBtn'), null);
@@ -890,11 +891,10 @@ describe('dashboard pure UI helper functions', () => {
       entries: [{ rel: 'src/a.js', reverted: true }]
     });
 
-    assert.match(richBatchHtml, /batch-summary-bar/);
-    assert.match(richBatchHtml, /data-batch-toggle-all="expand"/);
-    assert.match(richBatchHtml, /data-batch-toggle-all="collapse"/);
-    assert.match(richBatchHtml, /data-batch-filter="writes"/);
-    assert.match(richBatchHtml, /data-batch-filter="errors"/);
+    assert.equal(richBatchHtml.includes('batch-summary-bar'), false, 'Batch summary strip should be omitted from step list');
+    assert.equal(richBatchHtml.includes('batch-step-id'), false, 'Step id chips should be hidden from UI');
+    assert.equal(richBatchHtml.includes('>OK<'), false, 'OK status pills should be hidden from UI');
+    assert.match(richBatchHtml, /pill err[^>]*>ERROR</);
     assert.match(richBatchHtml, /batch-step-chevron/);
     assert.match(richBatchHtml, /class="sum-verb ico-read">Read</);
     assert.match(richBatchHtml, /class="sum-add">\+1</);
@@ -908,6 +908,43 @@ describe('dashboard pure UI helper functions', () => {
     assert.doesNotMatch(richBatchHtml, /data-step-index="3"[^>]*\bopen>/);
     assert.doesNotMatch(richBatchHtml, /data-step-index="4"[^>]*\bopen>/);
     assert.match(richBatchHtml, /data-step-index="5"[^>]*\bopen>/);
+
+    // expandBatchReadFeedCalls flattens batch_read steps, omits skipped steps, and leaves mutating batch grouped
+    const flatFeed = ui.expandBatchReadFeedCalls([
+      {
+        id: 90,
+        tool: 'batch_read',
+        ok: false,
+        ts: '2026-12-25T00:00:00.000Z',
+        meta: {
+          stepSummaries: [
+            { index: 1, tool: 'read_files', ok: true, skipped: false, ms: 5, summary: 'Read a.js' },
+            { index: 2, tool: 'search_files', ok: false, skipped: false, ms: 9, error: 'Regex error' },
+            { index: 3, tool: 'find_files', ok: false, skipped: true, ms: 0, summary: 'Skipped' }
+          ]
+        }
+      },
+      {
+        id: 89,
+        tool: 'batch',
+        ok: true,
+        ts: '2026-12-25T00:00:00.000Z',
+        meta: {
+          stepSummaries: [
+            { index: 1, tool: 'edit_files', ok: true, skipped: false, ms: 12, summary: 'Edited a.js' }
+          ]
+        }
+      }
+    ], false);
+    assert.equal(flatFeed.length, 3);
+    assert.equal(flatFeed[0]._flatBatchStep, true);
+    assert.equal(flatFeed[0]._stepIndex, 2);
+    assert.equal(flatFeed[0].ok, false);
+    assert.equal(flatFeed[1]._flatBatchStep, true);
+    assert.equal(flatFeed[1]._stepIndex, 1);
+    assert.equal(flatFeed[1].ok, true);
+    assert.equal(flatFeed[2].tool, 'batch');
+    assert.equal(flatFeed[2]._flatBatchStep, undefined);
   });
 
   it('supports RICOGATE hero logo without stylized MCP badge and 5-theme rotation (original + olive, purple, blue, yellow dark themes)', () => {
