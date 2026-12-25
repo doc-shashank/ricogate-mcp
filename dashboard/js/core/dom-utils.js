@@ -13,11 +13,11 @@ function detailRow(k, v, pre, titleAttr, copyValue){
   if (copyValue) {
     return '<div class="detail-row"><div class="detail-head-row"><div class="k">' + esc(k) + '</div>' +
       '<button type="button" class="copy-mini" data-copy-text="' + esc(copyValue) + '">Copy</button></div>' +
-      '<div class="v' + (pre ? ' detail-pre mono' : ' mono') + '"' +
+      '<div class="v' + (pre ? ' detail-pre mono' : '') + '"' +
       (titleAttr ? ' title="' + esc(titleAttr) + '"' : '') + '>' + esc(v) + '</div></div>';
   }
   return '<div class="detail-row"><div class="k">' + esc(k) + '</div>' +
-    '<div class="v' + (pre ? ' detail-pre mono' : ' mono') + '"' +
+    '<div class="v' + (pre ? ' detail-pre mono' : '') + '"' +
     (titleAttr ? ' title="' + esc(titleAttr) + '"' : '') + '>' + esc(v) + '</div></div>';
 }
 
@@ -39,10 +39,91 @@ function detailMetaGrid(items){
     const cls = 'detail-meta-item' + (it.wide ? ' is-wide' : '');
     return '<div class="' + cls + '">' +
       '<div class="detail-meta-head"><span class="k">' + esc(it.k) + '</span>' + copyBtn + '</div>' +
-      '<div class="v mono"' + titleAttr + '>' + valHtml + '</div>' +
+      '<div class="v"' + titleAttr + '>' + valHtml + '</div>' +
       '</div>';
   }).join('');
   return '<div class="detail-meta-grid">' + cells + '</div>';
+}
+
+function renderAppDropdownHtml({ id, value, options, disabled = false, ariaLabel = '', compact = false, alignRight = false, block = true, onchange = '' }){
+  const list = Array.isArray(options) ? options : [];
+  const curVal = String(value ?? (list[0] ? list[0].value : ''));
+  const selectedOpt = list.find(o => String(o.value) === curVal) || list[0] || { value: curVal, label: curVal };
+  const disAttr = disabled ? ' disabled' : '';
+  const wrapCls = 'app-dropdown' +
+    (block && !compact ? ' app-dropdown-block' : '') +
+    (compact ? ' app-dropdown-compact' : '') +
+    (alignRight ? ' app-dropdown-right' : '') +
+    (disabled ? ' is-disabled' : '');
+  const selectOptsHtml = list.map(o =>
+    '<option value="' + esc(o.value) + '"' + (String(o.value) === curVal ? ' selected' : '') + '>' + esc(o.label) + '</option>'
+  ).join('');
+  const checkSvg = '<svg class="app-dropdown-check" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+  const menuOptsHtml = list.map(o => {
+    const isSel = String(o.value) === curVal;
+    return '<button type="button" role="option" class="app-dropdown-option' + (isSel ? ' is-selected' : '') + '" data-dd-value="' + esc(o.value) + '" aria-selected="' + (isSel ? 'true' : 'false') + '">' +
+      '<span class="app-dropdown-opt-text">' +
+        '<span class="app-dropdown-opt-label">' + esc(o.label) + '</span>' +
+        (o.desc ? '<span class="app-dropdown-opt-desc">' + esc(o.desc) + '</span>' : '') +
+      '</span>' +
+      checkSvg +
+    '</button>';
+  }).join('');
+  return '<div class="' + wrapCls + '" data-dropdown-for="' + esc(id) + '">' +
+    '<select class="app-select-native" id="' + esc(id) + '"' +
+      (ariaLabel ? ' aria-label="' + esc(ariaLabel) + '"' : '') +
+      (onchange ? ' onchange="' + esc(onchange) + '"' : '') +
+      ' tabindex="-1" aria-hidden="true"' + disAttr + '>' +
+      selectOptsHtml +
+    '</select>' +
+    '<button type="button" class="app-dropdown-trigger" aria-haspopup="listbox" aria-expanded="false"' +
+      (ariaLabel ? ' aria-label="' + esc(ariaLabel) + '"' : '') + disAttr + '>' +
+      '<span class="app-dropdown-label">' + esc(selectedOpt.label) + '</span>' +
+      '<svg class="app-dropdown-chev" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>' +
+    '</button>' +
+    '<div class="app-dropdown-menu" role="listbox"' + (ariaLabel ? ' aria-label="' + esc(ariaLabel) + '"' : '') + '>' +
+      menuOptsHtml +
+    '</div>' +
+  '</div>';
+}
+
+function syncAppDropdownUi(selectOrId, nextValue){
+  if (typeof document === 'undefined') return;
+  const sel = typeof selectOrId === 'string' ? document.getElementById(selectOrId) : selectOrId;
+  if (!sel) return;
+  const val = nextValue !== undefined ? String(nextValue) : String(sel.value ?? '');
+  if (nextValue !== undefined && sel.value !== val) {
+    sel.value = val;
+  }
+  const wrap = sel.closest ? sel.closest('.app-dropdown') : null;
+  if (!wrap) return;
+  const opts = [...wrap.querySelectorAll('.app-dropdown-option')];
+  let activeLabel = val;
+  for (const opt of opts) {
+    const optVal = opt.dataset?.ddValue ?? opt.getAttribute('data-dd-value') ?? '';
+    const isSel = optVal === val;
+    opt.classList.toggle('is-selected', isSel);
+    opt.setAttribute('aria-selected', isSel ? 'true' : 'false');
+    if (isSel) {
+      const lblEl = opt.querySelector('.app-dropdown-opt-label');
+      activeLabel = lblEl ? lblEl.textContent : opt.textContent.trim();
+    }
+  }
+  const triggerLbl = wrap.querySelector('.app-dropdown-label');
+  if (triggerLbl) triggerLbl.textContent = activeLabel;
+  const trigger = wrap.querySelector('.app-dropdown-trigger');
+  if (trigger) trigger.disabled = !!sel.disabled;
+  wrap.classList.toggle('is-disabled', !!sel.disabled);
+}
+
+function closeAllAppDropdowns(exceptWrap){
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll('.app-dropdown.is-open').forEach(dd => {
+    if (exceptWrap && dd === exceptWrap) return;
+    dd.classList.remove('is-open', 'is-drop-up');
+    const trg = dd.querySelector('.app-dropdown-trigger');
+    if (trg) trg.setAttribute('aria-expanded', 'false');
+  });
 }
 
 function textareaRowMarkup(value, opts){

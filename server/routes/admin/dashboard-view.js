@@ -122,9 +122,14 @@ function buildDashboardData(wsId = 'default', ctx) {
         : { active: false, url: '' };
       const sActive = (s.tunnelMode === 'cloudflare' || s.tunnelMode === 'funnel') && !!sState.active;
       const sUrl = sActive ? (sState.url || tunnel.getPublicUrl(s.tunnelMode) || '') : '';
+      const wsObj = workspaceManager.getWorkspace(s.id);
+      const connectedProviders = (wsObj && wsObj.sessions && typeof wsObj.sessions.getConnectedProviders === 'function')
+        ? wsObj.sessions.getConnectedProviders(cid => (typeof oauth.getClientSummary === 'function' ? oauth.getClientSummary(cid) : null))
+        : [];
       return {
         ...s,
         tunnelExposed: sActive && !!sUrl,
+        connectedProviders,
         pendingOAuthCount: (pendingCountsByWorkspace && pendingCountsByWorkspace[s.id]) || 0
       };
     }),

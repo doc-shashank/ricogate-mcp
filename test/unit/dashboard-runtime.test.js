@@ -565,7 +565,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(defaultEditorHtml.includes('>Profile Name<'), false, 'Label renamed from Profile Name to Name');
     assert.match(defaultEditorHtml, />Name<\/label>/);
 
-    // Tools are sorted by type (File Read before File Write) and filtering fades non-matches without shrinking grid
+    // Tools are grouped by actual category (File Read -> File Write -> Git) and filtering narrows to matching groups
     app.eval(`
       lastDashboard.allTools = [
         { name: 'write_file', friendlyName: 'Write File', category: 'File Write' },
@@ -577,13 +577,17 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
       refreshProfileToolMatrixOnly();
     `);
     const sortedHtml = app.document.getElementById('profToolMatrixInner').innerHTML;
+    assert.match(sortedHtml, /data-tool-group="File Read"/);
+    assert.match(sortedHtml, /data-tool-group="File Write"/);
+    assert.match(sortedHtml, /data-tool-group="Git"/);
+    assert.equal(sortedHtml.includes('profile-tool-chips'), false, 'Single-row category pill bar should be replaced by grouped category sections');
     assert.ok(sortedHtml.indexOf('data-prof-matrix-tool="read_file"') < sortedHtml.indexOf('data-prof-matrix-tool="write_file"'), 'File Read should precede File Write');
     assert.ok(sortedHtml.indexOf('data-prof-matrix-tool="write_file"') < sortedHtml.indexOf('data-prof-matrix-tool="git"'), 'File Write should precede Git');
     app.eval("profileToolSearch = 'git'; refreshProfileToolMatrixOnly();");
     const filteredHtml = app.document.getElementById('profToolMatrixInner').innerHTML;
-    assert.ok(filteredHtml.indexOf('data-prof-matrix-tool="git"') < filteredHtml.indexOf('data-prof-matrix-tool="read_file"'), 'Matching tools move to the front');
-    assert.match(filteredHtml, /is-filter-muted/, 'Non-matching tools fade out instead of disappearing');
-    assert.equal((filteredHtml.match(/data-prof-matrix-tool=/g) || []).length, 3, 'All grid items remain rendered so card size stays constant');
+    assert.match(filteredHtml, /data-tool-group="Git"/);
+    assert.match(filteredHtml, /data-prof-matrix-tool="git"/);
+    assert.equal(filteredHtml.includes('data-prof-matrix-tool="read_file"'), false, 'Non-matching categories should be filtered out');
     app.eval("profileToolSearch = ''; refreshProfileToolMatrixOnly();");
 
     // Rust built-in profile must NOT trigger dirty state on untouched switch
@@ -1475,8 +1479,8 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(cards701[1].open, true, 'single write step auto-opens');
     assert.equal(cards701[2].open, true, 'error step auto-opens');
     assert.match(cards701[0].textContent, /const alpha = 42;/);
-    assert.equal(cards701[0].innerHTML.includes('>OK<'), false);
-    assert.match(cards701[2].innerHTML, /ERROR/);
+    assert.equal(/\bOK\b/.test(cards701[0].textContent), false);
+    assert.match(cards701[2].textContent, /ERROR/);
     const revBadge = cards701[1].querySelector('.batch-step-rev');
     assert.ok(revBadge && revBadge.textContent.includes('reverted'));
 
@@ -1506,7 +1510,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.flush();
     liveCards = liveContainer.querySelectorAll('.batch-step-card');
     assert.equal(liveCards[0].open, true, 'Live batch re-render must preserve user-opened step card');
-    assert.equal(liveCards[0].innerHTML.includes('>OK<'), false);
+    assert.equal(/\bOK\b/.test(liveCards[0].textContent), false);
     assert.match(liveCards[0].textContent, /40 ms/);
     assert.match(liveCards[1].textContent, /RUNNING/);
 
@@ -1942,5 +1946,84 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.match(app.document.getElementById('callDetailBody').innerHTML, /const a = 1;/);
     assert.equal(app.document.getElementById('callDetailBatchToggleBtn').style.display, 'none');
     assert.equal(app.document.getElementById('callDetailNavPos').textContent, '2 / 2');
+  });
+
+  it('renders centered No activity state, connected provider badges, minimal OAuth drawer, and themed in-app dropdowns', async (t) => {
+    const nowIso = new Date().toISOString();
+    const apiPosts = [];
+    const dashPayload = sampleDashboardPayload({
+      recentCalls: [],
+      workspaces: [
+        {
+          id: 'default',
+          name: 'Default Workspace',
+          isDefault: true,
+          foldersCount: 1,
+          tunnelMode: 'cloudflare',
+          tunnelExposed: true,
+          connectedProviders: [{ id: 'gemini', label: 'Gemini', clientName: 'Gemini' }]
+        }
+      ],
+      oauthApprovedClients: 1,
+      oauthClients: [
+        {
+          id: 'cli_999999999999_secret',
+          workspaceId: 'default',
+          workspaceName: 'Default Workspace',
+          name: 'Gemini',
+          redirectHosts: ['gemini.google.com'],
+          authorizedAt: nowIso,
+          lastUsedAt: nowIso,
+          hasRefreshToken: true
+        }
+      ]
+    });
+    const app = loadDashboardApp({
+      fetchHandler: (url, opts = {}) => {
+        if (opts.method === 'POST') {
+          let parsed = {};
+          try { parsed = JSON.parse(opts.body || '{}'); } catch {}
+          apiPosts.push({ url, body: parsed });
+          if (url === '/api/settings' && parsed.agentsMdMode) {
+            dashPayload.agentsMdMode = parsed.agentsMdMode;
+          }
+          return { status: 200, json: { success: true, ...parsed } };
+        }
+        if (url.startsWith('/api/dashboard')) return { status: 200, json: dashPayload };
+        return { status: 200, json: { success: true } };
+      }
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    // 1. Empty Tool Calls feed shows "No activity" inside .is-empty container
+    const callsBody = app.document.getElementById('callsBody');
+    assert.equal(callsBody.classList.contains('is-empty'), true);
+    assert.equal(callsBody.textContent.trim(), 'No activity');
+
+    // 2. Landing page workspace button renders connected provider badge alongside tunnel badge
+    const wsHtml = app.document.getElementById('landingWorkspaceList').innerHTML;
+    assert.match(wsHtml, /is-provider-gemini/);
+    assert.match(wsHtml, /Connected: Gemini/);
+
+    // 3. Minimal Approved OAuth Clients drawer omits raw client ID chips and token counts
+    app.eval("openOAuthDrawer('', { scope: 'workspace' })");
+    const oauthBody = app.document.getElementById('oauthDrawerBody');
+    const oauthHtml = oauthBody.innerHTML;
+    assert.match(oauthHtml, /Gemini/);
+    assert.match(oauthHtml, /gemini\.google\.com/);
+    assert.equal(oauthHtml.includes('oauth-client-id'), false);
+    assert.equal(oauthBody.textContent.includes('cli_999999999999'), false);
+
+    // 4. Themed in-app dropdown for AGENTS.md selects option and posts /api/settings
+    const agentsDd = app.document.querySelector('.app-dropdown[data-dropdown-for="selAgentsMdMode"]');
+    assert.ok(agentsDd, 'Expected themed .app-dropdown wrapper for selAgentsMdMode');
+    const inlineOpt = agentsDd.querySelector('.app-dropdown-option[data-dd-value="inline"]');
+    assert.ok(inlineOpt);
+    app.document.dispatchEvent({ type: 'click', target: inlineOpt });
+    await app.flush();
+    assert.equal(app.document.getElementById('selAgentsMdMode').value, 'inline');
+    assert.equal(agentsDd.querySelector('.app-dropdown-label').textContent, 'Inline');
+    assert.ok(apiPosts.some(p => p.url === '/api/settings' && p.body.agentsMdMode === 'inline'));
   });
 });

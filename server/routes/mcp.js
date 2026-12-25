@@ -14,6 +14,7 @@ const { scopeAllowsRead } = require('../auth/scopes');
 const { READ_ONLY_TOOLS } = require('../tools');
 const { readTextFileAsync } = require('../tools/shared/fs-helpers');
 const { safePrefix, redactProjectRoot } = require('../tools/shared/output');
+const { getMcpServerIcons } = require('../shared/icon');
 
 const MAX_SSE_SESSIONS = 50;
 const AGENTS_MD_INLINE_MAX_CHARS = 12000;
@@ -311,7 +312,7 @@ function createMcpRouter({
           (hasBatch && !effReadOnly)
             ? 'Combine edit_files + build/test in a single batch call to save turns'
             : '',
-          'For suspected long-running commands (builds, full test suites, installs, dev servers, watchers), invoke background_job(action: "start") directly instead of calling execute_command and letting it auto-detach. Any foreground command exceeding detach_after_ms (default 20s, max 25s, cannot be disabled) still auto-detaches to background_job; never re-run a detached command — inspect it with background_job(action: "status", id) (non-blocking by default; pass a short wait_ms such as 3000–5000 only when waiting for completion)',
+          'For suspected long-running commands (builds, full test suites, installs, dev servers, watchers), invoke background_job(action: "start") directly instead of calling execute_command and letting it auto-detach. Any foreground command exceeding detach_after_ms (default 20s, max 25s, cannot be disabled) still auto-detaches to background_job; never re-run a detached command — inspect it with background_job(action: "status", id) without wait_ms (non-blocking by default, returns current progress immediately)',
           'On Windows, pass shell: "powershell" to execute_command when using pipes, regexes, or complex quoting'
         ].filter(Boolean);
         const agentsMdMode = (ws.agentsMdMode === 'inline' || ws.agentsMdMode === 'off') ? ws.agentsMdMode : 'pointer';
@@ -370,7 +371,13 @@ function createMcpRouter({
             prompts: { listChanged: true },
             resources: { subscribe: false, listChanged: true }
           },
-          serverInfo: { name: 'Ricogate MCP', version },
+          serverInfo: {
+            name: 'Ricogate MCP',
+            title: 'Ricogate MCP',
+            version,
+            websiteUrl: 'https://github.com/doc-shashank/ricogate-mcp',
+            icons: getMcpServerIcons(rpcOpts.publicBaseUrl || '')
+          },
           instructions
         });
       }
@@ -611,7 +618,8 @@ function createMcpRouter({
         kind: authCtx?.kind || (ws.isDefault ? 'master' : 'workspace'),
         clientId: authCtx?.clientId || null,
         scope: authCtx?.scope || 'mcp',
-        scopes: authCtx?.scopes || ALL_MASTER_SCOPES
+        scopes: authCtx?.scopes || ALL_MASTER_SCOPES,
+        userAgent: req.headers['user-agent'] || ''
       },
       kind
     );
@@ -813,6 +821,8 @@ function createMcpRouter({
         return false;
       };
 
+      const reqPublicUrl = getPublicUrlForRequest(req, activeWs.id);
+      const publicBaseUrl = reqPublicUrl || '';
       const reqAbort = new AbortController();
       const onResClose = () => { if (!res.writableEnded) reqAbort.abort(); };
       res.once('close', onResClose);
@@ -820,11 +830,11 @@ function createMcpRouter({
       let outs = [];
       try {
         if (messages.length > 1 && messages.every(isReadOnlyRpcMsg)) {
-          const results = await Promise.all(messages.map(m => handleRpc(activeWs, m, sseId, source, ua, req._auth, reqAbort.signal, { startProgress })));
+          const results = await Promise.all(messages.map(m => handleRpc(activeWs, m, sseId, source, ua, req._auth, reqAbort.signal, { startProgress, publicBaseUrl })));
           outs = results.filter(Boolean);
         } else {
           for (const m of messages) {
-            const out = await handleRpc(activeWs, m, sseId, source, ua, req._auth, reqAbort.signal, { startProgress });
+            const out = await handleRpc(activeWs, m, sseId, source, ua, req._auth, reqAbort.signal, { startProgress, publicBaseUrl });
             if (out) outs.push(out);
           }
         }
@@ -835,10 +845,16 @@ function createMcpRouter({
       }
 
       if (isInit && outs.some(o => o && o.result && !o.error)) {
+        const initMsg = messages.find(m => m && m.method === 'initialize');
+        const clientInfoName = (initMsg && initMsg.params && initMsg.params.clientInfo && typeof initMsg.params.clientInfo.name === 'string')
+          ? initMsg.params.clientInfo.name.trim()
+          : '';
         sessionId = crypto.randomBytes(16).toString('hex');
         activeWs.sessions.registerMcpSession(sessionId, {
           authKind: req._auth?.kind || '',
-          clientId: req._auth?.clientId || null
+          clientId: req._auth?.clientId || null,
+          clientName: clientInfoName,
+          userAgent: ua
         });
       }
       if (!outs.length) {
