@@ -151,7 +151,7 @@ const tools = [
 
       },
       category: 'Shell',
-      description: 'Manage long-running or auto-detached background jobs. Prefer action: "start" directly for any suspected long-running command (builds, full test suites, installs, dev servers, watchers; optional cwd) instead of calling execute_command and letting it auto-detach. Use action: "status" (with id; returns immediately by default with wait_ms: 0 — pass optional wait_ms up to 25s only when waiting for exit, plus incremental offset and max_output_chars) to inspect or tail jobs; use action: "stop" (with id) to terminate; use action: "list" to inspect active/recent jobs.',
+      description: 'Manage long-running or auto-detached background jobs. Prefer action: "start" directly for any suspected long-running command (builds, full test suites, installs, dev servers, watchers; optional cwd) instead of calling execute_command and letting it auto-detach. Use action: "status" (with id; non-blocking by default — omit wait_ms to return current progress and output immediately without hanging; only pass a brief wait_ms if explicitly waiting for a short job to exit, plus incremental offset and max_output_chars); use action: "stop" (with id) to terminate; use action: "list" to inspect active/recent jobs.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -160,7 +160,7 @@ const tools = [
           cwd: { type: 'string', description: 'Optional working directory relative to the project root or a mounted @alias root when action="start" (jail-checked).' },
           id: { type: 'string', minLength: 1, description: 'Job identifier such as "job#1" (required when action="status" or "stop").' },
           shell: { type: 'string', enum: ['auto', 'powershell', 'cmd', 'sh', 'bash'], description: 'Optional shell override when action="start".' },
-          wait_ms: { type: 'number', minimum: 0, maximum: 25000, description: 'When action="status", optional milliseconds to wait for a running job to exit before returning (0–25000; defaults to 0 for an instant non-blocking status check).' },
+          wait_ms: { type: 'number', minimum: 0, maximum: 25000, description: 'When action="status", optional milliseconds to block waiting for exit (0–25000; defaults to 0 — omit this parameter to return current progress immediately without hanging).' },
           offset: { type: 'integer', minimum: 0, description: 'When action="status", optional character offset from a previous log_offset to read only newly appended output.' },
           max_output_chars: { type: 'integer', minimum: 2000, maximum: 60000, description: 'When action="status", optional max output chars before diagnostic-preserving slicing (2000–60000, default 20000).' },
           active_only: { type: 'boolean', description: 'When action="list", return only currently running jobs.' },

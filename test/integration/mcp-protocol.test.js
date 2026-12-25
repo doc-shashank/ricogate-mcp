@@ -389,4 +389,51 @@ describe('MCP protocol validation, sessions, prompts/resources, idempotency, and
     assert.equal(statusCalls.length, 2);
     assert.equal(statusCalls.some(c => c.meta?.coalesced === true), true);
   });
+
+  it('serves official Ricogate icons, advertises serverInfo.icons, tracks connected provider, and allows 250-char search_files regex', async (t) => {
+    const app = await startTestServer(t, {
+      files: { 'src.txt': 'alpha_token_123\n' }
+    });
+
+    const init = await app.mcp('initialize', {
+      protocolVersion: '2025-11-25',
+      clientInfo: { name: 'Gemini', version: '1.0' }
+    });
+    assert.equal(init.status, 200);
+    const icons = init.data?.result?.serverInfo?.icons;
+    assert.ok(Array.isArray(icons) && icons.length >= 1, 'Expected serverInfo.icons in initialize response');
+    assert.ok(icons.some(i => i.mimeType === 'image/png' && /^data:image\/png;base64,/.test(i.src)), 'Expected PNG icon data URI');
+
+    // Public icon endpoints return valid PNG, SVG, and ICO payloads
+    const pngRes = await fetch(`${app.baseUrl}/icon.png`);
+    assert.equal(pngRes.status, 200);
+    assert.equal(pngRes.headers.get('content-type'), 'image/png');
+    const pngBuf = Buffer.from(await pngRes.arrayBuffer());
+    assert.deepEqual([...pngBuf.subarray(0, 4)], [137, 80, 78, 71]);
+
+    const svgRes = await fetch(`${app.baseUrl}/icon.svg`);
+    assert.equal(svgRes.status, 200);
+    assert.match(svgRes.headers.get('content-type') || '', /image\/svg\+xml/);
+    assert.match(await svgRes.text(), /<svg\b/);
+
+    const icoRes = await fetch(`${app.baseUrl}/favicon.ico`);
+    assert.equal(icoRes.status, 200);
+    assert.equal(icoRes.headers.get('content-type'), 'image/x-icon');
+
+    // Connected provider shows up in workspace summary on dashboard
+    const dash = (await app.admin('/api/dashboard')).data;
+    const defWsSummary = (dash.workspaces || []).find(w => w.id === 'default');
+    assert.ok(defWsSummary && Array.isArray(defWsSummary.connectedProviders));
+    assert.equal(defWsSummary.connectedProviders.some(p => p.id === 'gemini' && p.label === 'Gemini'), true);
+
+    // Regex character limit raised from 200 to 250
+    const sid = init.headers.get('mcp-session-id');
+    const re220 = 'alpha_token_123|' + 'x'.repeat(204);
+    assert.equal(re220.length, 220);
+    const ok220 = assertMcpToolOk(await app.mcp('tools/call', { name: 'search_files', arguments: { query: re220, regex: true } }, { sessionId: sid, id: 601 }));
+    assert.match(ok220, /alpha_token_123/);
+
+    const re251 = 'a'.repeat(251);
+    assertMcpToolError(await app.mcp('tools/call', { name: 'search_files', arguments: { query: re251, regex: true } }, { sessionId: sid, id: 602 }), /limit 250 chars/);
+  });
 });

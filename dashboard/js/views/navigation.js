@@ -517,7 +517,8 @@ function renderLandingWorkspaces(d){
   const key = JSON.stringify(list.map(w => [
     w.id, w.name, !!w.rootMissing,
     Number.isFinite(w.foldersCount) ? w.foldersCount : ((w.primaryRoot ? 1 : 0) + (Number(w.extraRootsCount) || 0)),
-    w.tunnelMode || 'none', !!w.tunnelExposed, w.inFlightCalls || 0, w.pendingOAuthCount || 0
+    w.tunnelMode || 'none', !!w.tunnelExposed, w.inFlightCalls || 0, w.pendingOAuthCount || 0,
+    Array.isArray(w.connectedProviders) ? w.connectedProviders.map(p => (p?.id || '') + ':' + (p?.label || '')) : []
   ]));
   if (key !== prevWorkspacesKey) {
     prevWorkspacesKey = key;
@@ -532,6 +533,16 @@ function renderLandingWorkspaces(d){
       const subText = fCount === 0
         ? 'No folders'
         : (fCount === 1 ? '1 folder' : (fCount + ' folders'));
+
+      const providers = Array.isArray(ws.connectedProviders) ? ws.connectedProviders : [];
+      const shownProviders = providers.slice(0, 3);
+      const extraProviders = Math.max(0, providers.length - shownProviders.length);
+      const providerTags = shownProviders.map(p => {
+        const pid = (p && p.id) || 'mcp';
+        const plabel = (p && (p.label || p.clientName)) || 'MCP Client';
+        const pIco = typeof clientProviderIconSvg === 'function' ? clientProviderIconSvg(pid, 13) : esc(plabel);
+        return '<span class="landing-ws-tag is-icon-only is-provider is-provider-' + esc(pid) + '" title="Connected: ' + esc(plabel) + '" aria-label="Connected: ' + esc(plabel) + '">' + pIco + '</span>';
+      }).join('') + (extraProviders > 0 ? '<span class="landing-ws-tag is-provider-more" title="' + esc(providers.slice(3).map(p => p.label || p.clientName).join(', ')) + '">+' + extraProviders + '</span>' : '');
 
       const tunMode = ws.tunnelMode || 'none';
       const tunLabel = tunMode === 'funnel' ? 'Tailscale' : (tunMode === 'cloudflare' ? 'Cloudflare' : 'Local Only');
@@ -555,6 +566,7 @@ function renderLandingWorkspaces(d){
         '</div>' +
         '<div class="landing-ws-meta">' +
           (oauthCnt > 0 ? '<span class="ws-tab-oauth-badge" title="' + oauthCnt + ' pending OAuth approval(s)">' + oauthCnt + '</span>' : '') +
+          providerTags +
           tunTag +
           '<svg class="landing-ws-arrow" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>' +
         '</div>' +

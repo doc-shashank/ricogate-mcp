@@ -56,6 +56,7 @@ let callDetailSavedScrollTop = 0;
 let callDetailTransitionTimer = null;
 let callsFeedLeftAt = 0;
 let callsFeedDirtyWhileAway = false;
+let callsFeedAwaitingReturnTick = false;
 let callsFeedRefreshSeq = 0;
 let callsFeedLoadingTimer = null;
 let callsFeedIsReloading = false;
@@ -256,6 +257,7 @@ function resetTransientWorkspaceState(){
   callDetailStepIndex = null;
   callsFeedLeftAt = 0;
   callsFeedDirtyWhileAway = false;
+  callsFeedAwaitingReturnTick = false;
   callsFeedRefreshSeq++;
   callsFeedIsReloading = false;
   callsRenderQueue = [];

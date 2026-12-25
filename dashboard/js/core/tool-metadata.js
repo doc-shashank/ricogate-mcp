@@ -103,3 +103,61 @@ function tunnelProviderIconSvg(provider, size){
     '<rect x="3" y="4" width="18" height="12" rx="2"/><line x1="2" y1="20" x2="22" y2="20"/>' +
     '</svg></span>';
 }
+
+function detectClientProviderId(name, hosts){
+  const hostStr = Array.isArray(hosts) ? hosts.filter(Boolean).join(' ') : String(hosts || '');
+  const s = [name || '', hostStr].join(' ');
+  if (/gemini|bard|google-?ai|aistudio|makersuite|antigravity|gemini\.google\.com/i.test(s)) return 'gemini';
+  if (/claude|anthropic|claude\.ai/i.test(s)) return 'claude';
+  if (/chatgpt|openai|codex|chatgpt\.com/i.test(s)) return 'openai';
+  if (/cursor/i.test(s)) return 'cursor';
+  if (/vs\s*code|visual studio code|copilot/i.test(s)) return 'vscode';
+  if (/windsurf|codeium/i.test(s)) return 'windsurf';
+  return 'mcp';
+}
+
+function clientProviderIconSvg(provider, size){
+  const px = Number(size) || 13;
+  if (provider === 'gemini') {
+    return '<span class="prov-ico prov-ico-gemini" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="currentColor">' +
+      '<path d="M12 2c.6 5.2 4.8 9.4 10 10-5.2.6-9.4 4.8-10 10-.6-5.2-4.8-9.4-10-10 5.2-.6 9.4-4.8 10-10Z"/>' +
+      '</svg></span>';
+  }
+  if (provider === 'claude') {
+    return '<span class="prov-ico prov-ico-claude" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">' +
+      '<line x1="12" y1="3" x2="12" y2="21"/><line x1="3" y1="12" x2="21" y2="12"/>' +
+      '<line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/><line x1="18.4" y1="5.6" x2="5.6" y2="18.4"/>' +
+      '</svg></span>';
+  }
+  if (provider === 'openai') {
+    return '<span class="prov-ico prov-ico-openai" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' +
+      '<polygon points="12 2.8 19.8 7.3 19.8 16.7 12 21.2 4.2 16.7 4.2 7.3 12 2.8"/>' +
+      '<circle cx="12" cy="12" r="3"/>' +
+      '</svg></span>';
+  }
+  if (provider === 'cursor') {
+    return '<span class="prov-ico prov-ico-cursor" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<polygon points="5 3 19 12 12 13.5 9.5 20.5 5 3"/>' +
+      '</svg></span>';
+  }
+  if (provider === 'vscode') {
+    return '<span class="prov-ico prov-ico-vscode" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">' +
+      '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>' +
+      '</svg></span>';
+  }
+  if (provider === 'windsurf') {
+    return '<span class="prov-ico prov-ico-windsurf" aria-hidden="true">' +
+      '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M3 16c3-6 7-9 12-9-2 4-1 7 6 9-6 2-12 2-18 0Z"/>' +
+      '</svg></span>';
+  }
+  return '<span class="prov-ico prov-ico-mcp" aria-hidden="true">' +
+    '<svg viewBox="0 0 24 24" width="' + px + '" height="' + px + '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>' +
+    '</svg></span>';
+}

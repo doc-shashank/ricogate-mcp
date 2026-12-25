@@ -821,30 +821,16 @@ function renderProfileToolMatrixGridHtml(draft, d, isReadOnly){
   for (const c of cats) if (eligible.some(t => t.category === c)) usedCats.push(c);
   for (const t of eligible) if (!usedCats.includes(t.category || 'Other')) usedCats.push(t.category || 'Other');
 
-  const chipsHtml = '<div class="cat-chips profile-tool-chips">' + usedCats.map(cat => {
-    const inCat = eligible.filter(t => (t.category || 'Other') === cat);
-    const checkedCnt = inCat.filter(t => allowSet.has(t.name)).length;
-    const allOn = inCat.length > 0 && checkedCnt === inCat.length;
-    const cls = allOn ? 'on' : (checkedCnt > 0 ? 'partial' : 'off');
-    const catCls = CATEGORY_ICON_CLASS[cat] ? ' cat-' + CATEGORY_ICON_CLASS[cat] : '';
-    return '<button type="button" class="cat-chip' + catCls + ' ' + cls + '" data-prof-matrix-cat="' + esc(cat) + '" data-prof-matrix-next="' + (allOn ? '0' : '1') + '"' + disAttr + '>' +
-      esc(cat) + ' (' + checkedCnt + '/' + inCat.length + ')</button>';
-  }).join('') + '</div>';
-
   const labels = (d && d.toolLabels) || {};
   const friendlyOf = (t) => (t && (t.friendlyName || labels[t.name])) || '';
   const q = String(profileToolSearch || '').trim();
   const isMatch = (t) => !q || matchesToolSearch(t, friendlyOf(t), q);
-  const ordered = q
-    ? [...eligible.filter(isMatch), ...eligible.filter(t => !isMatch(t))]
-    : eligible;
 
   const forceReadOnly = draft.readOnlyOverride === 'force_read_only';
   const hasDetachableTool = eligible.some(x => (x.profileExec || x.name === 'run_preset' || x.name === 'execute') && allowSet.has(x.name));
 
-  const gridHtml = '<div class="profile-tool-grid">' + ordered.map(t => {
+  const renderToolItem = (t) => {
     const isChecked = allowSet.has(t.name);
-    const matched = isMatch(t);
     const roBlocked = forceReadOnly && !!(t.write || t.shell || t.profileExec);
     const shellBlocked = draft.shellPolicy === 'disabled' && (t.name === 'execute_command' || (t.name === 'background_job' && !hasDetachableTool));
     const statusBadge = t.disabled
@@ -855,8 +841,7 @@ function renderProfileToolMatrixGridHtml(draft, d, isReadOnly){
     const itemCls = 'profile-tool-item' +
       (isChecked ? ' is-checked' : '') +
       (t.disabled ? ' is-disabled' : '') +
-      (readOnly ? ' is-readonly' : '') +
-      (!matched ? ' is-filter-muted' : '');
+      (readOnly ? ' is-readonly' : '');
     const fn = friendlyOf(t);
     const primaryLabel = (fn && fn !== t.name) ? fn : t.name;
     const showRawSub = !!(fn && fn !== t.name);
@@ -874,9 +859,34 @@ function renderProfileToolMatrixGridHtml(draft, d, isReadOnly){
         '<input type="checkbox" data-prof-matrix-tool="' + esc(t.name) + '"' + (isChecked ? ' checked' : '') + disAttr + '>' +
       '</span>' +
       '</label>';
-  }).join('') + '</div>';
+  };
 
-  return chipsHtml + gridHtml;
+  const groupsHtml = usedCats.map(cat => {
+    const inCatAll = eligible.filter(t => (t.category || 'Other') === cat);
+    const inCatShown = q ? inCatAll.filter(isMatch) : inCatAll;
+    if (!inCatShown.length) return '';
+    const checkedCnt = inCatAll.filter(t => allowSet.has(t.name)).length;
+    const allOn = inCatAll.length > 0 && checkedCnt === inCatAll.length;
+    const catCls = CATEGORY_ICON_CLASS[cat] ? ' cat-' + CATEGORY_ICON_CLASS[cat] : '';
+    const toggleBtn = !readOnly
+      ? '<button type="button" class="profile-tool-group-toggle' + (allOn ? ' is-all' : '') + '" data-prof-matrix-cat="' + esc(cat) + '" data-prof-matrix-next="' + (allOn ? '0' : '1') + '" title="' + (allOn ? 'Disable all ' : 'Enable all ') + esc(cat) + ' tools">' + (allOn ? 'Clear' : 'Enable all') + '</button>'
+      : '';
+    return '<div class="profile-tool-group" data-tool-group="' + esc(cat) + '">' +
+      '<div class="profile-tool-group-hdr' + catCls + '">' +
+        '<div class="profile-tool-group-title">' +
+          '<span>' + esc(cat) + '</span>' +
+          '<span class="profile-tool-group-cnt">' + checkedCnt + '/' + inCatAll.length + '</span>' +
+        '</div>' +
+        toggleBtn +
+      '</div>' +
+      '<div class="profile-tool-grid">' + inCatShown.map(renderToolItem).join('') + '</div>' +
+    '</div>';
+  }).filter(Boolean).join('');
+
+  if (!groupsHtml) {
+    return '<div class="muted" style="padding:18px 8px;text-align:center;font-size:12px;">No tools match "' + esc(q) + '".</div>';
+  }
+  return '<div class="profile-tool-groups">' + groupsHtml + '</div>';
 }
 
 function clearProfileToolSearch(){
@@ -976,10 +986,16 @@ function renderProfileEditor(){
           '<div class="preset-form-row">' +
             '<div style="flex:0 0 150px;">' +
               '<label class="profile-field-label" for="profEditDotnetCfg">Default Configuration</label>' +
-              '<select class="input-text profile-select" id="profEditDotnetCfg"' + disAttr + '>' +
-                '<option value="Debug"' + ((p.csharpConfig?.defaultConfiguration || 'Debug') === 'Debug' ? ' selected' : '') + '>Debug</option>' +
-                '<option value="Release"' + (p.csharpConfig?.defaultConfiguration === 'Release' ? ' selected' : '') + '>Release</option>' +
-              '</select>' +
+              renderAppDropdownHtml({
+                id: 'profEditDotnetCfg',
+                value: p.csharpConfig?.defaultConfiguration || 'Debug',
+                disabled: isReadOnly,
+                ariaLabel: 'Default Configuration',
+                options: [
+                  { value: 'Debug', label: 'Debug' },
+                  { value: 'Release', label: 'Release' }
+                ]
+              }) +
             '</div>' +
             '<div style="flex:1;min-width:170px;">' +
               '<label class="profile-field-label" for="profEditDotnetTarget">Default .sln / .csproj (optional)</label>' +
@@ -1031,12 +1047,18 @@ function renderProfileEditor(){
           '<div class="preset-form-row">' +
             '<div style="flex:0 0 150px;">' +
               '<label class="profile-field-label" for="profEditNodePm">Package Manager</label>' +
-              '<select class="input-text profile-select" id="profEditNodePm"' + disAttr + '>' +
-                '<option value="npm"' + (pm === 'npm' ? ' selected' : '') + '>npm</option>' +
-                '<option value="pnpm"' + (pm === 'pnpm' ? ' selected' : '') + '>pnpm</option>' +
-                '<option value="yarn"' + (pm === 'yarn' ? ' selected' : '') + '>yarn</option>' +
-                '<option value="bun"' + (pm === 'bun' ? ' selected' : '') + '>bun</option>' +
-              '</select>' +
+              renderAppDropdownHtml({
+                id: 'profEditNodePm',
+                value: pm,
+                disabled: isReadOnly,
+                ariaLabel: 'Package Manager',
+                options: [
+                  { value: 'npm', label: 'npm' },
+                  { value: 'pnpm', label: 'pnpm' },
+                  { value: 'yarn', label: 'yarn' },
+                  { value: 'bun', label: 'bun' }
+                ]
+              }) +
             '</div>' +
             '<div style="flex:1;min-width:170px;">' +
               '<label class="profile-field-label" for="profEditNodeDir">Default Workspace Subdir (optional)</label>' +
@@ -1075,10 +1097,16 @@ function renderProfileEditor(){
           '<div class="preset-form-row">' +
             '<div style="flex:0 0 150px;">' +
               '<label class="profile-field-label" for="profEditPythonTc">Default Typechecker</label>' +
-              '<select class="input-text profile-select" id="profEditPythonTc"' + disAttr + '>' +
-                '<option value="pyright"' + (tc === 'pyright' ? ' selected' : '') + '>pyright</option>' +
-                '<option value="mypy"' + (tc === 'mypy' ? ' selected' : '') + '>mypy</option>' +
-              '</select>' +
+              renderAppDropdownHtml({
+                id: 'profEditPythonTc',
+                value: tc,
+                disabled: isReadOnly,
+                ariaLabel: 'Default Typechecker',
+                options: [
+                  { value: 'pyright', label: 'pyright' },
+                  { value: 'mypy', label: 'mypy' }
+                ]
+              }) +
             '</div>' +
             '<div style="flex:1;min-width:170px;">' +
               '<label class="profile-field-label" for="profEditPythonTestPath">Default Test Path (optional)</label>' +

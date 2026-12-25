@@ -37,6 +37,13 @@ const { createWorkspaceManager } = require('./workspaces');
 const { createPresetStore } = require('./presets');
 const { createAdminRouter, isAdminRoutePath } = require('./routes/admin');
 const { createMcpRouter, parseTransportRoute, extractOAuthWorkspaceId } = require('./routes/mcp');
+const {
+  buildRicogateIconSvg,
+  buildRicogateIconPng,
+  buildRicogateIcoBuffer
+} = require('./shared/icon');
+
+const PUBLIC_ICON_PATH_RE = /^(?:\/w\/(?:ws_default|ws_[a-f0-9]{6,12}))?\/(icon\.png|ricogate-icon\.png|apple-touch-icon\.png|icon\.svg|ricogate-icon\.svg|favicon\.ico)$/;
 
 let VERSION = '0.0.0';
 try {
@@ -818,6 +825,29 @@ function createServer(options = {}) {
         return res.end();
       }
 
+      const iconMatch = (req.method === 'GET' || req.method === 'HEAD') ? PUBLIC_ICON_PATH_RE.exec(url.pathname) : null;
+      if (iconMatch) {
+        const file = iconMatch[1];
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        let contentType = 'image/png';
+        let payload;
+        if (file === 'icon.svg' || file === 'ricogate-icon.svg') {
+          contentType = 'image/svg+xml; charset=utf-8';
+          payload = Buffer.from(buildRicogateIconSvg(), 'utf8');
+        } else if (file === 'favicon.ico') {
+          contentType = 'image/x-icon';
+          payload = buildRicogateIcoBuffer();
+        } else {
+          contentType = 'image/png';
+          payload = buildRicogateIconPng(128);
+        }
+        res.writeHead(200, { 'Content-Type': contentType, 'Content-Length': payload.length });
+        if (req.method === 'HEAD') return res.end();
+        return res.end(payload);
+      }
+
       const isAdminRoute = isAdminRoutePath(url.pathname);
       if (isAdminRoute) {
         if (!isLocalAdminRequest(req, listenPort)) return sendJson(res, 404, { error: 'Not found' });
@@ -938,6 +968,7 @@ function createServer(options = {}) {
 
   server.requestTimeout = 0;
   server.keepAliveTimeout = 65000;
+  server.headersTimeout = 66000;
 
   function start() {
     return new Promise((resolve, reject) => {

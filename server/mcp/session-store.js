@@ -6,6 +6,34 @@ const MAX_SSE_SESSIONS = 50;
 const SESSION_IDLE_MS = 8 * 60 * 60 * 1000;
 const SESSION_PROBE_IDLE_MS = 15 * 60 * 1000;
 
+function detectClientProvider({ clientName = '', redirectHosts = [], clientUri = '', userAgent = '' } = {}) {
+  const hostStr = Array.isArray(redirectHosts) ? redirectHosts.filter(Boolean).join(' ') : '';
+  const combined = [clientName, hostStr, clientUri, userAgent].filter(Boolean).join(' ');
+  const cleanName = String(clientName || '').trim();
+  if (/gemini|bard|google-?ai|aistudio|makersuite|antigravity|gemini\.google\.com/i.test(combined)) {
+    return { id: 'gemini', label: 'Gemini', clientName: cleanName || 'Gemini' };
+  }
+  if (/claude|anthropic|claude\.ai/i.test(combined)) {
+    return { id: 'claude', label: 'Claude', clientName: cleanName || 'Claude' };
+  }
+  if (/chatgpt|openai|codex|chatgpt\.com/i.test(combined)) {
+    return { id: 'openai', label: 'ChatGPT', clientName: cleanName || 'ChatGPT' };
+  }
+  if (/cursor/i.test(combined)) {
+    return { id: 'cursor', label: 'Cursor', clientName: cleanName || 'Cursor' };
+  }
+  if (/vs\s*code|visual studio code|copilot/i.test(combined)) {
+    return { id: 'vscode', label: 'VS Code', clientName: cleanName || 'VS Code' };
+  }
+  if (/windsurf|codeium/i.test(combined)) {
+    return { id: 'windsurf', label: 'Windsurf', clientName: cleanName || 'Windsurf' };
+  }
+  if (cleanName) {
+    return { id: 'mcp', label: cleanName.slice(0, 28), clientName: cleanName };
+  }
+  return { id: 'mcp', label: 'MCP Client', clientName: '' };
+}
+
 function createSessionStore({ scheduleDashboardPush = () => {} } = {}) {
   const mcpSessions = new Map();
   const sseSessions = new Map();
@@ -74,14 +102,16 @@ function createSessionStore({ scheduleDashboardPush = () => {} } = {}) {
     return sessionId ? (sseSessions.get(sessionId) || null) : null;
   }
 
-  function registerMcpSession(sessionId, { authKind = '', clientId = null } = {}) {
+  function registerMcpSession(sessionId, { authKind = '', clientId = null, clientName = '', userAgent = '' } = {}) {
     const now = Date.now();
     mcpSessions.set(sessionId, {
       createdAt: now,
       lastActivity: now,
       calls: 0,
       authKind,
-      clientId
+      clientId,
+      clientName: String(clientName || '').trim().slice(0, 120),
+      userAgent: String(userAgent || '').trim().slice(0, 200)
     });
     logEvent('streamable-http', 'opened', sessionId);
   }
@@ -119,9 +149,21 @@ function createSessionStore({ scheduleDashboardPush = () => {} } = {}) {
     const now = Date.now();
     sseSessions.set(sseId, res);
     sseSessionTokens.set(sseId, tokenRecord);
-    sseSessionMeta.set(sseId, { kind, createdAt: now, lastActivity: now, calls: 0 });
+    sseSessionMeta.set(sseId, {
+      kind,
+      createdAt: now,
+      lastActivity: now,
+      calls: 0,
+      clientId: tokenRecord?.clientId || null,
+      userAgent: String(tokenRecord?.userAgent || '').trim().slice(0, 200)
+    });
     const linkedMcp = mcpSessions.get(sseId);
-    if (linkedMcp) linkedMcp.lastActivity = now;
+    if (linkedMcp) {
+      linkedMcp.lastActivity = now;
+      if (!linkedMcp.userAgent && tokenRecord?.userAgent) {
+        linkedMcp.userAgent = String(tokenRecord.userAgent).trim().slice(0, 200);
+      }
+    }
     logEvent(kind, 'opened', sseId);
   }
 
@@ -213,6 +255,36 @@ function createSessionStore({ scheduleDashboardPush = () => {} } = {}) {
     return new Set([...mcpSessions.keys(), ...sseSessions.keys()]).size;
   }
 
+  function getConnectedProviders(resolveOAuthClient = null) {
+    pruneIdleSessions();
+    const byKey = new Map();
+    const visit = (meta) => {
+      if (!meta) return;
+      const oauthInfo = (meta.clientId && typeof resolveOAuthClient === 'function')
+        ? resolveOAuthClient(meta.clientId)
+        : null;
+      const info = detectClientProvider({
+        clientName: meta.clientName || (oauthInfo && oauthInfo.name) || '',
+        redirectHosts: (oauthInfo && oauthInfo.redirectHosts) || [],
+        clientUri: (oauthInfo && oauthInfo.clientUri) || '',
+        userAgent: meta.userAgent || ''
+      });
+      const dedupKey = info.id === 'mcp' ? `mcp:${info.label.toLowerCase()}` : info.id;
+      const ts = meta.lastActivity || meta.createdAt || 0;
+      const prev = byKey.get(dedupKey);
+      if (!prev || ts > prev._ts) {
+        byKey.set(dedupKey, { id: info.id, label: info.label, clientName: info.clientName || info.label, _ts: ts });
+      }
+    };
+    for (const m of mcpSessions.values()) visit(m);
+    for (const [sid, m] of sseSessionMeta.entries()) {
+      if (!mcpSessions.has(sid)) visit(m);
+    }
+    return [...byKey.values()]
+      .sort((a, b) => b._ts - a._ts)
+      .map(({ _ts, ...p }) => p);
+  }
+
   function listMergedSessions() {
     const sessionMap = new Map();
     for (const [id, m] of mcpSessions.entries()) {
@@ -283,6 +355,7 @@ function createSessionStore({ scheduleDashboardPush = () => {} } = {}) {
     broadcastToolsListChanged,
     broadcastResourcesListChanged,
     getActiveCount,
+    getConnectedProviders,
     listMergedSessions
   };
 }
@@ -293,5 +366,6 @@ module.exports = {
   MAX_SSE_SESSIONS,
   SESSION_IDLE_MS,
   SESSION_PROBE_IDLE_MS,
+  detectClientProvider,
   createSessionStore
 };

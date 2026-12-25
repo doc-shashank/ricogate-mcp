@@ -226,7 +226,7 @@ function formatDetailInlineMeta(ms, ts, opts){
     parts.push('<span title="' + esc(formatCallTime(ts)) + '" data-time-ago="' + esc(ts) + '">' + esc(timeAgo(ts)) + '</span>');
   }
   if (!parts.length) return '';
-  return '<span class="call-head-inline-meta mono">' + parts.join('<span class="call-head-dot">·</span>') + '</span>';
+  return '<span class="call-head-inline-meta">' + parts.join('<span class="call-head-dot">·</span>') + '</span>';
 }
 
 function syncBatchToggleButton(){
@@ -333,12 +333,15 @@ function refreshCallsFeedWithLoadingTransition(opts){
 }
 
 function onCallsFeedRevisited(opts){
-  if (!callsFeedLeftAt) return;
-  const awayMs = Date.now() - callsFeedLeftAt;
-  const shouldShowLoading = callsFeedDirtyWhileAway || awayMs >= 1500 || !!(opts && opts.forceLoading);
+  if (!callsFeedLeftAt && !callsFeedDirtyWhileAway && !(opts && opts.forceLoading)) return;
+  const shouldShowLoading = callsFeedDirtyWhileAway || !!(opts && opts.forceLoading);
   callsFeedLeftAt = 0;
   if (shouldShowLoading) {
+    callsFeedAwaitingReturnTick = false;
     refreshCallsFeedWithLoadingTransition(opts);
+  } else if (opts && opts.checkFresh) {
+    callsFeedAwaitingReturnTick = true;
+    if (typeof tick === 'function') tick();
   }
 }
 
@@ -519,22 +522,14 @@ function enterCallDetailStage(kind, targetId, opts){
     if (view) {
       view.classList.remove('is-fading-out');
       view.hidden = false;
+      view.classList.remove('is-active');
+      void view.offsetWidth;
       view.classList.add('is-active');
       view.setAttribute('aria-hidden', 'false');
     }
   };
 
-  if (!wasOpen && canAnimateCallsSwap(opts) && feedView && !feedView.hidden) {
-    feedView.classList.remove('is-fading-in');
-    feedView.classList.add('is-fading-out');
-    callDetailTransitionTimer = setTimeout(() => {
-      callDetailTransitionTimer = null;
-      if (!callDetailOpen) return;
-      commitShowDetail();
-    }, 115);
-  } else {
-    commitShowDetail();
-  }
+  commitShowDetail();
   syncCallDetailNav();
 }
 
@@ -1026,16 +1021,7 @@ function closeCallDetail(opts){
     }
   };
 
-  if (!(opts && opts.skipRestore) && canAnimateCallsSwap(opts) && view && !view.hidden) {
-    view.classList.add('is-fading-out');
-    callDetailTransitionTimer = setTimeout(() => {
-      callDetailTransitionTimer = null;
-      if (callDetailOpen) return;
-      commitClose(true);
-    }, 115);
-  } else {
-    commitClose(false);
-  }
+  commitClose(!(opts && opts.skipRestore) && canAnimateCallsSwap(opts));
 }
 
 async function stopJob(id){
@@ -1468,14 +1454,32 @@ function renderCallsTable(d, opts){
   }
 
   const wasHydrated = callsTableHydrated;
+  const detectFeedDelta = () => {
+    if (curMaxDoneId > maxSeenDoneCallId) return true;
+    if (curMaxDoneId > 0 && curMaxDoneId < maxSeenDoneCallId) return true;
+    for (const c of activeCalls) {
+      const k = feedEntryKey(c);
+      if (k && !revealedCallIds.has(k)) return true;
+    }
+    for (const c of allRecent) {
+      const k = feedEntryKey(c);
+      if (k && (!revealedCallIds.has(k) || !seenDoneCallIds.has(k))) return true;
+    }
+    return false;
+  };
+  if (wasHydrated && callsFeedAwaitingReturnTick && !(opts && opts.flushAll) && !filterChanged && canAnimateCallsSwap()) {
+    callsFeedAwaitingReturnTick = false;
+    if (detectFeedDelta()) {
+      callsFeedDirtyWhileAway = true;
+      refreshCallsFeedWithLoadingTransition({ skipTick: true });
+      return;
+    }
+  }
   if (wasHydrated && (!isOnToolCallsFeedPage() || callsFeedLeftAt > 0 || callsFeedIsReloading) && !(opts && opts.flushAll) && !filterChanged && canAnimateCallsSwap()) {
     if (!callsFeedLeftAt && !callsFeedIsReloading) {
       callsFeedLeftAt = Date.now();
     }
-    const hasChanges = activeCalls.length > 0
-      || activeCalls.some(c => c && !revealedCallIds.has(feedEntryKey(c)))
-      || allRecent.some(c => c && (!revealedCallIds.has(feedEntryKey(c)) || !seenDoneCallIds.has(feedEntryKey(c))));
-    if (hasChanges) {
+    if (detectFeedDelta()) {
       callsFeedDirtyWhileAway = true;
     }
     return;
@@ -1603,7 +1607,7 @@ function renderCallsTable(d, opts){
     if (c._flatBatchStep) {
       const isStepRunning = !!c.running;
       const rowKey = c._flatKey;
-      const textCls = 'call-detail-text mono' + (!isStepRunning && c.ok === false ? ' call-detail-err' : '');
+      const textCls = 'call-detail-text' + (!isStepRunning && c.ok === false ? ' call-detail-err' : '');
       const ico = isStepRunning ? spinnerIconSvg() : toolIconSvg(c.tool, c.ok === false ? 'ico-err' : '');
       const rowCls = isStepRunning ? 'call-row call-live row-live' : 'call-row';
       return {
@@ -1637,7 +1641,7 @@ function renderCallsTable(d, opts){
       html: '<div class="call-row call-live row-live" role="listitem" data-live-call-id="' + c.id + '">' +
         '<button type="button" class="call-detail-trigger">' +
         spinnerIconSvg() +
-        '<span class="call-detail-text mono">' + formatCallTableSummaryHtml({ ...c, ok: true }) + '</span>' +
+        '<span class="call-detail-text">' + formatCallTableSummaryHtml({ ...c, ok: true }) + '</span>' +
         formatCallMetaChipHtml(c, true) +
         '</button></div>'
     };
@@ -1645,7 +1649,7 @@ function renderCallsTable(d, opts){
   const doneItems = filteredCalls.map(c => {
     if (c._flatBatchStep) {
       const rowKey = c._flatKey;
-      const textCls = 'call-detail-text mono' + (c.ok ? '' : ' call-detail-err');
+      const textCls = 'call-detail-text' + (c.ok ? '' : ' call-detail-err');
       return {
         key: rowKey,
         stateKey: 'done-flat|' + (c.ok ? '1' : '0') + '|' + String(c.summary || c.tool),
@@ -1667,7 +1671,7 @@ function renderCallsTable(d, opts){
           renderBatchCallCellHtml(c, false) + '</div>'
       };
     }
-    const textCls = 'call-detail-text mono' + (c.ok ? '' : ' call-detail-err');
+    const textCls = 'call-detail-text' + (c.ok ? '' : ' call-detail-err');
     const revPill = c.reverted
       ? '<span class="pill info" style="flex-shrink:0;">reverted</span>'
       : (c.partialReverted ? '<span class="pill info" style="flex-shrink:0;">reverted ' + esc(c.revertedCount) + '/' + esc(c.totalEntryCount) + '</span>' : '');
@@ -1690,7 +1694,7 @@ function renderCallsTable(d, opts){
     cb,
     allItems,
     el => el.dataset.flatKey || (el.dataset.liveCallId ? 'call:' + el.dataset.liveCallId : (el.dataset.callId ? 'call:' + el.dataset.callId : '')),
-    '<div class="calls-feed-empty empty">' + (totalCount ? 'No tool calls match the current filter.' : 'No tool calls yet.') + '</div>',
+    '<div class="calls-feed-empty empty">' + (totalCount ? 'No tool calls match the current filter.' : 'No activity') + '</div>',
     { animateShift: !filterChanged, pacedReveal }
   );
   if (!reducedMotion && newlyFinishedShimmers.length && newlyFinishedShimmers.length <= 4) {

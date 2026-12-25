@@ -892,7 +892,7 @@ describe('dashboard pure UI helper functions', () => {
     });
 
     assert.equal(richBatchHtml.includes('batch-summary-bar'), false, 'Batch summary strip should be omitted from step list');
-    assert.equal(richBatchHtml.includes('batch-step-id'), false, 'Step id chips should be hidden from UI');
+    assert.equal(/\bbatch-step-id\b/.test(richBatchHtml), false, 'Step id chips should be hidden from UI');
     assert.equal(richBatchHtml.includes('>OK<'), false, 'OK status pills should be hidden from UI');
     assert.match(richBatchHtml, /pill err[^>]*>ERROR</);
     assert.match(richBatchHtml, /batch-step-chevron/);

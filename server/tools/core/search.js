@@ -641,7 +641,7 @@ const tools = [
         query: { type: 'string', minLength: 1, description: 'Text or regex pattern to search for.' },
         path: { type: 'string', description: 'Optional relative subdirectory or single file path to scope the search.' },
         case_insensitive: { type: 'boolean', description: 'Match without regard to letter case.' },
-        regex: { type: 'boolean', description: 'Treat query as a regular expression (max 200 chars; unsafe backtracking patterns rejected).' },
+        regex: { type: 'boolean', description: 'Treat query as a regular expression (max 250 chars; unsafe backtracking patterns rejected).' },
         file_pattern: { type: 'string', description: 'Optional filename glob (e.g. "*.cs") or path substring filter.' },
         exclude_pattern: {
           type: 'array',
@@ -665,7 +665,7 @@ const tools = [
       }
       let searchRe = null;
       if (regex) {
-        if (query.length > 200) throw codedError('VALIDATION_ERROR', 'Regex query too long (limit 200 chars)');
+        if (query.length > 250) throw codedError('VALIDATION_ERROR', 'Regex query too long (limit 250 chars)');
         if (/\((?:[^()\\]|\\.)*[*+?]\s*\)[*+{]|\((?:[^()\\]|\\.)*\|(?:[^()\\]|\\.)*\)[*+{]/.test(query)) {
           throw codedError('VALIDATION_ERROR', 'Unsafe regex pattern rejected (nested quantifiers can cause catastrophic backtracking)');
         }

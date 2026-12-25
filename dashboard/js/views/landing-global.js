@@ -855,7 +855,7 @@ function getNextThemeId(id){
 function buildFaviconDataUrl(accentHex){
   const safeHex = /^#[0-9a-f]{6}$/i.test(String(accentHex || '')) ? String(accentHex) : '#f59e0b';
   const enc = encodeURIComponent(safeHex);
-  return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='" + enc + "' stroke-opacity='0.7' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='" + enc + "'/%3E%3C/svg%3E";
+  return "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' width='64' height='64'%3E%3Crect width='64' height='64' rx='15' fill='%230c0c0f'/%3E%3Crect x='2.5' y='2.5' width='59' height='59' rx='12.5' fill='none' stroke='" + enc + "' stroke-opacity='0.32' stroke-width='2'/%3E%3Cpath d='M13 51V31a19 19 0 0 1 38 0v20' fill='none' stroke='" + enc + "' stroke-opacity='0.48' stroke-width='3.6' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='12' r='3.4' fill='" + enc + "'/%3E%3Cpath d='M23 23h11.2c5.4 0 8.8 3 8.8 7.6 0 3.3-1.9 5.8-5.1 6.8L43.5 47h-6.1l-4.9-8.3H28.4V47H23V23zm5.4 4.6v6.5h5.3c2.5 0 4-1.2 4-3.25s-1.5-3.25-4-3.25h-5.3z' fill='" + enc + "'/%3E%3C/svg%3E";
 }
 
 function syncThemeToServer(themeId){

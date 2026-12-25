@@ -13,6 +13,7 @@ const {
   writePrivateFileAtomic,
   writePrivateFileAtomicAsync
 } = require('../storage/atomic-file');
+const { buildRicogateIconDataUri } = require('../shared/icon');
 const {
   SUPPORTED_SCOPES,
   SUPPORTED_SCOPE_SET,
@@ -293,8 +294,7 @@ function createOAuthManager({
     const nonce = crypto.randomBytes(16).toString('base64');
     const activeTheme = resolveOAuthTheme();
     const swatchHex = OAUTH_THEME_SWATCHES[activeTheme] || '#f59e0b';
-    const encSwatch = encodeURIComponent(swatchHex);
-    const faviconUri = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='${encSwatch}' stroke-opacity='0.7' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='${encSwatch}'/%3E%3C/svg%3E`;
+    const faviconUri = buildRicogateIconDataUri(swatchHex);
     const html = `<!DOCTYPE html><html lang="en" data-theme="${activeTheme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize Ricogate MCP</title><link id="oauthFavicon" rel="icon" type="image/svg+xml" href="${faviconUri}">
 <style>:root{color-scheme:dark;--bg:#0d0c0a;--card:#151311;--inner:#100f0d;--border:#29241f;--text:#f5f0eb;--muted:#96897b;--meta:#d6cdc2;--accent:#f59e0b;--accent-rgb:245,158,11;--accent-soft:#fcd34d;--warn-text:#fde68a;--err-text:#fca5a5;--btn-bg:linear-gradient(135deg,#f59e0b,#d9480f);--btn-border:#d9480f;--btn-text:#fff;--no-bg:#1a1715;--box-shadow:0 12px 36px rgba(0,0,0,.45);--radius:14px;--radius-sm:8px}
 :root[data-theme="original"]{color-scheme:dark light;--bg:#0d0c0a;--card:#151311;--inner:#100f0d;--border:#29241f;--text:#f5f0eb;--muted:#96897b;--meta:#d6cdc2;--no-bg:#1a1715;--radius:14px;--radius-sm:8px}
@@ -364,7 +364,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
     var fav = document.getElementById('oauthFavicon');
     if (fav) {
       var enc = encodeURIComponent(swatches[t]);
-      fav.setAttribute('href', "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c0c0f'/%3E%3Crect x='3' y='3' width='58' height='58' rx='11' fill='none' stroke='" + enc + "' stroke-opacity='0.7' stroke-width='2.5'/%3E%3Cpath d='M21 17h15c7.5 0 12.5 4.2 12.5 10.6 0 4.8-2.8 8.3-7.4 9.7L49 47h-8.5l-7-9.1H28V47h-7V17zm7 6v9.2h7.4c3.8 0 6-1.8 6-4.6 0-2.9-2.2-4.6-6-4.6H28z' fill='" + enc + "'/%3E%3C/svg%3E");
+      fav.setAttribute('href', "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' width='64' height='64'%3E%3Crect width='64' height='64' rx='15' fill='%230c0c0f'/%3E%3Crect x='2.5' y='2.5' width='59' height='59' rx='12.5' fill='none' stroke='" + enc + "' stroke-opacity='0.32' stroke-width='2'/%3E%3Cpath d='M13 51V31a19 19 0 0 1 38 0v20' fill='none' stroke='" + enc + "' stroke-opacity='0.48' stroke-width='3.6' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='12' r='3.4' fill='" + enc + "'/%3E%3Cpath d='M23 23h11.2c5.4 0 8.8 3 8.8 7.6 0 3.3-1.9 5.8-5.1 6.8L43.5 47h-6.1l-4.9-8.3H28.4V47H23V23zm5.4 4.6v6.5h5.3c2.5 0 4-1.2 4-3.25s-1.5-3.25-4-3.25h-5.3z' fill='" + enc + "'/%3E%3C/svg%3E");
     }
   }
   var reqId = ${JSON.stringify(reqId)};
@@ -1166,6 +1166,18 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
     return false;
   }
 
+  function getClientSummary(clientId) {
+    if (!clientId) return null;
+    const c = oauthClients.get(clientId);
+    if (!c) return null;
+    return {
+      id: clientId,
+      name: c.name || '',
+      redirectHosts: Array.isArray(c.redirectHosts) ? c.redirectHosts : [],
+      clientUri: c.clientUri || ''
+    };
+  }
+
   return {
     oauthClients,
     oauthTokens,
@@ -1182,6 +1194,7 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
     revokeWorkspaceOAuthState,
     revokeOAuthClient,
     decidePendingRequest,
+    getClientSummary,
     getDashboardOAuthState,
     handleOAuthRoute
   };

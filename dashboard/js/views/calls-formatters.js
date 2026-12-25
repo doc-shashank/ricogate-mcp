@@ -940,7 +940,7 @@ function renderBatchStepsSection(tool, parsedArgs, meta, ctx){
       '<span class="batch-step-chevron" aria-hidden="true">' + renderDiffChevronSvg() + '</span>' +
       '<span class="batch-step-idx">#' + esc(stepNum) + '</span>' +
       (isRunning ? spinnerIconSvg() : toolIconSvg(stTool, isErr ? 'ico-err' : '')) +
-      '<span class="batch-step-summary mono" title="' + esc(plainSumTitle) + '">' + summaryHtml + '</span>' +
+      '<span class="batch-step-summary" title="' + esc(plainSumTitle) + '">' + summaryHtml + '</span>' +
       '<span class="batch-step-right">' +
       revPillHtml +
       pillHtml +
@@ -1412,13 +1412,13 @@ function formatCallMetaChipHtml(c, isLive){
   if (!c) return '';
   if (isLive) {
     const elapsed = formatDurationShort(c.elapsedMs || 0);
-    return '<span class="call-meta-chip mono" data-live-elapsed="' + esc(c.id ?? '') + '">' + esc(elapsed) + '</span>';
+    return '<span class="call-meta-chip" data-live-elapsed="' + esc(c.id ?? '') + '">' + esc(elapsed) + '</span>';
   }
   const parts = [];
   if (c.ms != null && isFinite(Number(c.ms))) parts.push(esc(formatDurationShort(c.ms)));
   if (c.ts) parts.push('<span data-time-ago="' + esc(c.ts) + '">' + esc(timeAgo(c.ts)) + '</span>');
   if (!parts.length) return '';
-  return '<span class="call-meta-chip mono">' + parts.join(' · ') + '</span>';
+  return '<span class="call-meta-chip">' + parts.join(' · ') + '</span>';
 }
 
 function batchStepStateCode(step){
@@ -1435,7 +1435,7 @@ function formatBatchStepSublineHtml(step, animate){
   const ico = isRunning
     ? spinnerIconSvg()
     : toolIconSvg(step.tool, isOk ? '' : (isSkipped ? '' : 'ico-err'));
-  const textCls = 'call-detail-text mono' + (!isOk && !isSkipped && !isRunning ? ' call-detail-err' : '');
+  const textCls = 'call-detail-text' + (!isOk && !isSkipped && !isRunning ? ' call-detail-err' : '');
   const summaryHtml = isSkipped
     ? '<span class="muted">Skipped ' + esc(step.tool || 'tool') + '</span>'
     : formatCallTableSummaryHtml(isRunning ? { ...step, ok: true } : step);
@@ -1488,7 +1488,7 @@ function renderBatchCallCellHtml(c, isLive){
     ? (Array.isArray(c.liveSteps) ? c.liveSteps : [])
     : (Array.isArray(m.stepSummaries) ? m.stepSummaries : []);
   const headIcon = isLive ? spinnerIconSvg() : toolIconSvg(c.tool || 'batch', c.ok === false ? 'ico-err' : '');
-  const headTextCls = 'call-detail-text mono call-batch-head-text' + (!isLive && c.ok === false && !steps.length ? ' call-detail-err' : '');
+  const headTextCls = 'call-detail-text call-batch-head-text' + (!isLive && c.ok === false && !steps.length ? ' call-detail-err' : '');
   const revPill = !isLive && c.reverted
     ? '<span class="pill info" style="flex-shrink:0;">reverted</span>'
     : (!isLive && c.partialReverted ? '<span class="pill info" style="flex-shrink:0;">reverted ' + esc(c.revertedCount) + '/' + esc(c.totalEntryCount) + '</span>' : '');
