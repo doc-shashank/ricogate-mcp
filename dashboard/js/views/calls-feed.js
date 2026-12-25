@@ -198,6 +198,7 @@ function withCallWsQuery(url, wsId){
 
 const TOOL_CALLS_SECTIONS = [
   ['calls', 'tcRailCalls', 'tcPanelCalls', 'Calls'],
+  ['changes', 'tcRailChanges', 'tcPanelChanges', 'Changed Files'],
   ['stats', 'tcRailStats', 'tcPanelStats', 'Stats'],
   ['jobs', 'tcRailJobs', 'tcPanelJobs', 'Jobs & REPLs'],
   ['dispatch', 'tcRailDispatch', 'tcPanelDispatch', 'Dispatch']
@@ -382,6 +383,9 @@ function setToolCallsSection(section){
       }
     }
   }
+  if (next === 'changes' && lastDashboard && typeof renderChangedFilesCard === 'function') {
+    renderChangedFilesCard(lastDashboard, { forceDiff: true });
+  }
   if (next === 'dispatch' && lastDashboard && typeof renderDispatchPanel === 'function') {
     renderDispatchPanel(lastDashboard, { forceEditor: true });
   }
@@ -406,7 +410,7 @@ function getNavigableCallEntries(){
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
-      id: c._flatBatchStep ? c._parentCallId : c.id,
+      id: (c._flatBatchStep || c._flatFileEntry) ? c._parentCallId : c.id,
       stepIndex: c._flatBatchStep ? c._stepIndex : null,
       live: true,
       workspaceId: c.workspaceId || selectedWorkspaceId
@@ -418,7 +422,7 @@ function getNavigableCallEntries(){
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
-      id: c._flatBatchStep ? c._parentCallId : c.id,
+      id: (c._flatBatchStep || c._flatFileEntry) ? c._parentCallId : c.id,
       stepIndex: c._flatBatchStep ? c._stepIndex : null,
       live: false,
       workspaceId: c.workspaceId || selectedWorkspaceId
@@ -569,9 +573,10 @@ function syncSplitDiffRowHeights(block){
 
 function syncAllSplitDiffHeights(){
   if (typeof document === 'undefined') return;
-  const body = document.getElementById('callDetailBody');
-  if (!body) return;
-  body.querySelectorAll('.diff-block').forEach(b => syncSplitDiffRowHeights(b));
+  for (const id of ['callDetailBody', 'changedFilesDetailBody']) {
+    const body = document.getElementById(id);
+    if (body) body.querySelectorAll('.diff-block').forEach(b => syncSplitDiffRowHeights(b));
+  }
 }
 
 async function openLiveCall(id, opts){
@@ -604,7 +609,7 @@ async function openLiveCall(id, opts){
     let parsedArgs = null;
     try { parsedArgs = JSON.parse(d.args || '{}'); } catch (e) {}
     const labels = (lastDashboard && lastDashboard.toolLabels) || {};
-    const isFlatLiveStep = reqStepIndex != null && d.tool === 'batch_read';
+    const isFlatLiveStep = reqStepIndex != null && (d.tool === 'batch_read' || d.tool === 'batch');
     const findLiveStep = (payload) => {
       const liveArr = Array.isArray(payload && payload.liveSteps) ? payload.liveSteps : [];
       const found = liveArr.find(s => s && Number(s.index) === reqStepIndex);
@@ -1429,13 +1434,13 @@ function feedEntryKey(c){
 
 function compareFeedEntryKeys(a, b){
   const parse = (k) => {
-    const m = String(k || '').match(/^call:(\d+):s(\d+)$/);
-    if (m) return [Number(m[1]), Number(m[2])];
-    return [Number(k) || 0, 0];
+    const m = String(k || '').match(/^call:(\d+)(?::s(\d+))?(?::f(\d+))?$/);
+    if (m) return [Number(m[1]), Number(m[2] || 0), Number(m[3] || 0)];
+    return [Number(k) || 0, 0, 0];
   };
   const pa = parse(a);
   const pb = parse(b);
-  return (pa[0] - pb[0]) || (pa[1] - pb[1]);
+  return (pa[0] - pb[0]) || (pa[1] - pb[1]) || (pa[2] - pb[2]);
 }
 
 function renderCallsTable(d, opts){
@@ -1615,16 +1620,18 @@ function renderCallsTable(d, opts){
   }
   const cb = document.getElementById('callsBody');
   const liveItems = filteredActive.map(c => {
-    if (c._flatBatchStep) {
+    if (c._flatBatchStep || c._flatFileEntry) {
       const isStepRunning = !!c.running;
       const rowKey = c._flatKey;
       const textCls = 'call-detail-text' + (!isStepRunning && c.ok === false ? ' call-detail-err' : '');
       const ico = isStepRunning ? spinnerIconSvg() : toolIconSvg(c.tool, c.ok === false ? 'ico-err' : '');
       const rowCls = isStepRunning ? 'call-row call-live row-live' : 'call-row';
+      const stepAttr = c._stepIndex != null ? (' data-step-index="' + c._stepIndex + '"') : '';
+      const fileAttr = c._filePath ? (' data-file-path="' + esc(c._filePath) + '"') : '';
       return {
         key: rowKey,
-        stateKey: (isStepRunning ? 'live-flat|' : 'done-flat|') + (c.ok ? '1' : '0') + '|' + String(c.summary || c.tool),
-        html: '<div class="' + rowCls + '" role="listitem" data-live-call-id="' + c._parentCallId + '" data-step-index="' + c._stepIndex + '" data-flat-key="' + esc(rowKey) + '">' +
+        stateKey: (isStepRunning ? 'live-flat|' : 'done-flat|') + (c.ok ? '1' : '0') + '|' + String(c._filePath || c.summary || c.tool),
+        html: '<div class="' + rowCls + '" role="listitem" data-live-call-id="' + c._parentCallId + '"' + stepAttr + fileAttr + ' data-flat-key="' + esc(rowKey) + '">' +
           '<button type="button" class="call-detail-trigger">' +
           ico +
           '<span class="' + textCls + '">' + formatCallTableSummaryHtml(isStepRunning ? { ...c, ok: true } : c) + '</span>' +
@@ -1658,16 +1665,24 @@ function renderCallsTable(d, opts){
     };
   });
   const doneItems = filteredCalls.map(c => {
-    if (c._flatBatchStep) {
+    if (c._flatBatchStep || c._flatFileEntry) {
       const rowKey = c._flatKey;
       const textCls = 'call-detail-text' + (c.ok ? '' : ' call-detail-err');
+      const stepAttr = c._stepIndex != null ? (' data-step-index="' + c._stepIndex + '"') : '';
+      const fileAttr = c._filePath ? (' data-file-path="' + esc(c._filePath) + '"') : '';
+      const showRev = WRITE_TOOL_NAMES.has(c.tool);
+      const revPill = showRev && c.reverted
+        ? '<span class="pill info" style="flex-shrink:0;">reverted</span>'
+        : (showRev && c.partialReverted ? '<span class="pill info" style="flex-shrink:0;">reverted ' + esc(c.revertedCount) + '/' + esc(c.totalEntryCount) + '</span>' : '');
+      const revState = showRev ? (c.reverted ? 'all' : (c.partialReverted ? ('p' + (c.revertedCount || 0)) : '0')) : '0';
       return {
         key: rowKey,
-        stateKey: 'done-flat|' + (c.ok ? '1' : '0') + '|' + String(c.summary || c.tool),
-        html: '<div class="call-row" role="listitem" data-call-id="' + c._parentCallId + '" data-step-index="' + c._stepIndex + '" data-flat-key="' + esc(rowKey) + '">' +
+        stateKey: 'done-flat|' + revState + '|' + (c.ok ? '1' : '0') + '|' + String(c._filePath || c.summary || c.tool),
+        html: '<div class="call-row" role="listitem" data-call-id="' + c._parentCallId + '"' + stepAttr + fileAttr + ' data-flat-key="' + esc(rowKey) + '">' +
           '<button type="button" class="call-detail-trigger">' +
           toolIconSvg(c.tool, c.ok ? '' : 'ico-err') +
           '<span class="' + textCls + '">' + formatCallTableSummaryHtml(c) + '</span>' +
+          revPill +
           formatCallMetaChipHtml(c, false) +
           '</button></div>'
       };

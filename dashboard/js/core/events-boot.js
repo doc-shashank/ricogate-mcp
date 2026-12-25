@@ -299,7 +299,7 @@ async function tick(){
 
     // Recent tool calls (live in-flight rows + filterable icon-prefixed clickable rows)
     renderCallsTable(d);
-    if (typeof renderChangedFilesStrip === 'function') renderChangedFilesStrip(d);
+    if (typeof renderChangedFilesCard === 'function') renderChangedFilesCard(d);
     if (typeof renderToolEfficiency === 'function') renderToolEfficiency(d);
     if (currentToolCallsSection === 'dispatch' && typeof renderDispatchPanel === 'function') {
       renderDispatchPanel(d);
@@ -599,6 +599,7 @@ if (typeof document !== 'undefined') {
       const anyModalOrDrawer = isOverlayVisible('confirmModalOverlay') || isOverlayVisible('revertModalOverlay') ||
         isOverlayVisible('oauthApprovalOverlay') || isOverlayVisible('rotateTokenOverlay') ||
         isOverlayVisible('deleteWorkspaceOverlay') || isOverlayVisible('releaseNotesOverlay') ||
+        isOverlayVisible('connectorHeadsUpOverlay') ||
         isOverlayVisible('introOverlay') || isDrawerOpen('toolDrawer') || isDrawerOpen('consoleDrawer') ||
         isDrawerOpen('oauthDrawer') || isDrawerOpen('presetsDrawer') || isDrawerOpen('cliToolDrawer');
       if (!isEditable && !anyModalOrDrawer && typeof stepCallDetail === 'function') {
@@ -621,6 +622,7 @@ if (typeof document !== 'undefined') {
     if (isOverlayVisible('rotateTokenOverlay')) { closeRotateModal(); return; }
     if (isOverlayVisible('tailscaleMissingOverlay')) { closeTailscaleMissingModal(); return; }
     if (isOverlayVisible('deleteWorkspaceOverlay')) { closeDeleteWorkspaceModal(); return; }
+    if (isOverlayVisible('connectorHeadsUpOverlay')) { closeConnectorHeadsUpModal(); return; }
     if (isOverlayVisible('releaseNotesOverlay')) { closeReleaseNotesModal(); return; }
     if (isOverlayVisible('introOverlay')) { closeIntro(); return; }
     if (shownToolName) { hideToolHoverCard(); return; }
@@ -1037,7 +1039,7 @@ if (typeof document !== 'undefined') {
     }
     const row = e.target.closest('#consoleViewport [data-console-call]');
     if (row) return openCallDetail(Number(row.dataset.consoleCall));
-    const expandBtn = e.target.closest('#callDetailBody button[data-diff-expand]');
+    const expandBtn = e.target.closest('#callDetailBody button[data-diff-expand], #changedFilesDetailBody button[data-diff-expand]');
     if (expandBtn) {
       const block = expandBtn.closest('.diff-block');
       if (block) block.querySelectorAll('.diff-lines-rest').forEach(el => { el.style.display = 'block'; });
@@ -1045,7 +1047,7 @@ if (typeof document !== 'undefined') {
       if (block && typeof syncSplitDiffRowHeights === 'function') syncSplitDiffRowHeights(block);
       return;
     }
-    const sepBtn = e.target.closest('#callDetailBody button[data-diff-sep]');
+    const sepBtn = e.target.closest('#callDetailBody button[data-diff-sep], #changedFilesDetailBody button[data-diff-sep]');
     if (sepBtn) {
       const block = sepBtn.closest('.diff-block');
       const sepId = sepBtn.dataset.sepId;
@@ -1060,7 +1062,7 @@ if (typeof document !== 'undefined') {
       }
       return;
     }
-    const wrapBtn = e.target.closest('#callDetailBody button[data-diff-wrap]');
+    const wrapBtn = e.target.closest('#callDetailBody button[data-diff-wrap], #changedFilesDetailBody button[data-diff-wrap]');
     if (wrapBtn) {
       const block = wrapBtn.closest('.diff-block');
       if (block) {
@@ -1071,7 +1073,7 @@ if (typeof document !== 'undefined') {
       }
       return;
     }
-    const collapseBtn = e.target.closest('#callDetailBody button[data-diff-collapse]');
+    const collapseBtn = e.target.closest('#callDetailBody button[data-diff-collapse], #changedFilesDetailBody button[data-diff-collapse]');
     if (collapseBtn) {
       const block = collapseBtn.closest('.diff-block');
       if (block) {
@@ -1082,7 +1084,7 @@ if (typeof document !== 'undefined') {
       }
       return;
     }
-    const modeBtn = e.target.closest('#callDetailBody button[data-diff-mode]');
+    const modeBtn = e.target.closest('#callDetailBody button[data-diff-mode], #changedFilesDetailBody button[data-diff-mode]');
     if (modeBtn) {
       const block = modeBtn.closest('.diff-block');
       const uni = block && block.querySelector('.diff-unified');
@@ -1110,7 +1112,7 @@ if (typeof document !== 'undefined') {
       }
       return;
     }
-    const copyTextBtn = e.target.closest('#callDetailBody button[data-copy-text]');
+    const copyTextBtn = e.target.closest('#callDetailBody button[data-copy-text], #changedFilesDetailBody button[data-copy-text]');
     if (copyTextBtn) {
       if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
         showToast('Copy failed — clipboard API unavailable.', 'err');
@@ -1123,9 +1125,9 @@ if (typeof document !== 'undefined') {
       });
       return;
     }
-    const copyTaBtn = e.target.closest('#callDetailBody button[data-copy-textarea], #dispatchOutputPane button[data-copy-textarea]');
+    const copyTaBtn = e.target.closest('#callDetailBody button[data-copy-textarea], #changedFilesDetailBody button[data-copy-textarea], #dispatchOutputPane button[data-copy-textarea]');
     if (copyTaBtn) {
-      const detail = copyTaBtn.closest('.detail-row, .tech-detail-block, #dispatchOutputPane');
+      const detail = copyTaBtn.closest('.detail-row, .tech-detail-block, #dispatchOutputPane, #changedFilesDetailBody');
       const ta = detail && detail.querySelector('textarea');
       if (ta) {
         if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
@@ -1138,6 +1140,11 @@ if (typeof document !== 'undefined') {
           showToast('Copy failed — clipboard permission denied.', 'err');
         });
       }
+      return;
+    }
+    const cfSelectBtn = e.target.closest('#changedFilesList button[data-cf-select]');
+    if (cfSelectBtn && typeof selectChangedFile === 'function') {
+      selectChangedFile(cfSelectBtn.dataset.cfSelect);
       return;
     }
     const cfDiffBtn = e.target.closest('[data-cf-diff]');
@@ -1168,6 +1175,15 @@ if (typeof document !== 'undefined') {
     const dispToolBtn = e.target.closest('#dispatchToolList button[data-dispatch-tool]');
     if (dispToolBtn && typeof selectDispatchTool === 'function') {
       selectDispatchTool(dispToolBtn.dataset.dispatchTool);
+      return;
+    }
+    const connCard = e.target.closest('a.connector-card[data-connector-client]');
+    if (connCard && typeof handleConnectorCardClick === 'function') {
+      handleConnectorCardClick(
+        connCard.dataset.connectorClient || connCard.getAttribute('data-connector-client') || '',
+        connCard.getAttribute('href') || '',
+        e
+      );
       return;
     }
   });

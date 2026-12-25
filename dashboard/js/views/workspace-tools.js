@@ -1,18 +1,8 @@
 // Workspace Changed Files / Rollback, Tool Efficiency Breakdown, and In-App Manual Command Dispatcher
 
 // ---------------------------------------------------------------------------
-// 1. Workspace Changed Files / Rollback Strip
+// 1. Workspace Changed Files / Rollback Split Card
 // ---------------------------------------------------------------------------
-
-function toggleChangedFilesStrip(){
-  changedFilesExpanded = !changedFilesExpanded;
-  if (typeof document === 'undefined') return;
-  const strip = document.getElementById('changedFilesStrip');
-  const toggleBtn = document.getElementById('changedFilesToggleBtn');
-  if (strip) strip.classList.toggle('is-collapsed', !changedFilesExpanded);
-  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', changedFilesExpanded ? 'true' : 'false');
-  if (typeof syncScrollFades === 'function') syncScrollFades();
-}
 
 function changedFileStatusMeta(status){
   switch (status) {
@@ -24,111 +14,136 @@ function changedFileStatusMeta(status){
   }
 }
 
-function renderChangedFilesStrip(d){
-  if (typeof document === 'undefined' || !d) return;
-  const strip = document.getElementById('changedFilesStrip');
-  const listEl = document.getElementById('changedFilesList');
-  const countEl = document.getElementById('changedFilesCount');
-  const toggleBtn = document.getElementById('changedFilesToggleBtn');
-  if (!strip || !listEl) return;
-
-  const files = Array.isArray(d.changedFiles) ? d.changedFiles : [];
-  if (!files.length) {
-    prevChangedFilesKey = '';
-    strip.hidden = true;
-    listEl.innerHTML = '';
-    if (countEl) countEl.textContent = '(0)';
-    return;
-  }
-
-  strip.hidden = false;
-  strip.classList.toggle('is-collapsed', !changedFilesExpanded);
-  if (toggleBtn) toggleBtn.setAttribute('aria-expanded', changedFilesExpanded ? 'true' : 'false');
-
-  const activeCnt = files.filter(f => f && f.canRevert).length;
-  if (countEl) {
-    countEl.textContent = activeCnt === files.length
-      ? '(' + files.length + ')'
-      : '(' + activeCnt + '/' + files.length + ' active)';
-  }
-
-  const nextKey = JSON.stringify(files.map(f => [f.rel, f.status, f.canRevert ? 1 : 0, f.callCount, f.latestCallId]));
-  if (nextKey === prevChangedFilesKey) return;
-  prevChangedFilesKey = nextKey;
-
-  listEl.innerHTML = files.map(f => {
-    const st = changedFileStatusMeta(f.status);
-    const displayPath = f.kind === 'move' && f.srcRel && f.dstRel
-      ? (f.srcRel + ' → ' + f.dstRel)
-      : (f.rel || '(file)');
-    const callsTag = f.callCount > 1 ? (f.callCount + ' edits') : ('#' + f.latestCallId);
-    const revertBtn = f.canRevert
-      ? '<button type="button" class="btn btn-danger-ghost cf-action-btn" data-cf-revert="' + esc(f.rel) + '" title="Rollback ' + esc(f.rel) + ' to pre-session state">Revert</button>'
-      : '<span class="pill info cf-reverted-pill">Reverted</span>';
-    return '<div class="cf-item' + (f.reverted ? ' is-reverted' : '') + '">' +
-      '<button type="button" class="cf-item-main" data-cf-diff="' + esc(f.rel) + '" title="Preview session diff for ' + esc(displayPath) + '">' +
-        '<span class="cf-status-badge ' + st.cls + '">' + esc(st.label) + '</span>' +
-        '<span class="cf-path mono">' + esc(displayPath) + '</span>' +
-        '<span class="cf-meta">' + esc(callsTag) + '</span>' +
-      '</button>' +
-      '<div class="cf-item-actions">' +
-        '<button type="button" class="btn cf-action-btn" data-cf-diff="' + esc(f.rel) + '">Diff</button>' +
-        revertBtn +
-      '</div>' +
-    '</div>';
-  }).join('');
+function setChangedFilesSearch(val){
+  changedFilesSearch = String(val || '');
+  const clr = typeof document !== 'undefined' ? document.getElementById('changedFilesSearchClearBtn') : null;
+  if (clr) clr.style.display = changedFilesSearch ? 'inline-flex' : 'none';
+  if (lastDashboard) renderChangedFilesList(lastDashboard);
 }
 
-async function openChangedFileDiff(relPath){
-  if (!relPath || typeof document === 'undefined') return;
-  stopDrawerPoll();
-  const seq = ++callDrawerOpenSeq;
-  enterCallDetailStage('file-diff', relPath, { returnSection: 'calls' });
-  const titleEl = document.getElementById('callDetailTitle');
-  const headActions = document.getElementById('callDetailHeadActions');
-  const headMeta = document.getElementById('callDetailHeaderMeta');
-  const body = document.getElementById('callDetailBody');
-  if (titleEl) {
-    titleEl.innerHTML = toolIconSvg('edit_files') +
-      '<strong class="call-head-name" title="' + esc(relPath) + '">' + esc(relPath) + '</strong>' +
-      '<span class="call-head-inline-meta"><span>Session Diff</span></span>';
+function clearChangedFilesSearch(){
+  const inp = typeof document !== 'undefined' ? document.getElementById('changedFilesSearch') : null;
+  if (inp) {
+    inp.value = '';
+    if (typeof inp.focus === 'function') inp.focus();
   }
-  if (headActions) headActions.innerHTML = '';
-  if (headMeta) headMeta.innerHTML = '';
-  if (body) body.innerHTML = '<div class="muted" style="padding:12px 2px;">Loading file diff…</div>';
+  setChangedFilesSearch('');
+}
+
+function renderChangedFilesList(d){
+  if (typeof document === 'undefined' || !d) return;
+  const listEl = document.getElementById('changedFilesList');
+  if (!listEl) return;
+  const files = Array.isArray(d.changedFiles) ? d.changedFiles : [];
+  if (!files.length) {
+    listEl.innerHTML = '<div class="dispatch-list-empty muted">No modified files in this session yet.</div>';
+    if (typeof syncScrollFades === 'function') syncScrollFades(listEl);
+    return;
+  }
+  const q = changedFilesSearch.trim();
+  const filtered = q
+    ? files.filter(f => matchesSearchQuery([f.rel, f.srcRel, f.dstRel, f.status, f.latestTool], q))
+    : files;
+  if (!filtered.length) {
+    listEl.innerHTML = '<div class="dispatch-list-empty muted">No matching files.</div>';
+    if (typeof syncScrollFades === 'function') syncScrollFades(listEl);
+    return;
+  }
+  listEl.innerHTML = filtered.map(f => {
+    const st = changedFileStatusMeta(f.status);
+    const isSel = f.rel === changedFilesSelectedPath;
+    const rawRel = String(f.rel || '(file)');
+    const slashIdx = rawRel.lastIndexOf('/');
+    const baseName = slashIdx >= 0 ? rawRel.slice(slashIdx + 1) : rawRel;
+    const dirPart = slashIdx >= 0 ? rawRel.slice(0, slashIdx) : '';
+    const subLabel = f.kind === 'move' && f.srcRel && f.dstRel
+      ? ('from ' + f.srcRel)
+      : (dirPart || (f.callCount > 1 ? (f.callCount + ' edits') : ('call #' + f.latestCallId)));
+    const fileIco = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(rawRel, 14) : toolIconSvg('edit_files');
+    return '<button type="button" class="dispatch-tool-item cf-list-item' + (isSel ? ' is-selected' : '') + (f.reverted ? ' is-reverted' : '') + '" data-cf-select="' + esc(rawRel) + '" title="' + esc(rawRel) + '">' +
+      fileIco +
+      '<span class="dispatch-tool-item-text">' +
+        '<span class="dispatch-tool-item-name">' + esc(baseName) + '</span>' +
+        '<span class="dispatch-tool-item-raw mono">' + esc(subLabel) + '</span>' +
+      '</span>' +
+      '<span class="cf-status-badge ' + st.cls + '">' + esc(st.label) + '</span>' +
+    '</button>';
+  }).join('');
+  if (typeof syncScrollFades === 'function') syncScrollFades(listEl);
+}
+
+function renderChangedFilesEmptyDetail(){
+  if (typeof document === 'undefined') return;
+  const hdr = document.getElementById('changedFilesDetailHeader');
+  const body = document.getElementById('changedFilesDetailBody');
+  const scroll = document.getElementById('changedFilesDetailScroll');
+  if (hdr) {
+    hdr.innerHTML = '<div class="dispatch-head-row"><div class="dispatch-head-title"><strong>Session Rollback Ledger</strong></div></div>' +
+      '<div class="dispatch-head-desc">Files created, edited, moved, or deleted during this workspace session appear here with full diffs and 1-click rollback.</div>';
+  }
+  if (body) {
+    body.innerHTML = '<div class="cf-empty-state muted">No files have been modified in this workspace session yet.</div>';
+  }
+  if (scroll && typeof syncScrollFades === 'function') syncScrollFades(scroll);
+}
+
+async function loadChangedFileDetail(relPath, opts){
+  if (typeof document === 'undefined') return;
+  const hdr = document.getElementById('changedFilesDetailHeader');
+  const body = document.getElementById('changedFilesDetailBody');
+  const scroll = document.getElementById('changedFilesDetailScroll');
+  if (!relPath) {
+    changedFilesLastRenderedKey = '';
+    renderChangedFilesEmptyDetail();
+    return;
+  }
+  const files = Array.isArray(lastDashboard?.changedFiles) ? lastDashboard.changedFiles : [];
+  const metaRec = files.find(f => f && f.rel === relPath) || null;
+  const targetKey = JSON.stringify([relPath, metaRec?.status || '', metaRec?.canRevert ? 1 : 0, metaRec?.latestCallId || 0, metaRec?.callCount || 0]);
+  if (!(opts && opts.force) && targetKey === changedFilesLastRenderedKey) return;
+  changedFilesLastRenderedKey = targetKey;
+
+  const seq = ++changedFilesDiffSeq;
+  const fileIco = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(relPath, 15) : toolIconSvg('edit_files');
+  if (hdr) {
+    hdr.innerHTML = '<div class="dispatch-head-row"><div class="dispatch-head-title">' + fileIco +
+      '<strong class="mono">' + esc(relPath) + '</strong></div></div>' +
+      '<div class="dispatch-head-desc">Loading session diff…</div>';
+  }
+  if (body) body.innerHTML = '<div class="muted" style="padding:14px 2px;font-size:12.5px;">Loading file diff…</div>';
   try {
     const r = await apiFetch(withCallWsQuery('/api/changed-files/diff?path=' + encodeURIComponent(relPath), selectedWorkspaceId));
-    if (seq !== callDrawerOpenSeq) return;
+    if (seq !== changedFilesDiffSeq) return;
     const d = await r.json();
-    if (seq !== callDrawerOpenSeq) return;
+    if (seq !== changedFilesDiffSeq) return;
     if (!r.ok || !d.success) throw new Error(d.error || 'Could not load diff');
 
     const st = changedFileStatusMeta(d.status);
-    if (titleEl) {
-      titleEl.innerHTML = toolIconSvg('edit_files') +
-        '<strong class="call-head-name" title="' + esc(d.rel || relPath) + '">' + esc(d.rel || relPath) + '</strong>' +
-        '<span class="call-head-inline-meta"><span class="cf-status-badge ' + st.cls + '">' + esc(st.label) + '</span></span>';
-    }
-    if (headActions) {
-      if (d.canRevert) {
-        headActions.innerHTML = '<button type="button" class="btn btn-danger-ghost call-head-revert-btn" data-cf-revert="' + esc(d.rel || relPath) + '">Revert File</button>';
-      } else {
-        headActions.innerHTML = '<span class="pill info call-head-rev-badge">Reverted</span>';
-      }
-    }
-    if (headMeta) {
-      const ids = Array.isArray(d.callIds) ? d.callIds : [];
-      const callsLinks = ids.map(cid =>
-        '<button type="button" class="cf-call-link" onclick="openCallDetail(' + Number(cid) + ')">#' + esc(cid) + '</button>'
-      ).join('');
-      headMeta.innerHTML = '<div class="call-head-meta">' +
-        '<span>Touched by ' + esc(ids.length) + ' call' + (ids.length === 1 ? '' : 's') + ':</span>' +
-        callsLinks +
-      '</div>';
+    const ids = Array.isArray(d.callIds) ? d.callIds : [];
+    const callsLinks = ids.map(cid =>
+      '<button type="button" class="cf-call-link" onclick="openCallDetail(' + Number(cid) + ')">#' + esc(cid) + '</button>'
+    ).join('');
+    const actionHtml = d.canRevert
+      ? '<button type="button" class="btn btn-danger-ghost call-head-revert-btn" data-cf-revert="' + esc(d.rel || relPath) + '">Revert File</button>'
+      : '<span class="pill info call-head-rev-badge">Reverted</span>';
+    if (hdr) {
+      hdr.innerHTML =
+        '<div class="dispatch-head-row">' +
+          '<div class="dispatch-head-title">' +
+            (typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(d.rel || relPath, 15) : toolIconSvg('edit_files')) +
+            '<strong class="cf-detail-title mono" title="' + esc(d.rel || relPath) + '">' + esc(d.rel || relPath) + '</strong>' +
+            '<span class="cf-status-badge ' + st.cls + '">' + esc(st.label) + '</span>' +
+          '</div>' +
+          '<div class="cf-detail-head-actions">' + actionHtml + '</div>' +
+        '</div>' +
+        (ids.length
+          ? '<div class="call-head-meta cf-detail-calls"><span>Touched by ' + esc(ids.length) + ' call' + (ids.length === 1 ? '' : 's') + ':</span>' + callsLinks + '</div>'
+          : '');
     }
 
     if (d.binary) {
-      body.innerHTML = detailRow('File Diff', 'Binary file — inline text diff preview is not available.');
+      if (body) body.innerHTML = detailRow('File Diff', 'Binary file — inline text diff preview is not available.');
+      if (scroll && typeof syncScrollFades === 'function') syncScrollFades(scroll);
       return;
     }
 
@@ -147,18 +162,80 @@ async function openChangedFileDiff(relPath){
           note: d.status === 'deleted' ? 'File was deleted during this session.' : (d.status === 'created' ? 'New file created during this session.' : '')
         })
       : detailRow('Diff', (d.afterText || '(empty)'));
-    body.innerHTML = diffHtml;
+    if (body) body.innerHTML = diffHtml;
     if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => { if (typeof syncAllSplitDiffHeights === 'function') syncAllSplitDiffHeights(); });
-    } else if (typeof syncAllSplitDiffHeights === 'function') {
-      syncAllSplitDiffHeights();
+      requestAnimationFrame(() => {
+        if (typeof syncAllSplitDiffHeights === 'function') syncAllSplitDiffHeights();
+        if (scroll && typeof syncScrollFades === 'function') syncScrollFades(scroll);
+      });
+    } else {
+      if (typeof syncAllSplitDiffHeights === 'function') syncAllSplitDiffHeights();
+      if (scroll && typeof syncScrollFades === 'function') syncScrollFades(scroll);
     }
   } catch (e) {
-    if (seq !== callDrawerOpenSeq) return;
-    if (headActions) headActions.innerHTML = '';
-    if (headMeta) headMeta.innerHTML = '';
+    if (seq !== changedFilesDiffSeq) return;
     if (body) body.innerHTML = detailTextareaRow('Error', e.message, { variant: 'err', wrap: true });
+    if (scroll && typeof syncScrollFades === 'function') syncScrollFades(scroll);
   }
+}
+
+function selectChangedFile(relPath, opts){
+  if (!relPath) return;
+  changedFilesSelectedPath = relPath;
+  if (lastDashboard) renderChangedFilesList(lastDashboard);
+  return loadChangedFileDetail(relPath, opts);
+}
+
+function openChangedFileDiff(relPath){
+  if (!relPath) return;
+  if (typeof setToolCallsSection === 'function' && currentToolCallsSection !== 'changes') {
+    setToolCallsSection('changes');
+  }
+  return selectChangedFile(relPath, { force: true });
+}
+
+function renderChangedFilesCard(d, opts){
+  if (typeof document === 'undefined' || !d) return;
+  const countEl = document.getElementById('changedFilesCount');
+  const railDot = document.getElementById('tcRailChangesDot');
+  const files = Array.isArray(d.changedFiles) ? d.changedFiles : [];
+  const activeCnt = files.filter(f => f && f.canRevert).length;
+
+  if (railDot) railDot.classList.toggle('is-visible', activeCnt > 0);
+  if (countEl) {
+    countEl.textContent = !files.length
+      ? '(0)'
+      : (activeCnt === files.length ? '(' + files.length + ')' : '(' + activeCnt + '/' + files.length + ')');
+  }
+
+  if (!files.length) {
+    changedFilesSelectedPath = '';
+    changedFilesLastRenderedKey = '';
+    if (prevChangedFilesKey !== 'empty' || (opts && opts.forceDiff)) {
+      prevChangedFilesKey = 'empty';
+      renderChangedFilesList(d);
+      renderChangedFilesEmptyDetail();
+    }
+    return;
+  }
+
+  if (!changedFilesSelectedPath || !files.some(f => f && f.rel === changedFilesSelectedPath)) {
+    changedFilesSelectedPath = files[0].rel;
+  }
+
+  const nextKey = JSON.stringify([changedFilesSelectedPath, files.map(f => [f.rel, f.status, f.canRevert ? 1 : 0, f.callCount, f.latestCallId])]);
+  const changed = nextKey !== prevChangedFilesKey;
+  if (changed) {
+    prevChangedFilesKey = nextKey;
+    renderChangedFilesList(d);
+  }
+  if ((changed || (opts && opts.forceDiff)) && (currentToolCallsSection === 'changes' || (opts && opts.forceDiff))) {
+    loadChangedFileDetail(changedFilesSelectedPath, { force: !!(opts && opts.forceDiff) });
+  }
+}
+
+function renderChangedFilesStrip(d, opts){
+  return renderChangedFilesCard(d, opts);
 }
 
 async function revertChangedFile(relPath, btn, force){
@@ -193,9 +270,10 @@ async function revertChangedFile(relPath, btn, force){
     }
     showToast('Reverted ' + relPath, 'ok');
     prevChangedFilesKey = '';
+    changedFilesLastRenderedKey = '';
     if (typeof tick === 'function') await tick();
-    if (callDetailOpen && callDetailKind === 'file-diff' && callDetailTargetId === relPath) {
-      await openChangedFileDiff(relPath);
+    if (changedFilesSelectedPath === relPath) {
+      await loadChangedFileDetail(relPath, { force: true });
     }
   } catch (e) {
     showToast('Revert failed: ' + e.message, 'err');
@@ -589,6 +667,7 @@ function renderDispatchToolList(d){
     }
   }
   listEl.innerHTML = html;
+  if (typeof syncScrollFades === 'function') syncScrollFades(listEl);
 }
 
 function renderDispatchEditor(d){
@@ -774,6 +853,10 @@ function renderDispatchPanel(d, opts){
     renderDispatchEditor(d);
   }
   renderDispatchOutput();
+  if (typeof syncScrollFades === 'function') {
+    const sc = document.getElementById('dispatchMainScroll');
+    if (sc) syncScrollFades(sc);
+  }
 }
 
 async function runManualDispatch(btn){
