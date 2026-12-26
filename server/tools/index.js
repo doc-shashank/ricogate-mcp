@@ -443,9 +443,14 @@ function createToolRegistry({
     if (!props || typeof props !== 'object') return [];
     const reqSet = new Set(Array.isArray(t.inputSchema.required) ? t.inputSchema.required : []);
     return Object.entries(props).map(([name, spec]) => {
+      const resolvedType = (spec && spec.type)
+        ? String(spec.type)
+        : (spec && Array.isArray(spec.oneOf) && spec.oneOf.length
+          ? (spec.oneOf.map(s => s && s.type).filter(Boolean).join(' | ') || 'any')
+          : 'any');
       const out = {
         name,
-        type: (spec && spec.type) ? String(spec.type) : 'any',
+        type: resolvedType,
         required: reqSet.has(name),
         description: (spec && spec.description) ? String(spec.description) : ''
       };
@@ -732,6 +737,7 @@ function createToolRegistry({
   return {
     TOOLS,
     jobs: runner.jobs,
+    normalizeJobId: runner.normalizeJobId,
     cliRunner,
     getJobLog: runner.getJobLog,
     pruneFinishedJobs: runner.pruneFinishedJobs,

@@ -579,6 +579,14 @@ function syncSplitDiffRowHeights(block){
   }
 }
 
+function syncCallDetailFlushDiff(body){
+  if (!body || !body.classList) return;
+  const hasFlush = typeof body.querySelector === 'function'
+    ? !!body.querySelector('.edit-diff-card-view')
+    : (typeof body.innerHTML === 'string' && body.innerHTML.includes('data-edit-diff-view="1"'));
+  body.classList.toggle('has-flush-diff', hasFlush);
+}
+
 function syncAllSplitDiffHeights(){
   if (typeof document === 'undefined') return;
   for (const id of ['callDetailBody', 'changedFilesDetailBody']) {
@@ -603,7 +611,10 @@ async function openLiveCall(id, opts){
   if (titleEl) titleEl.innerHTML = '<span class="muted mono" style="font-size:12px;">Loading live output…</span>';
   if (headActions) headActions.innerHTML = '';
   if (headMeta) headMeta.innerHTML = '';
-  if (body) body.innerHTML = '';
+  if (body) {
+    if (body.classList) body.classList.remove('has-flush-diff');
+    body.innerHTML = '';
+  }
   try {
     const r = await apiFetch(withCallWsQuery('/api/call-details?id=' + encodeURIComponent(id), reqWsId));
     if (seq !== callDrawerOpenSeq) return;
@@ -652,6 +663,7 @@ async function openLiveCall(id, opts){
           showRawJson: shouldShowRawJsonArgs(stTool, stArgs, JSON.stringify(stArgs)),
           extraMetaItems: [{ k: 'Batch Call', v: 'batch_read #' + d.id + ' (step ' + reqStepIndex + ')' }]
         });
+      syncCallDetailFlushDiff(body);
       syncBatchToggleButton();
       syncCallDetailNav();
       let inFlight = false;
@@ -737,6 +749,7 @@ async function openLiveCall(id, opts){
       '<div class="v"><textarea id="liveLogOutput" class="detail-textarea mono wrap" readonly rows="' + liveLogRows + '" spellcheck="false">' +
       esc(lastOutput || '(waiting for output…)') + '</textarea></div></div>' +
       techFooterHtml;
+    syncCallDetailFlushDiff(body);
     syncBatchToggleButton();
 
     const initTa = document.getElementById('liveLogOutput');
@@ -820,7 +833,10 @@ async function openCallDetail(id, opts){
   if (titleEl) titleEl.innerHTML = '<span class="muted mono" style="font-size:12px;">Loading…</span>';
   if (headActions) headActions.innerHTML = '';
   if (headMeta) headMeta.innerHTML = '';
-  if (body) body.innerHTML = '';
+  if (body) {
+    if (body.classList) body.classList.remove('has-flush-diff');
+    body.innerHTML = '';
+  }
   try {
     const r = await apiFetch(withCallWsQuery('/api/call-details?id=' + encodeURIComponent(id), reqWsId));
     if (seq !== callDrawerOpenSeq) return;
@@ -880,6 +896,7 @@ async function openCallDetail(id, opts){
           extraMetaItems: [{ k: 'Batch Call', v: (d.tool || 'batch_read') + ' #' + d.id + ' (step ' + step.index + '/' + totalSteps + ')' }]
         });
         body.innerHTML = errorHtml + fallbackSummaryHtml + structured + resultHtml + techFooterHtml;
+        syncCallDetailFlushDiff(body);
         syncBatchToggleButton();
         syncCallDetailNav();
         if (typeof requestAnimationFrame === 'function') {
@@ -955,6 +972,7 @@ async function openCallDetail(id, opts){
       structured +
       resultHtml +
       techFooterHtml;
+    syncCallDetailFlushDiff(body);
     syncBatchToggleButton();
     syncCallDetailNav();
     if (typeof requestAnimationFrame === 'function') {
@@ -1021,6 +1039,8 @@ function closeCallDetail(opts){
       view.hidden = true;
       view.setAttribute('aria-hidden', 'true');
     }
+    const detailBody = document.getElementById('callDetailBody');
+    if (detailBody && detailBody.classList) detailBody.classList.remove('has-flush-diff');
     if (!(opts && opts.skipRestore)) {
       const targetSec = VALID_TOOL_CALLS_SECTIONS.has(callDetailReturnSection) ? callDetailReturnSection : currentToolCallsSection;
       currentToolCallsSection = VALID_TOOL_CALLS_SECTIONS.has(targetSec) ? targetSec : 'calls';
@@ -1167,7 +1187,10 @@ async function openJobLogs(jobId, wsId){
   if (titleEl) titleEl.innerHTML = '<span class="muted mono" style="font-size:12px;">Loading job logs…</span>';
   if (headActions) headActions.innerHTML = '';
   if (headMeta) headMeta.innerHTML = '';
-  if (body) body.innerHTML = '';
+  if (body) {
+    if (body.classList) body.classList.remove('has-flush-diff');
+    body.innerHTML = '';
+  }
   const jobPillClass = (d) => d.status === 'running'
     ? 'run'
     : ((d.status === 'exited' && (d.exitCode === 0 || d.exitCode == null)) ? 'ok' : (d.status === 'stopped' ? 'info' : 'err'));
@@ -1271,7 +1294,10 @@ async function openReplLogs(key, wsId){
   if (titleEl) titleEl.innerHTML = '<span class="muted mono" style="font-size:12px;">Loading REPL transcript…</span>';
   if (headActions) headActions.innerHTML = '';
   if (headMeta) headMeta.innerHTML = '';
-  if (body) body.innerHTML = '';
+  if (body) {
+    if (body.classList) body.classList.remove('has-flush-diff');
+    body.innerHTML = '';
+  }
   const replStateBadge = (d) => {
     if (d.exited) return { cls: 'info', html: '<span>exited' + (d.exitCode != null ? ' (' + esc(d.exitCode) + ')' : '') + '</span>' };
     if (d.unresponsive) return { cls: 'err', html: '<span>unresponsive</span>' };

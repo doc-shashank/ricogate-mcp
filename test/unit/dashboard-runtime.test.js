@@ -1355,7 +1355,9 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(mainBody.includes('>Time<'), false);
     assert.equal(mainBody.includes('Client (User-Agent)'), false);
     assert.equal(mainBody.includes('>Output<'), false);
-    assert.match(mainBody, /detail-meta-grid/);
+    assert.equal(body.classList.contains('has-flush-diff'), true);
+    assert.match(mainBody, /edit-diff-card-view/);
+    assert.match(mainBody, /edit-diff-file-strip/);
     assert.match(mainBody, /diff-block/);
     assert.match(techBody, /undici\/6\.19\.0/);
     assert.match(techBody, /sess-601/);
@@ -2248,5 +2250,148 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.eval("saveOptimizerBudgetMode('economy')");
     await app.flush();
     assert.ok(apiPosts.some(p => p.url === '/api/backends/optimizer' && p.body.budgetMode === 'economy'));
+  });
+
+  it('keeps Backend Services, LSP, and Optimizer compact via popovers, filters, drawer, and progressive disclosure', async (t) => {
+    const dashPayload = sampleDashboardPayload();
+    const backendStatus = {
+      success: true,
+      global: {
+        services: {
+          binaries: {
+            rg: { enabled: true, customPath: '' },
+            fd: { enabled: true, customPath: '' }
+          }
+        }
+      },
+      workspaceOverrides: {
+        binaries: {
+          rg: { enabled: true, customPath: '/custom/rg' }
+        }
+      },
+      services: {
+        binaries: [
+          { id: 'rg', label: 'ripgrep (rg)', description: 'Fast search', enabled: true, available: true, source: 'custom', path: '/custom/rg', version: 'ripgrep 14.1', overrideScope: 'workspace' },
+          { id: 'fd', label: 'fd', description: 'Fast file finder', enabled: true, available: false, source: 'missing', path: '', version: '', error: 'Not found on PATH', overrideScope: 'global' }
+        ],
+        webProvider: { provider: 'builtin', effectiveProvider: 'builtin', workspaceProvider: 'inherit', fallbackToBuiltin: true, hasApiKey: false }
+      },
+      lsp: {
+        activeGlobalCount: 1,
+        workspaceConfig: { enabledServers: ['typescript'], postEditDiagnostics: true, includeWarnings: false },
+        limits: { idleTimeoutMs: 900000, maxPerWorkspace: 2, maxGlobal: 4, maxRssMb: 1024, autoRestartOnRss: true },
+        servers: [
+          {
+            id: 'typescript',
+            name: 'TypeScript / JS',
+            description: 'TS/JS diagnostics',
+            extensions: ['.ts', '.js'],
+            detected: true,
+            enabled: true,
+            canInstall: true,
+            binarySource: 'managed',
+            binaryPath: '/managed/tsserver',
+            customPath: '',
+            runtime: { status: 'running', pid: 4242, rssMb: 120, uptimeMs: 65000, diagnosticsCount: 2 }
+          },
+          {
+            id: 'rust',
+            name: 'Rust',
+            description: 'rust-analyzer',
+            extensions: ['.rs'],
+            detected: false,
+            enabled: false,
+            canInstall: true,
+            binarySource: 'missing',
+            binaryPath: '',
+            customPath: '',
+            runtime: { status: 'stopped' }
+          }
+        ]
+      },
+      optimizer: {
+        global: {
+          budgetMode: 'balanced',
+          builtinCompactor: { enabled: true, collapseCr: true, foldRepeats: true, compactTests: true, compactLintBuild: true, stripWebChrome: true },
+          rtk: { enabled: false, customPath: '', scope: 'shell_and_presets' },
+          rereadDedup: null
+        },
+        workspace: { budgetMode: 'inherit', builtinCompactorEnabled: null, rtkEnabled: null, rtkScope: 'inherit', rtkCustomPath: '', rereadDedup: null },
+        effective: {
+          budgetMode: 'balanced',
+          builtinCompactor: { enabled: true },
+          rtk: { enabled: false, customPath: '', scope: 'shell_and_presets' },
+          rereadDedup: false
+        },
+        rtkProbe: { installed: false, source: 'missing', path: '', version: '', error: '' },
+        rtkInstall: { installing: false, progress: '', error: '' },
+        savings: { savedTokens: 0, savingsPct: 0, savingsBySource: {} }
+      }
+    };
+
+    const app = loadDashboardApp({
+      fetchHandler: (url) => {
+        if (url.startsWith('/api/dashboard')) return { status: 200, json: dashPayload };
+        if (url.startsWith('/api/backends/status')) return { status: 200, json: backendStatus };
+        return { status: 200, json: { success: true } };
+      }
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    // 1) Services: compact rows hide path inputs by default and hide web credentials for built-in
+    app.eval("setBackendSection('services')");
+    await app.flush();
+    let svHtml = app.document.getElementById('backendServicesBody').innerHTML;
+    assert.match(svHtml, /ripgrep \(rg\)/);
+    assert.equal(svHtml.includes('backendBinPath_rg'), false, 'Custom binary path input should stay inside popover by default');
+    assert.equal(svHtml.includes('backendWebApiKey'), false, 'Web provider API key input should stay hidden for built-in provider');
+
+    // Open rg popover in workspace scope -> reveals custom path + Inherit Global
+    app.eval("setBackendServicesScope('workspace'); toggleBackendPopover('bin:rg')");
+    svHtml = app.document.getElementById('backendServicesBody').innerHTML;
+    assert.match(svHtml, /backendBinPath_rg/);
+    assert.match(svHtml, /Inherit Global/);
+
+    // 2) LSP: defaults to Detected filter (hides undetected Rust), hides global limits & per-server path until popover opens
+    app.eval("setBackendSection('lsp')");
+    await app.flush();
+    let lspHtml = app.document.getElementById('backendLspBody').innerHTML;
+    assert.match(lspHtml, /TypeScript \/ JS/);
+    assert.equal(lspHtml.includes('data-lsp-card="rust"'), false, 'Undetected server should be filtered out under default Detected view');
+    assert.equal(lspHtml.includes('lspLimitIdleMin'), false, 'Global limits should stay inside header popover by default');
+    assert.equal(lspHtml.includes('lspCustomPath_typescript'), false, 'Per-server custom path should stay inside popover by default');
+
+    // Open global limits popover
+    app.eval("toggleBackendPopover('lsp:limits')");
+    lspHtml = app.document.getElementById('backendLspBody').innerHTML;
+    assert.match(lspHtml, /lspLimitIdleMin/);
+    assert.match(lspHtml, /Global Lifecycle/);
+
+    // Switch filter to All -> reveals Rust + Download CTA
+    app.eval("setBackendLspFilter('all')");
+    lspHtml = app.document.getElementById('backendLspBody').innerHTML;
+    assert.match(lspHtml, /data-lsp-card="rust"/);
+    assert.match(lspHtml, /Download/);
+
+    // Open & close Custom LSP slide-out drawer
+    app.eval('openCustomLspDrawer()');
+    assert.equal(app.document.getElementById('customLspDrawer').classList.contains('open'), true);
+    app.eval('closeCustomLspDrawer()');
+    assert.equal(app.document.getElementById('customLspDrawer').classList.contains('open'), false);
+
+    // 3) Optimizer: Tier-0 rules collapsed in <details>, RTK wrapping/path collapsed while off & uninstalled
+    app.eval("setBackendSection('optimizer')");
+    await app.flush();
+    let optHtml = app.document.getElementById('backendOptimizerBody').innerHTML;
+    assert.match(optHtml, /<details class="opt-rules-details" ontoggle=/);
+    assert.equal(optHtml.includes('<details class="opt-rules-details" open'), false, 'Tier-0 rules disclosure should start collapsed');
+    assert.equal(optHtml.includes('optRtkCustomPathInput'), false, 'RTK custom path should stay in gear popover by default');
+    assert.equal(optHtml.includes('RTK Wrapping Scope'), false, 'RTK wrapping scope should stay collapsed while off and not installed');
+
+    // Open RTK gear popover -> reveals custom path input
+    app.eval("toggleBackendPopover('opt:rtk')");
+    optHtml = app.document.getElementById('backendOptimizerBody').innerHTML;
+    assert.match(optHtml, /optRtkCustomPathInput/);
   });
 });

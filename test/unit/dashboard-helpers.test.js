@@ -21,7 +21,27 @@ describe('dashboard pure UI helper functions', () => {
     });
     assert.match(sReadFiles, /Read 2 files/);
     assert.match(sReadFiles, /a\.js.*L1–4/);
-    assert.equal(sReadFiles.includes('L1–10'), false);
+    assert.match(sReadFiles, /b\.js.*L1–10/);
+
+    // Un-ranged single read_files still renders its resolved line range (e.g. L1-350), while skeleton mode omits line numbers
+    const sReadUnranged = ui.formatCallTableSummaryHtml({
+      tool: 'read_files',
+      ok: true,
+      meta: { path: 'src/big.js', files: [{ path: 'src/big.js', startLine: 1, endLine: 350, totalLines: 900, ranged: false }], startLine: 1, endLine: 350, totalLines: 900, ranged: false }
+    });
+    assert.match(sReadUnranged, />Read<\/span>.*big\.js.*L1–350/);
+    const sReadSkel = ui.formatCallTableSummaryHtml({
+      tool: 'read_files',
+      ok: true,
+      meta: { path: 'src/big.js', files: [{ path: 'src/big.js', startLine: 1, endLine: 900, ranged: false, mode: 'skeleton' }], mode: 'skeleton' }
+    });
+    assert.equal(sReadSkel.includes('L1–900'), false);
+
+    // Numeric job id in check_jobs / background_job summaries formats as job#<n>
+    const sCheckNum = ui.formatCallTableSummaryHtml({ tool: 'check_jobs', ok: true, argsObj: { id: 3 }, meta: { action: 'status', id: 'job#3' } });
+    assert.match(sCheckNum, /Checked job status.*for job#3/);
+    const sCheckArgOnly = ui.formatCallTableSummaryHtml({ tool: 'check_jobs', ok: true, argsObj: { id: 4 }, meta: {} });
+    assert.match(sCheckArgOnly, /Checked job status.*for job#4/);
 
     const sEdit = ui.formatCallTableSummaryHtml({ tool: 'edit_files', ok: true, meta: { files: [{ path: 'server/tools.js' }], addedLines: 5, removedLines: 0 } });
     assert.match(sEdit, />Edited<\/span>.*tools\.js.*\+5/);
@@ -1185,5 +1205,56 @@ describe('dashboard pure UI helper functions', () => {
     assert.equal(expanded[3]._filePath, 'src/x.ts');
     assert.equal(expanded[4]._filePath, 'two.md');
     assert.equal(expanded[5]._filePath, 'one.js');
+  });
+
+  it('renders card-integrated edit_files diffs with file-name strips, read_files detail ranges/pages, and scrollable stats panel CSS', () => {
+    const multiEditHtml = ui.renderStructuredArgs(
+      'edit_files',
+      { edits: [{ path: 'src/a.js', old_text: 'oldA', new_text: 'newA' }, { path: 'src/b.ts', old_text: 'oldB', new_text: 'newB' }] },
+      {
+        files: [
+          { path: 'src/a.js', addedLines: 1, removedLines: 1, edits: [{ startLine: 10, endLine: 10, removedText: 'oldA', insertedText: 'newA' }] },
+          { path: 'src/b.ts', addedLines: 2, removedLines: 1, edits: [
+            { startLine: 3, endLine: 3, removedText: 'oldB', insertedText: 'newB' },
+            { startLine: 20, endLine: 21, removedText: 'x', insertedText: 'y\nz' }
+          ] }
+        ]
+      },
+      { ok: true }
+    );
+    assert.match(multiEditHtml, /class="edit-diff-card-view"/);
+    assert.match(multiEditHtml, /class="edit-diff-file-strip" data-diff-file="src\/a\.js"/);
+    assert.match(multiEditHtml, /class="edit-diff-file-strip" data-diff-file="src\/b\.ts"/);
+    assert.match(multiEditHtml, /edit-diff-line-tag mono">L10</);
+    assert.match(multiEditHtml, /edit-diff-hunk-count">2 edits</);
+    assert.match(multiEditHtml, /has-controls-subbar/);
+    assert.equal(multiEditHtml.includes('Target Files'), false);
+
+    // read_files detail shows resolved line range even without explicit start_line/end_line, and shows page info when paged
+    const readUnrangedHtml = ui.renderStructuredArgs(
+      'read_files',
+      { path: 'src/big.js' },
+      { path: 'src/big.js', files: [{ path: 'src/big.js', startLine: 1, endLine: 350, totalLines: 900, ranged: false }], startLine: 1, endLine: 350, totalLines: 900, ranged: false },
+      { ok: true }
+    );
+    assert.match(readUnrangedHtml, /Line Range/);
+    assert.match(readUnrangedHtml, /1 – 350 of 900/);
+
+    const readPagedHtml = ui.renderStructuredArgs(
+      'read_files',
+      { paths: ['src/big.js'], index: 2 },
+      { files: [{ path: 'src/big.js', startLine: 351, endLine: 700, totalLines: 900, pageIndex: 2, totalPages: 3, ranged: true }] },
+      { ok: true }
+    );
+    assert.match(readPagedHtml, /Page/);
+    assert.match(readPagedHtml, /2 \/ 3/);
+    assert.match(readPagedHtml, /351 – 700 of 900/);
+
+    // Stats panel stack must be vertically scrollable rather than overflow: hidden
+    const css = fs.readFileSync(path.join(__dirname, '..', '..', 'dashboard', 'style.css'), 'utf8');
+    const statsStackMatch = css.match(/#tcPanelStats\s+\.tc-panel-stack\s*\{([^}]*)\}/);
+    assert.ok(statsStackMatch, 'Expected #tcPanelStats .tc-panel-stack CSS rule');
+    assert.match(statsStackMatch[1], /overflow-y:\s*auto/);
+    assert.equal(/overflow:\s*hidden/.test(statsStackMatch[1]), false);
   });
 });

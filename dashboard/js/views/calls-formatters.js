@@ -997,15 +997,42 @@ function renderStructuredArgs(tool, parsedArgs, meta, ctx){
           return [...byPath.values()];
         })();
     if (filesForView.length) {
-      html += detailMetaGrid([{ k: 'Target Files', v: filesForView.map(f => f.path).join(', '), wide: true }]);
       const totalBlocks = filesForView.reduce((sum, f) => sum + (Array.isArray(f.edits) ? f.edits.length : 0), 0);
-      const allBlocks = [];
+      const fileGroups = [];
       for (const f of filesForView) {
         const editsArr = Array.isArray(f.edits) ? f.edits : [];
-        const revertedPath = !isFailed && isPathRevertedInEntries(f.path, c.entries, c.reverted);
-        editsArr.forEach((mInfo, idx) => {
-          const lineTag = (mInfo && mInfo.startLine) ? (' (lines ' + mInfo.startLine + '–' + mInfo.endLine + ')') : '';
-          const title = (f.path || '(file)') + (editsArr.length > 1 ? ' #' + (idx + 1) : '') + lineTag;
+        if (!editsArr.length) continue;
+        const filePath = f.path || '(file)';
+        const revertedPath = !isFailed && isPathRevertedInEntries(filePath, c.entries, c.reverted);
+        const fileIco = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(filePath, 15) : '';
+        const singleEdit = editsArr.length === 1;
+        const firstInfo = singleEdit ? editsArr[0] : null;
+        const singleLineTag = (firstInfo && firstInfo.startLine)
+          ? ('L' + firstInfo.startLine + (firstInfo.endLine && firstInfo.endLine !== firstInfo.startLine ? '–' + firstInfo.endLine : ''))
+          : '';
+        const stripBadges = [];
+        if (!singleEdit) {
+          stripBadges.push('<span class="edit-diff-hunk-count">' + editsArr.length + ' edits</span>');
+        } else if (singleLineTag) {
+          stripBadges.push('<span class="edit-diff-line-tag mono">' + esc(singleLineTag) + '</span>');
+        }
+        const stripStats = (!singleEdit && (f.addedLines || f.removedLines))
+          ? '<span class="diff-stats"><span class="diff-stat-add">+' + esc(Number(f.addedLines || 0)) + '</span><span class="diff-stat-del">-' + esc(Number(f.removedLines || 0)) + '</span></span>'
+          : '';
+        const fileStripHtml =
+          '<div class="edit-diff-file-strip" data-diff-file="' + esc(filePath) + '">' +
+            '<span class="edit-diff-file-strip-left">' +
+              fileIco +
+              '<span class="edit-diff-file-path mono" title="' + esc(filePath) + '">' + esc(filePath) + '</span>' +
+              stripBadges.join('') +
+            '</span>' +
+            (stripStats ? '<span class="edit-diff-file-strip-right">' + stripStats + '</span>' : '') +
+          '</div>';
+        const hunkBlocks = editsArr.map((mInfo, idx) => {
+          const lineTag = (mInfo && mInfo.startLine)
+            ? (' (lines ' + mInfo.startLine + (mInfo.endLine && mInfo.endLine !== mInfo.startLine ? '–' + mInfo.endLine : '') + ')')
+            : '';
+          const title = singleEdit ? filePath : ('Edit #' + (idx + 1) + lineTag);
           const multiOcc = mInfo && Number(mInfo.occurrences) > 1;
           const fromArgs = !!(mInfo && mInfo._fromArgs);
           const oldStartLine = multiOcc || fromArgs ? null : (mInfo?.startLine ?? null);
@@ -1014,21 +1041,31 @@ function renderStructuredArgs(tool, parsedArgs, meta, ctx){
           if (isFailed) badges.push({ text: 'Attempted · Not applied', variant: 'warn' });
           else if (revertedPath) badges.push({ text: 'Reverted', variant: 'info' });
           const fromCompactFallback = fromArgs && (mInfo.oldTextTruncated || mInfo.newTextTruncated);
-          allBlocks.push(renderDiffBlock(title, mInfo?.removedText ?? '', mInfo?.insertedText ?? '', {
+          return renderDiffBlock(title, mInfo?.removedText ?? '', mInfo?.insertedText ?? '', {
             oldStartLine,
             newStartLine,
             occurrences: mInfo ? mInfo.occurrences : undefined,
             badges,
+            controlsSubbar: singleEdit,
             unapplied: isFailed,
             collapsible: totalBlocks > 1 || isFailed,
             collapsed: isFailed,
             removedTruncated: !!(fromArgs ? mInfo.oldTextTruncated : (mInfo && mInfo.removedTruncated)),
             insertedTruncated: !!(fromArgs ? mInfo.newTextTruncated : (mInfo && mInfo.insertedTruncated)),
             truncationCap: fromCompactFallback ? 4000 : 16000
-          }));
+          });
         });
+        fileGroups.push('<section class="edit-diff-file-group">' + fileStripHtml + hunkBlocks.join('') + '</section>');
       }
-      if (allBlocks.length) html += detailHtmlRow(isFailed ? 'Attempted Diff' : 'Diff', allBlocks.join(''));
+      if (fileGroups.length) {
+        const statusStrip = isFailed
+          ? '<div class="edit-diff-status-strip is-warn">Attempted Diff · Changes were not applied</div>'
+          : '';
+        html += '<div class="edit-diff-card-view' + (isFailed ? ' is-failed' : '') + '" data-edit-diff-view="1">' +
+          statusStrip +
+          fileGroups.join('') +
+          '</div>';
+      }
     }
   } else if (tool === 'write_files' && (Array.isArray(m.files) || Array.isArray(a.files))) {
     const metaFiles = Array.isArray(m.files) ? m.files : [];
@@ -1133,19 +1170,67 @@ function renderStructuredArgs(tool, parsedArgs, meta, ctx){
         : { k: 'URL', v: String(a.url), wide: true }
     ]);
   } else if (tool === 'read_files') {
+    const metaFiles = Array.isArray(m.files) && m.files.length ? m.files : null;
+    const formatRangeText = (s, e, tot) => {
+      if (s == null && e == null) return '';
+      const base = (s ?? 1) + ' – ' + (e ?? tot ?? 'end');
+      return tot != null ? (base + ' of ' + tot) : base;
+    };
     if (Array.isArray(a.paths) || Array.isArray(a.ranges)) {
-      const list = Array.isArray(a.ranges)
-        ? a.ranges.map(r => (r?.path || a.path || '?') + (r?.symbol ? ' (symbol ' + r.symbol + ')' : (r?.start_line != null || r?.end_line != null ? ' (lines ' + (r?.start_line ?? 1) + '–' + (r?.end_line ?? 'end') + ')' : '')))
-        : a.paths;
-      html += detailTextareaRow('Files (' + list.length + ')', list.join('\n'), { wrap: false });
-    } else if (a.path) {
+      const list = metaFiles
+        ? metaFiles.map(f => {
+            const parts = [];
+            if (f.symbol) parts.push('symbol ' + f.symbol);
+            if (f.pageIndex != null) parts.push('page ' + f.pageIndex + (f.totalPages ? '/' + f.totalPages : ''));
+            if (f.mode === 'skeleton') parts.push('skeleton');
+            else if (f.startLine != null || f.endLine != null) {
+              parts.push('lines ' + (f.startLine ?? 1) + '–' + (f.endLine ?? f.totalLines ?? 'end') + (f.totalLines != null ? ' of ' + f.totalLines : ''));
+            }
+            return (f.path || '?') + (parts.length ? ' (' + parts.join(', ') + ')' : '');
+          })
+        : (Array.isArray(a.ranges)
+          ? a.ranges.map(r => {
+              const parts = [];
+              if (r?.symbol) parts.push('symbol ' + r.symbol);
+              if (r?.index != null) parts.push('page ' + r.index);
+              if (r?.start_line != null || r?.end_line != null) parts.push('lines ' + (r?.start_line ?? 1) + '–' + (r?.end_line ?? 'end'));
+              return (r?.path || a.path || '?') + (parts.length ? ' (' + parts.join(', ') + ')' : '');
+            })
+          : a.paths.map(p => {
+              const parts = [];
+              if (a.symbol) parts.push('symbol ' + a.symbol);
+              if (a.index != null) parts.push('page ' + a.index);
+              if (a.start_line != null || a.end_line != null) parts.push('lines ' + (a.start_line ?? 1) + '–' + (a.end_line ?? 'end'));
+              return p + (parts.length ? ' (' + parts.join(', ') + ')' : '');
+            }));
+      if (list.length === 1 && metaFiles && metaFiles.length === 1) {
+        const f0 = metaFiles[0];
+        const rangeText = f0.mode === 'skeleton' ? '' : formatRangeText(f0.startLine, f0.endLine, f0.totalLines);
+        html += detailMetaGrid([
+          { k: 'File', v: f0.path, title: f0.path, copyValue: f0.path },
+          (f0.symbol || a.symbol) ? { k: 'Symbol', v: f0.symbol || a.symbol } : null,
+          (f0.pageIndex != null || a.index != null) ? { k: 'Page', v: f0.pageIndex != null ? (f0.totalPages ? f0.pageIndex + ' / ' + f0.totalPages : String(f0.pageIndex)) : String(a.index) } : null,
+          rangeText ? { k: 'Line Range', v: rangeText } : null
+        ]);
+      } else {
+        html += detailTextareaRow('Files (' + list.length + ')', list.join('\n'), { wrap: false });
+      }
+    } else if (a.path || (metaFiles && metaFiles.length === 1)) {
+      const f0 = metaFiles && metaFiles[0] ? metaFiles[0] : {};
+      const filePath = f0.path || a.path;
+      const startLn = f0.startLine ?? m.startLine ?? a.start_line;
+      const endLn = f0.endLine ?? m.endLine ?? a.end_line;
+      const totLn = f0.totalLines ?? m.totalLines;
+      const symVal = f0.symbol || m.symbol || a.symbol;
+      const pageVal = f0.pageIndex ?? m.pageIndex ?? a.index;
+      const totalPagesVal = f0.totalPages ?? m.totalPages;
+      const isSkel = (f0.mode || m.mode || a.mode) === 'skeleton';
+      const rangeText = isSkel ? '' : formatRangeText(startLn, endLn, totLn);
       html += detailMetaGrid([
-        { k: 'File', v: a.path, title: a.path, copyValue: a.path },
-        a.symbol
-          ? { k: 'Symbol', v: a.symbol }
-          : ((a.start_line != null || a.end_line != null)
-            ? { k: 'Line Range', v: (a.start_line ?? 1) + ' – ' + (a.end_line ?? 'end') }
-            : null)
+        { k: 'File', v: filePath, title: filePath, copyValue: filePath },
+        symVal ? { k: 'Symbol', v: symVal } : null,
+        pageVal != null ? { k: 'Page', v: totalPagesVal ? (pageVal + ' / ' + totalPagesVal) : String(pageVal) } : null,
+        rangeText ? { k: 'Line Range', v: rangeText } : null
       ]);
     }
   } else if (tool === 'file_outline') {
@@ -1378,6 +1463,8 @@ function expandMultiFileEntry(entry, baseFlatKey, parentCallId, stepIndex, isLiv
         files: [f],
         startLine: f.startLine,
         endLine: f.endLine,
+        ...(f.totalLines != null ? { totalLines: f.totalLines } : {}),
+        ...(f.pageIndex != null ? { pageIndex: f.pageIndex, totalPages: f.totalPages } : {}),
         ranged: f.ranged
       };
     } else if (entry.tool === 'write_files') {

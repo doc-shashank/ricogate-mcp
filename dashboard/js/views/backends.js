@@ -1,15 +1,92 @@
-// Backend Tab: Configurable Backend Services (Tier-1 Binaries + Tier-2 Providers) & Optional LSP Support
+// Backend Tab: Configurable Backend Services (Tier-1 Binaries + Tier-2 Providers), Optional LSP Support, & Token Optimizer
 
 let backendSection = 'services'; // 'services' | 'lsp' | 'optimizer'
 let backendServicesScope = 'global'; // 'global' | 'workspace'
 let backendOptimizerScope = 'global'; // 'global' | 'workspace'
+let backendLspFilter = 'auto'; // 'auto' | 'detected' | 'active' | 'all'
+let openBackendPopover = ''; // '' | 'bin:<id>' | 'lsp:<id>' | 'lsp:limits' | 'opt:rtk'
+let backendOptRulesOpen = false;
 let backendStatusCache = null;
 let backendStatusInFlight = false;
-let backendAddCustomLspOpen = false;
+let prevBackendServicesKey = '';
+let prevBackendLspKey = '';
+let prevBackendOptimizerKey = '';
+
+const BACKEND_ICONS = {
+  gear: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>',
+  probe: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
+  play: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
+  sliders: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
+  info: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+};
+
+function isBackendBodyEditing(el){
+  if (typeof document === 'undefined' || !el) return false;
+  const active = document.activeElement;
+  if (active && typeof el.contains === 'function' && el.contains(active)) {
+    const tag = String(active.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  }
+  if (typeof el.querySelector === 'function' && el.querySelector('.app-dropdown.is-open')) {
+    return true;
+  }
+  return false;
+}
+
+function positionOpenBackendPopover(){
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  const menu = document.querySelector('#pageBackend .backend-popover-menu');
+  if (!menu || typeof menu.getBoundingClientRect !== 'function') return;
+  const anchor = menu.closest ? menu.closest('.backend-popover-anchor') : null;
+  const anchorRect = anchor && typeof anchor.getBoundingClientRect === 'function'
+    ? anchor.getBoundingClientRect()
+    : null;
+  if (!anchorRect || !window.innerHeight) return;
+  const spaceBelow = window.innerHeight - anchorRect.bottom;
+  const menuHeight = menu.offsetHeight || 220;
+  menu.classList.toggle('is-drop-up', spaceBelow < menuHeight + 20 && anchorRect.top > spaceBelow);
+}
+
+function renderActiveBackendPanel(force){
+  if (!backendStatusCache) return;
+  const opts = { force: !!force };
+  if (backendSection === 'lsp') renderBackendLspPanel(backendStatusCache, opts);
+  else if (backendSection === 'optimizer') renderBackendOptimizerPanel(backendStatusCache, opts);
+  else renderBackendServicesPanel(backendStatusCache, opts);
+}
+
+function toggleBackendPopover(key, ev){
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  const next = String(key || '');
+  openBackendPopover = (openBackendPopover === next) ? '' : next;
+  if (backendStatusCache) {
+    renderActiveBackendPanel(true);
+    positionOpenBackendPopover();
+  }
+}
+
+function closeBackendPopover(){
+  if (!openBackendPopover) return;
+  openBackendPopover = '';
+  if (backendStatusCache) {
+    renderActiveBackendPanel(true);
+  }
+}
+
+function resetBackendUiTransientState(){
+  openBackendPopover = '';
+  backendLspFilter = 'auto';
+  prevBackendServicesKey = '';
+  prevBackendLspKey = '';
+  prevBackendOptimizerKey = '';
+}
 
 function setBackendSection(sec){
   const next = sec === 'lsp' ? 'lsp' : (sec === 'optimizer' ? 'optimizer' : 'services');
   backendSection = next;
+  openBackendPopover = '';
   if (typeof document === 'undefined') return;
   const pairs = [
     ['services', 'backendRailServices', 'backendPanelServices'],
@@ -30,25 +107,35 @@ function setBackendSection(sec){
     }
   }
   if (backendStatusCache) {
-    renderBackendStatus(backendStatusCache);
+    renderBackendStatus(backendStatusCache, { force: true });
   } else {
-    refreshBackendStatus();
+    refreshBackendStatus({ force: true });
   }
 }
 
 function setBackendServicesScope(scope){
   backendServicesScope = scope === 'workspace' ? 'workspace' : 'global';
-  if (backendStatusCache) renderBackendServicesPanel(backendStatusCache);
+  openBackendPopover = '';
+  if (backendStatusCache) renderBackendServicesPanel(backendStatusCache, { force: true });
 }
 
 function setBackendOptimizerScope(scope){
   backendOptimizerScope = scope === 'workspace' ? 'workspace' : 'global';
-  if (backendStatusCache) renderBackendOptimizerPanel(backendStatusCache);
+  openBackendPopover = '';
+  if (backendStatusCache) renderBackendOptimizerPanel(backendStatusCache, { force: true });
+}
+
+function setBackendLspFilter(filter){
+  const valid = new Set(['detected', 'active', 'all']);
+  backendLspFilter = valid.has(filter) ? filter : 'all';
+  openBackendPopover = '';
+  if (backendStatusCache) renderBackendLspPanel(backendStatusCache, { force: true });
 }
 
 async function refreshBackendStatus(opts){
   if (typeof document === 'undefined') return null;
-  if (backendStatusInFlight && !(opts && opts.force)) return backendStatusCache;
+  const force = !!(opts && opts.force);
+  if (backendStatusInFlight && !force) return backendStatusCache;
   backendStatusInFlight = true;
   try {
     const res = await apiFetch(withWsQuery('/api/backends/status'));
@@ -56,7 +143,7 @@ async function refreshBackendStatus(opts){
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Failed to load backend status');
     backendStatusCache = data;
-    renderBackendStatus(data);
+    renderBackendStatus(data, { force });
     return data;
   } catch (e) {
     const sv = document.getElementById('backendServicesBody');
@@ -71,11 +158,12 @@ async function refreshBackendStatus(opts){
   }
 }
 
-function renderBackendStatus(data){
+function renderBackendStatus(data, opts){
   if (typeof document === 'undefined' || !data) return;
-  renderBackendServicesPanel(data);
-  renderBackendLspPanel(data);
-  renderBackendOptimizerPanel(data);
+  renderBackendServicesPanel(data, opts);
+  renderBackendLspPanel(data, opts);
+  renderBackendOptimizerPanel(data, opts);
+  if (openBackendPopover) positionOpenBackendPopover();
 }
 
 function formatBackendBinaryBadge(b){
@@ -86,21 +174,35 @@ function formatBackendBinaryBadge(b){
   return '<span class="pill warn">Not Found</span>';
 }
 
-function renderBackendServicesPanel(data){
+// ---------------------------------------------------------------------------
+// Backend -> Services (Tier-1 Native Binaries + Tier-2 Web Fetch Provider)
+// ---------------------------------------------------------------------------
+
+function renderBackendServicesPanel(data, opts){
   if (typeof document === 'undefined' || !data) return;
   const body = document.getElementById('backendServicesBody');
   if (!body) return;
+  const force = !!(opts && opts.force);
+  if (!force && isBackendBodyEditing(body)) return;
+
   const isWsScope = backendServicesScope === 'workspace';
   const bins = Array.isArray(data.services?.binaries) ? data.services.binaries : [];
   const globalBins = data.global?.services?.binaries || {};
   const wsBinOverrides = data.workspaceOverrides?.binaries || {};
   const wp = data.services?.webProvider || {};
 
-  const scopeSwitchHtml =
-    '<div class="backend-top-bar">' +
-      '<div class="backend-top-info">' +
+  const renderKey = JSON.stringify([backendServicesScope, openBackendPopover, bins, globalBins, wsBinOverrides, wp]);
+  if (!force && renderKey === prevBackendServicesKey) return;
+  prevBackendServicesKey = renderKey;
+
+  const readyCount = bins.filter(b => b.enabled && b.available).length;
+  const headTip = 'Optional accelerators and external providers. Core stays zero-dependency with graceful fallback, and always enforces Path Jail, Secret Guard, SSRF checks, Read-Only mode, and output redaction.';
+
+  const headHtml =
+    '<div class="backend-head-bar">' +
+      '<div class="backend-head-title-wrap">' +
         '<h3>Backend Services</h3>' +
-        '<p class="muted">Optional accelerators and external providers. Core stays zero-dependency with graceful fallback, and always enforces Path Jail, Secret Guard, SSRF checks, Read-Only mode, and output redaction.</p>' +
+        '<span class="backend-info-tip" tabindex="0" aria-label="About Backend Services" data-tip="' + esc(headTip) + '">' + BACKEND_ICONS.info + '</span>' +
       '</div>' +
       '<div class="tun-group backend-scope-switch" role="tablist" aria-label="Services Configuration Scope">' +
         '<button type="button" role="tab" class="tun-btn' + (!isWsScope ? ' active' : '') + '" aria-selected="' + (!isWsScope ? 'true' : 'false') + '" onclick="setBackendServicesScope(\'global\')">Global Defaults</button>' +
@@ -117,32 +219,57 @@ function renderBackendServicesPanel(data){
     const shownCustomPath = isWsScope
       ? (wEntry && wEntry.customPath ? wEntry.customPath : '')
       : (gEntry.customPath || '');
-    const scopeTag = b.overrideScope === 'workspace' ? '<span class="pill info">Workspace override</span>' : '';
-    const detailLine = b.available
-      ? ('<span class="mono">' + esc(b.version || b.path) + '</span>')
-      : ('<span class="muted">' + esc(b.error || 'Will fall back gracefully to built-in tier') + '</span>');
-    return '<div class="backend-item-card" data-service-bin="' + esc(b.id) + '">' +
-      '<div class="backend-item-head">' +
-        '<div class="backend-item-title-wrap">' +
+    const hasCustom = !!(shownCustomPath || b.source === 'custom' || b.source === 'custom-missing');
+    const popKey = 'bin:' + b.id;
+    const isPopOpen = openBackendPopover === popKey;
+    const overridePill = b.overrideScope === 'workspace' ? '<span class="pill info">Override</span>' : '';
+    const metaText = b.available
+      ? (b.version || b.path)
+      : (b.error || 'Falls back gracefully to built-in tier');
+
+    const popoverHtml = isPopOpen
+      ? ('<div class="backend-popover-menu" role="dialog" aria-label="' + esc(b.label) + ' settings" onclick="event.stopPropagation()">' +
+          '<div class="tunnel-dd-head">' + esc(b.label) + ' · ' + (isWsScope ? 'Workspace' : 'Global') + '</div>' +
+          (b.path ? '<div class="backend-pop-resolved mono" title="' + esc(b.path) + '">' + esc(b.path) + '</div>' : '') +
+          '<div class="backend-pop-field">' +
+            '<label class="profile-field-label" for="backendBinPath_' + esc(b.id) + '">Custom Executable Path</label>' +
+            '<div class="input-row">' +
+              '<input type="text" class="input-text mono" id="backendBinPath_' + esc(b.id) + '" value="' + esc(shownCustomPath) + '" placeholder="' + esc(isWsScope ? 'Inherit global or enter path…' : 'Auto-detect on PATH…') + '">' +
+              '<button type="button" class="btn" style="padding:5px 9px;font-size:11px;" onclick="pickBackendBinaryPath(\'backendBinPath_' + esc(b.id) + '\')">Browse</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="backend-pop-foot">' +
+            (isWsScope && wEntry
+              ? '<button type="button" class="btn" style="padding:5px 9px;font-size:11px;" onclick="resetWorkspaceServiceBinary(\'' + esc(b.id) + '\')">Inherit Global</button>'
+              : '<span></span>') +
+            '<button type="button" class="btn btn-primary" style="padding:5px 11px;font-size:11px;" onclick="saveBackendBinaryPath(\'' + esc(b.id) + '\', this)">Save Path</button>' +
+          '</div>' +
+        '</div>')
+      : '';
+
+    return '<div class="backend-row' + (isChecked && b.available ? ' is-ready' : '') + '" data-service-bin="' + esc(b.id) + '">' +
+      '<div class="backend-row-main">' +
+        '<div class="backend-row-title">' +
           '<strong>' + esc(b.label) + '</strong>' +
           formatBackendBinaryBadge(b) +
-          scopeTag +
+          overridePill +
         '</div>' +
-        '<div class="backend-item-actions">' +
-          '<button type="button" class="btn" style="padding:4px 9px;font-size:11px;" onclick="probeBackendBinary(\'' + esc(b.id) + '\', this)">Test</button>' +
-          (isWsScope && wEntry ? '<button type="button" class="btn" style="padding:4px 9px;font-size:11px;" onclick="resetWorkspaceServiceBinary(\'' + esc(b.id) + '\')">Inherit</button>' : '') +
-          '<label class="switch" title="Enable ' + esc(b.label) + '">' +
-            '<input type="checkbox"' + (isChecked ? ' checked' : '') + ' onchange="toggleBackendBinary(\'' + esc(b.id) + '\', this.checked)">' +
-            '<span class="slider"></span>' +
-          '</label>' +
+        '<div class="backend-row-sub" title="' + esc(b.path || metaText) + '">' +
+          '<span>' + esc(b.description) + '</span>' +
+          '<span class="backend-sub-sep">·</span>' +
+          '<span class="' + (b.available ? 'mono' : '') + '">' + esc(metaText) + '</span>' +
         '</div>' +
       '</div>' +
-      '<div class="backend-item-desc muted">' + esc(b.description) + '</div>' +
-      '<div class="backend-item-meta">' + detailLine + '</div>' +
-      '<div class="backend-path-row">' +
-        '<input type="text" class="input-text mono" id="backendBinPath_' + esc(b.id) + '" value="' + esc(shownCustomPath) + '" placeholder="' + esc(isWsScope ? 'Inherit global or enter workspace binary path…' : 'Auto-detect on PATH, or enter custom executable path…') + '">' +
-        '<button type="button" class="btn" style="padding:5px 9px;font-size:11px;" onclick="pickBackendBinaryPath(\'backendBinPath_' + esc(b.id) + '\')">Browse</button>' +
-        '<button type="button" class="btn btn-primary" style="padding:5px 10px;font-size:11px;" onclick="saveBackendBinaryPath(\'' + esc(b.id) + '\', this)">Save</button>' +
+      '<div class="backend-row-actions">' +
+        '<button type="button" class="btn btn-icon-sm" title="Probe ' + esc(b.label) + '" aria-label="Test ' + esc(b.label) + '" onclick="probeBackendBinary(\'' + esc(b.id) + '\', this)">' + BACKEND_ICONS.probe + '</button>' +
+        '<div class="backend-popover-anchor">' +
+          '<button type="button" class="btn btn-icon-sm' + (isPopOpen ? ' is-open' : '') + (hasCustom ? ' has-config' : '') + '" title="Configure custom binary path" aria-label="Configure ' + esc(b.label) + '" aria-haspopup="dialog" aria-expanded="' + (isPopOpen ? 'true' : 'false') + '" onclick="toggleBackendPopover(\'' + esc(popKey) + '\', event)">' + BACKEND_ICONS.gear + '</button>' +
+          popoverHtml +
+        '</div>' +
+        '<label class="switch" title="Enable ' + esc(b.label) + '">' +
+          '<input type="checkbox"' + (isChecked ? ' checked' : '') + ' onchange="toggleBackendBinary(\'' + esc(b.id) + '\', this.checked)">' +
+          '<span class="slider"></span>' +
+        '</label>' +
       '</div>' +
     '</div>';
   }).join('');
@@ -157,216 +284,370 @@ function renderBackendServicesPanel(data){
   ]);
   const showProviderCreds = !isWsScope && wpSelValue !== 'builtin';
   const showCustomEndpoint = !isWsScope && wpSelValue === 'custom';
+  const webTip = 'Secrets are stored with 0o600 permissions in ~/.ricogate-mcp/backends.json and redacted from logs and tool output. Target URLs always pass SSRF validation before contacting any external provider.';
+
+  const webDetailsHtml = showProviderCreds
+    ? ('<div class="backend-web-details">' +
+        '<div class="backend-web-grid">' +
+          '<div class="backend-field">' +
+            '<label class="profile-field-label" for="backendWebApiKey">API Key ' + (wp.hasApiKey ? '<span class="pill ok" style="margin-left:6px;">Saved ' + esc(wp.apiKeyHint || '') + '</span>' : '<span class="muted">(optional for Jina)</span>') + '</label>' +
+            '<div class="input-row">' +
+              '<input type="password" class="input-text mono" id="backendWebApiKey" autocomplete="off" placeholder="' + (wp.hasApiKey ? 'Enter new key to replace…' : 'Enter provider API key…') + '">' +
+              (wp.hasApiKey ? '<button type="button" class="btn btn-danger-ghost" style="padding:5px 9px;font-size:11px;" onclick="clearBackendWebApiKey(this)">Clear</button>' : '') +
+            '</div>' +
+          '</div>' +
+          (showCustomEndpoint
+            ? ('<div class="backend-field is-wide">' +
+                '<label class="profile-field-label" for="backendWebEndpoint">Custom Endpoint URL (JSON POST <code>{"url"}</code> or GET with <code>{{url}}</code>)</label>' +
+                '<input type="text" class="input-text mono" id="backendWebEndpoint" value="' + esc(wp.endpointUrl || '') + '" placeholder="https://reader.example.com/extract or http://127.0.0.1:8080/read?url={{url}}">' +
+              '</div>' +
+              '<div class="backend-field is-wide">' +
+                '<label class="profile-field-label" for="backendWebAuthHdr">Optional Custom Auth Header ' + (wp.hasAuthHeader ? '<span class="pill ok" style="margin-left:6px;">Saved (' + esc(wp.authHeaderHint || 'Header') + ')</span>' : '') + '</label>' +
+                '<input type="password" class="input-text mono" id="backendWebAuthHdr" autocomplete="off" placeholder="X-API-Key: your-secret-value">' +
+              '</div>' +
+              '<label class="check-pill" style="font-size:11.5px;">' +
+                '<input type="checkbox" id="backendWebAllowLoopback"' + (wp.allowLoopbackEndpoint ? ' checked' : '') + '>' +
+                '<span>Allow local loopback <code>http://127.0.0.1</code> reader sidecar</span>' +
+              '</label>')
+            : '') +
+          '<div class="backend-web-foot">' +
+            '<label class="check-pill" style="font-size:11.5px;">' +
+              '<input type="checkbox" id="backendWebFallback"' + (wp.fallbackToBuiltin !== false ? ' checked' : '') + '>' +
+              '<span>Fall back gracefully to built-in <code>fetch_url</code> if provider fails</span>' +
+            '</label>' +
+            '<button type="button" class="btn btn-primary" style="padding:5px 12px;font-size:11.5px;" onclick="saveBackendWebProviderSettings(this)">Save Web Provider</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>')
+    : '';
 
   const webCardHtml =
     '<div class="card backend-section-card">' +
       '<div class="card-header">' +
-        '<div class="card-title">Tier-2 External Web Provider (<code>fetch_url</code>)</div>' +
+        '<div class="card-title">External Web Provider <code style="font-size:11px;margin-left:4px;">fetch_url</code></div>' +
         '<span class="pill info">Effective: ' + esc(wp.effectiveProvider || 'builtin') + '</span>' +
       '</div>' +
-      '<div class="backend-web-grid">' +
-        '<div class="backend-field">' +
-          '<label class="profile-field-label" for="backendWebProviderSel">Provider (' + (isWsScope ? 'Workspace Override' : 'Global Default') + ')</label>' +
+      '<div class="toggle-item" style="padding:0;border-bottom:none;" data-tip="' + esc(webTip) + '">' +
+        '<div class="toggle-meta">' +
+          '<div class="t-title">Provider (' + (isWsScope ? 'Workspace Override' : 'Global Default') + ')</div>' +
+          '<div class="t-desc">Built-in HTTPS reader requires no keys; external providers enhance JS-heavy pages.</div>' +
+        '</div>' +
+        '<div style="margin-left:14px;flex-shrink:0;">' +
           renderAppDropdownHtml({
             id: 'backendWebProviderSel',
             value: wpSelValue,
             options: wpOptions,
             ariaLabel: 'Web Fetch Provider',
-            block: true,
+            compact: true,
+            alignRight: true,
+            block: false,
             onchange: 'saveBackendWebProviderSelect(this.value)'
           }) +
         '</div>' +
-        (showProviderCreds
-          ? ('<div class="backend-field">' +
-              '<label class="profile-field-label" for="backendWebApiKey">API Key ' + (wp.hasApiKey ? '<span class="pill ok" style="margin-left:6px;">Saved ' + esc(wp.apiKeyHint || '') + '</span>' : '<span class="muted">(optional for Jina)</span>') + '</label>' +
-              '<div class="input-row">' +
-                '<input type="password" class="input-text mono" id="backendWebApiKey" autocomplete="off" placeholder="' + (wp.hasApiKey ? 'Enter new key to replace…' : 'Enter provider API key…') + '">' +
-                (wp.hasApiKey ? '<button type="button" class="btn btn-danger-ghost" style="padding:5px 9px;font-size:11px;" onclick="clearBackendWebApiKey(this)">Clear</button>' : '') +
-              '</div>' +
-            '</div>')
-          : '') +
-        (showCustomEndpoint
-          ? ('<div class="backend-field is-wide">' +
-              '<label class="profile-field-label" for="backendWebEndpoint">Custom Endpoint URL (JSON POST <code>{"url"}</code> or GET with <code>{{url}}</code>)</label>' +
-              '<input type="text" class="input-text mono" id="backendWebEndpoint" value="' + esc(wp.endpointUrl || '') + '" placeholder="https://reader.example.com/extract or http://127.0.0.1:8080/read?url={{url}}">' +
-            '</div>' +
-            '<div class="backend-field is-wide">' +
-              '<label class="profile-field-label" for="backendWebAuthHdr">Optional Custom Auth Header ' + (wp.hasAuthHeader ? '<span class="pill ok" style="margin-left:6px;">Saved (' + esc(wp.authHeaderHint || 'Header') + ')</span>' : '') + '</label>' +
-              '<input type="password" class="input-text mono" id="backendWebAuthHdr" autocomplete="off" placeholder="X-API-Key: your-secret-value">' +
-            '</div>' +
-            '<label class="check-pill" style="font-size:11.5px;">' +
-              '<input type="checkbox" id="backendWebAllowLoopback"' + (wp.allowLoopbackEndpoint ? ' checked' : '') + '>' +
-              '<span>Allow local loopback <code>http://127.0.0.1</code> reader sidecar</span>' +
-            '</label>')
-          : '') +
-        (!isWsScope
-          ? ('<div class="backend-web-foot">' +
-              '<label class="check-pill" style="font-size:11.5px;">' +
-                '<input type="checkbox" id="backendWebFallback"' + (wp.fallbackToBuiltin !== false ? ' checked' : '') + '>' +
-                '<span>Fall back gracefully to built-in <code>fetch_url</code> if provider fails</span>' +
-              '</label>' +
-              '<button type="button" class="btn btn-primary" style="padding:5px 12px;font-size:11.5px;" onclick="saveBackendWebProviderSettings(this)">Save Web Provider</button>' +
-            '</div>')
-          : '') +
       '</div>' +
-      '<div class="backend-sec-note muted">Secrets are stored with <code>0o600</code> permissions in <code>~/.ricogate-mcp/backends.json</code> and automatically redacted from logs and tool output. Target URLs always pass SSRF validation before contacting any external provider.</div>' +
+      webDetailsHtml +
     '</div>';
 
   body.innerHTML =
-    scopeSwitchHtml +
+    headHtml +
     '<div class="card backend-section-card">' +
-      '<div class="card-header"><div class="card-title">Tier-1 Native Binaries</div></div>' +
-      '<div class="backend-items-grid">' + binRowsHtml + '</div>' +
+      '<div class="card-header">' +
+        '<div class="card-title">Tier-1 Native Binaries</div>' +
+        '<span class="pill ' + (readyCount > 0 ? 'ok' : 'info') + '">' + esc(readyCount) + ' / ' + esc(bins.length) + ' ready</span>' +
+      '</div>' +
+      '<div class="backend-row-list">' + (binRowsHtml || '<div class="muted" style="font-size:12px;">No native binaries configured.</div>') + '</div>' +
     '</div>' +
     webCardHtml;
 }
 
-function renderBackendLspPanel(data){
+// ---------------------------------------------------------------------------
+// Backend -> Language Servers (LSP)
+// ---------------------------------------------------------------------------
+
+function sortLspServersForDisplay(servers){
+  return [...servers].sort((a, b) => {
+    const rank = (s) => {
+      if (s.runtime && s.runtime.status === 'running') return 0;
+      if (s.enabled) return 1;
+      if (s.detected) return 2;
+      if (s.custom) return 3;
+      if (s.binaryPath) return 4;
+      return 5;
+    };
+    return rank(a) - rank(b);
+  });
+}
+
+function renderBackendLspPanel(data, opts){
   if (typeof document === 'undefined' || !data) return;
   const body = document.getElementById('backendLspBody');
   if (!body) return;
+  const force = !!(opts && opts.force);
+  if (!force && isBackendBodyEditing(body)) return;
+
   const lsp = data.lsp || {};
   const wsCfg = lsp.workspaceConfig || { enabledServers: [], postEditDiagnostics: true, includeWarnings: false };
   const limits = lsp.limits || { idleTimeoutMs: 900_000, maxPerWorkspace: 2, maxGlobal: 4, maxRssMb: 0, autoRestartOnRss: false };
   const servers = Array.isArray(lsp.servers) ? lsp.servers : [];
 
-  const headerHtml =
-    '<div class="backend-top-bar">' +
-      '<div class="backend-top-info">' +
-        '<h3>Language Servers (LSP)</h3>' +
-        '<p class="muted">Optional semantic diagnostics, definitions, references, hover, and symbols via the read-only <code>lsp</code> tool (hidden from <code>tools/list</code> until at least one server is enabled for this workspace).</p>' +
-      '</div>' +
-      '<div class="backend-lsp-summary-pills">' +
-        '<span class="pill info">' + esc(lsp.activeGlobalCount || 0) + ' / ' + esc(limits.maxGlobal || 4) + ' running globally</span>' +
-        '<button type="button" class="btn" style="padding:5px 10px;font-size:11px;" onclick="refreshBackendStatus({ force: true })">Refresh</button>' +
-        '<button type="button" class="btn btn-primary" style="padding:5px 10px;font-size:11px;" onclick="toggleAddCustomLspForm()">+ Custom LSP</button>' +
-      '</div>' +
-    '</div>';
+  const renderKey = JSON.stringify([backendLspFilter, openBackendPopover, lsp.activeGlobalCount || 0, wsCfg, limits, servers]);
+  if (!force && renderKey === prevBackendLspKey) return;
+  prevBackendLspKey = renderKey;
 
-  const wsOptionsHtml =
-    '<div class="card backend-section-card backend-lsp-controls">' +
-      '<div class="backend-lsp-toggles">' +
-        '<label class="check-pill">' +
-          '<input type="checkbox" id="lspPostEditCb"' + (wsCfg.postEditDiagnostics ? ' checked' : '') + ' onchange="saveWorkspaceLspOptions()">' +
-          '<span>Append post-edit diagnostics to <code>edit_files</code> / <code>write_files</code></span>' +
-        '</label>' +
-        '<label class="check-pill">' +
-          '<input type="checkbox" id="lspIncludeWarnCb"' + (wsCfg.includeWarnings ? ' checked' : '') + ' onchange="saveWorkspaceLspOptions()">' +
-          '<span>Include warnings (errors only when off)</span>' +
-        '</label>' +
-      '</div>' +
-      '<div class="backend-limits-row">' +
-        '<label class="backend-limit-field"><span>Idle stop (min)</span><input type="number" id="lspLimitIdleMin" class="input-text mono" min="1" max="120" value="' + esc(Math.round((limits.idleTimeoutMs || 900_000) / 60000)) + '"></label>' +
-        '<label class="backend-limit-field"><span>Max / workspace</span><input type="number" id="lspLimitMaxWs" class="input-text mono" min="1" max="6" value="' + esc(limits.maxPerWorkspace || 2) + '"></label>' +
-        '<label class="backend-limit-field"><span>Max global</span><input type="number" id="lspLimitMaxGlobal" class="input-text mono" min="1" max="16" value="' + esc(limits.maxGlobal || 4) + '"></label>' +
-        '<label class="backend-limit-field"><span>RAM cap MB (0=off)</span><input type="number" id="lspLimitMaxRss" class="input-text mono" min="0" max="32768" value="' + esc(limits.maxRssMb || 0) + '"></label>' +
-        '<label class="check-pill" style="font-size:11px;align-self:flex-end;margin-bottom:4px;"><input type="checkbox" id="lspLimitAutoRestart"' + (limits.autoRestartOnRss ? ' checked' : '') + '><span>Auto-restart on cap</span></label>' +
-        '<button type="button" class="btn" style="padding:5px 10px;font-size:11px;align-self:flex-end;" onclick="saveLspLifecycleLimits(this)">Save Limits</button>' +
-      '</div>' +
-    '</div>';
+  const detectedSet = servers.filter(s => s.detected || s.enabled || s.custom);
+  const activeSet = servers.filter(s => s.enabled || (s.runtime && s.runtime.status === 'running'));
+  const effectiveFilter = backendLspFilter === 'auto'
+    ? (detectedSet.length > 0 ? 'detected' : 'all')
+    : backendLspFilter;
 
-  const customFormHtml = backendAddCustomLspOpen
-    ? ('<div class="card backend-section-card backend-custom-lsp-form">' +
-        '<div class="card-header"><div class="card-title">Add Custom Language Server</div></div>' +
-        '<div class="backend-web-grid">' +
-          '<div class="backend-field"><label class="profile-field-label" for="customLspId">ID</label><input type="text" id="customLspId" class="input-text mono" placeholder="e.g. zig"></div>' +
-          '<div class="backend-field"><label class="profile-field-label" for="customLspName">Display Name</label><input type="text" id="customLspName" class="input-text" placeholder="e.g. Zig (zls)"></div>' +
-          '<div class="backend-field is-wide"><label class="profile-field-label" for="customLspCmd">Command / Executable Path</label><div class="input-row"><input type="text" id="customLspCmd" class="input-text mono" placeholder="zls or absolute path"><button type="button" class="btn" style="padding:5px 9px;font-size:11px;" onclick="pickBackendBinaryPath(\'customLspCmd\')">Browse</button></div></div>' +
-          '<div class="backend-field"><label class="profile-field-label" for="customLspArgs">Args (space-separated)</label><input type="text" id="customLspArgs" class="input-text mono" placeholder="--stdio"></div>' +
-          '<div class="backend-field"><label class="profile-field-label" for="customLspExts">Extensions (comma-separated)</label><input type="text" id="customLspExts" class="input-text mono" placeholder=".zig"></div>' +
+  const sortedServers = sortLspServersForDisplay(servers);
+  const visibleServers = effectiveFilter === 'detected'
+    ? sortedServers.filter(s => s.detected || s.enabled || s.custom)
+    : (effectiveFilter === 'active'
+      ? sortedServers.filter(s => s.enabled || (s.runtime && s.runtime.status === 'running'))
+      : sortedServers);
+
+  const limitsOpen = openBackendPopover === 'lsp:limits';
+  const limitsPopoverHtml = limitsOpen
+    ? ('<div class="backend-popover-menu backend-popover-wide" role="dialog" aria-label="Global LSP Lifecycle and RAM Limits" onclick="event.stopPropagation()">' +
+        '<div class="tunnel-dd-head">Global Lifecycle &amp; RAM Limits</div>' +
+        '<div class="backend-limits-grid">' +
+          '<label class="backend-limit-field"><span>Idle stop (min)</span><input type="number" id="lspLimitIdleMin" class="input-text mono" min="1" max="120" value="' + esc(Math.round((limits.idleTimeoutMs || 900_000) / 60000)) + '"></label>' +
+          '<label class="backend-limit-field"><span>Max / workspace</span><input type="number" id="lspLimitMaxWs" class="input-text mono" min="1" max="6" value="' + esc(limits.maxPerWorkspace || 2) + '"></label>' +
+          '<label class="backend-limit-field"><span>Max global</span><input type="number" id="lspLimitMaxGlobal" class="input-text mono" min="1" max="16" value="' + esc(limits.maxGlobal || 4) + '"></label>' +
+          '<label class="backend-limit-field"><span>RAM cap MB (0=off)</span><input type="number" id="lspLimitMaxRss" class="input-text mono" min="0" max="32768" value="' + esc(limits.maxRssMb || 0) + '"></label>' +
         '</div>' +
-        '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">' +
-          '<button type="button" class="btn" onclick="toggleAddCustomLspForm(false)">Cancel</button>' +
-          '<button type="button" class="btn btn-primary" onclick="submitCustomLspServer(this)">Save Custom LSP</button>' +
+        '<label class="check-pill" style="font-size:11.5px;">' +
+          '<input type="checkbox" id="lspLimitAutoRestart"' + (limits.autoRestartOnRss ? ' checked' : '') + '>' +
+          '<span>Auto-restart server when RAM cap is exceeded</span>' +
+        '</label>' +
+        '<div class="backend-pop-foot">' +
+          '<span class="muted" style="font-size:11px;">Applies across all workspaces</span>' +
+          '<button type="button" class="btn btn-primary" style="padding:5px 11px;font-size:11px;" onclick="saveLspLifecycleLimits(this)">Save Limits</button>' +
         '</div>' +
       '</div>')
     : '';
 
-  const serverCardsHtml = servers.map(s => {
+  const lspTip = 'Optional semantic diagnostics, definitions, references, hover, and symbols via the read-only lsp tool (hidden from tools/list until at least one server is enabled for this workspace).';
+
+  const headerHtml =
+    '<div class="backend-head-bar">' +
+      '<div class="backend-head-title-wrap">' +
+        '<h3>Language Servers (LSP)</h3>' +
+        '<span class="backend-info-tip" tabindex="0" aria-label="About Language Servers" data-tip="' + esc(lspTip) + '">' + BACKEND_ICONS.info + '</span>' +
+      '</div>' +
+      '<div class="backend-head-actions">' +
+        '<span class="pill info" title="Running LSP processes across all workspaces">' + esc(lsp.activeGlobalCount || 0) + ' / ' + esc(limits.maxGlobal || 4) + ' running</span>' +
+        '<button type="button" class="btn btn-icon-sm" title="Refresh LSP status" aria-label="Refresh LSP status" onclick="refreshBackendStatus({ force: true })">' + BACKEND_ICONS.refresh + '</button>' +
+        '<div class="backend-popover-anchor">' +
+          '<button type="button" class="btn btn-icon-sm' + (limitsOpen ? ' is-open' : '') + '" title="Global lifecycle &amp; RAM limits" aria-label="Global lifecycle and RAM limits" aria-haspopup="dialog" aria-expanded="' + (limitsOpen ? 'true' : 'false') + '" onclick="toggleBackendPopover(\'lsp:limits\', event)">' + BACKEND_ICONS.sliders + '</button>' +
+          limitsPopoverHtml +
+        '</div>' +
+        '<button type="button" class="btn btn-primary" style="padding:5px 11px;font-size:11.5px;" onclick="openCustomLspDrawer()">+ Custom LSP</button>' +
+      '</div>' +
+    '</div>';
+
+  const serverRowsHtml = visibleServers.map(s => {
     const rt = s.runtime || {};
     const inst = s.installState || {};
     const isRunning = rt.status === 'running';
-    const srcPill = s.binarySource === 'managed'
-      ? '<span class="pill ok">Managed</span>'
-      : (s.binarySource === 'custom'
-        ? '<span class="pill ok">Custom Path</span>'
-        : (s.binarySource === 'path'
-          ? '<span class="pill ok">PATH</span>'
-          : '<span class="pill warn">Not Installed</span>'));
-    const detectedPill = s.detected ? '<span class="pill info">Detected</span>' : '';
-    const runningPill = isRunning
+    const popKey = 'lsp:' + s.id;
+    const isPopOpen = openBackendPopover === popKey;
+    const hasCustomPath = !!s.customPath;
+
+    const primaryPill = isRunning
       ? '<span class="pill ok">Running</span>'
       : (rt.status === 'starting'
         ? '<span class="pill run">Starting…</span>'
-        : (rt.status === 'error' ? '<span class="pill err">Error</span>' : ''));
-    const installNote = inst.installing
-      ? '<div class="backend-install-progress mono">' + spinnerIconSvg() + '<span>' + esc(inst.progress || 'Installing…') + '</span></div>'
-      : (inst.error ? '<div class="backend-install-err">' + esc(inst.error) + '</div>' : '');
+        : (rt.status === 'error'
+          ? '<span class="pill err">Error</span>'
+          : (s.binarySource === 'managed'
+            ? '<span class="pill ok">Managed</span>'
+            : (s.binarySource === 'custom'
+              ? '<span class="pill ok">Custom</span>'
+              : (s.binarySource === 'path'
+                ? '<span class="pill ok">PATH</span>'
+                : '<span class="pill warn">Not Installed</span>')))));
+    const secondaryPill = s.detected
+      ? '<span class="pill info">Detected</span>'
+      : (s.custom ? '<span class="pill custom">Custom</span>' : '');
 
-    const runtimeStrip = isRunning
-      ? ('<div class="backend-runtime-strip mono">' +
-          '<span>PID ' + esc(rt.pid || '—') + '</span>' +
-          '<span>·</span>' +
-          '<span' + (rt.rssWarning ? ' style="color:var(--err-text);font-weight:700;"' : '') + '>RAM ' + esc(rt.rssMb != null ? (rt.rssMb + ' MB') : '—') + '</span>' +
-          '<span>·</span>' +
-          '<span>Up ' + esc(typeof fmtUptime === 'function' ? fmtUptime(Math.floor((rt.uptimeMs || 0) / 1000)) : '0s') + '</span>' +
-          '<span>·</span>' +
-          '<span>' + esc(rt.diagnosticsCount || 0) + ' diag</span>' +
-        '</div>')
-      : (rt.error ? '<div class="backend-install-err">' + esc(rt.error) + '</div>' : '');
+    let subHtml = '';
+    if (inst.installing) {
+      subHtml = '<div class="backend-install-progress mono">' + spinnerIconSvg() + '<span>' + esc(inst.progress || 'Installing…') + '</span></div>';
+    } else if (inst.error) {
+      subHtml = '<div class="backend-install-err">' + esc(inst.error) + '</div>';
+    } else if (rt.error) {
+      subHtml = '<div class="backend-install-err">' + esc(rt.error) + '</div>';
+    } else if (isRunning) {
+      subHtml = '<div class="backend-row-sub mono">' +
+        '<span>PID ' + esc(rt.pid || '—') + '</span>' +
+        '<span class="backend-sub-sep">·</span>' +
+        '<span' + (rt.rssWarning ? ' style="color:var(--err-text);font-weight:700;"' : '') + '>RAM ' + esc(rt.rssMb != null ? (rt.rssMb + ' MB') : '—') + '</span>' +
+        '<span class="backend-sub-sep">·</span>' +
+        '<span>Up ' + esc(typeof fmtUptime === 'function' ? fmtUptime(Math.floor((rt.uptimeMs || 0) / 1000)) : '0s') + '</span>' +
+        '<span class="backend-sub-sep">·</span>' +
+        '<span>' + esc(rt.diagnosticsCount || 0) + ' diag</span>' +
+      '</div>';
+    } else {
+      const exts = (s.extensions || []).slice(0, 6).join(', ');
+      subHtml = '<div class="backend-row-sub" title="' + esc(s.binaryPath || s.description) + '">' +
+        (exts ? '<span class="mono">' + esc(exts) + '</span><span class="backend-sub-sep">·</span>' : '') +
+        '<span>' + esc(s.description) + '</span>' +
+      '</div>';
+    }
 
     const canStart = !!s.binaryPath;
-    const lifecycleBtns = isRunning
-      ? ('<button type="button" class="btn" style="padding:4px 8px;font-size:11px;" onclick="lspLifecycleAction(\'' + esc(s.id) + '\', \'restart\', this)">Restart</button>' +
-         '<button type="button" class="btn btn-danger-ghost" style="padding:4px 8px;font-size:11px;" onclick="lspLifecycleAction(\'' + esc(s.id) + '\', \'stop\', this)">Stop</button>')
-      : (canStart && s.enabled
-        ? '<button type="button" class="btn" style="padding:4px 8px;font-size:11px;" onclick="lspLifecycleAction(\'' + esc(s.id) + '\', \'start\', this)">Start</button>'
-        : '');
+    let primaryActionHtml = '';
+    if (isRunning) {
+      primaryActionHtml =
+        '<button type="button" class="btn btn-icon-sm" title="Restart ' + esc(s.name) + '" aria-label="Restart ' + esc(s.name) + '" onclick="lspLifecycleAction(\'' + esc(s.id) + '\', \'restart\', this)">' + BACKEND_ICONS.refresh + '</button>' +
+        '<button type="button" class="btn btn-icon-sm btn-danger-ghost" title="Stop ' + esc(s.name) + '" aria-label="Stop ' + esc(s.name) + '" onclick="lspLifecycleAction(\'' + esc(s.id) + '\', \'stop\', this)">' + BACKEND_ICONS.stop + '</button>';
+    } else if (canStart && s.enabled) {
+      primaryActionHtml = '<button type="button" class="btn btn-icon-sm" title="Start ' + esc(s.name) + '" aria-label="Start ' + esc(s.name) + '" onclick="lspLifecycleAction(\'' + esc(s.id) + '\', \'start\', this)">' + BACKEND_ICONS.play + '</button>';
+    } else if (s.canInstall && !s.binaryPath) {
+      primaryActionHtml = '<button type="button" class="btn" style="padding:4px 9px;font-size:11px;"' + (inst.installing ? ' disabled' : '') + ' onclick="installManagedLsp(\'' + esc(s.id) + '\', this)">' + (inst.installing ? 'Installing…' : 'Download') + '</button>';
+    }
 
-    const installBtn = s.canInstall
-      ? (s.binarySource === 'managed'
-        ? '<button type="button" class="btn btn-danger-ghost" style="padding:4px 8px;font-size:11px;" onclick="uninstallManagedLsp(\'' + esc(s.id) + '\', this)">Remove</button>'
-        : '<button type="button" class="btn" style="padding:4px 8px;font-size:11px;"' + (inst.installing ? ' disabled' : '') + ' onclick="installManagedLsp(\'' + esc(s.id) + '\', this)">' + (inst.installing ? 'Installing…' : 'Download') + '</button>')
+    const sourceLabel = s.binarySource === 'managed'
+      ? 'Managed install'
+      : (s.binarySource === 'custom'
+        ? 'Custom path'
+        : (s.binarySource === 'path' ? 'System PATH' : 'Not installed'));
+
+    const popoverHtml = isPopOpen
+      ? ('<div class="backend-popover-menu" role="dialog" aria-label="' + esc(s.name) + ' binary settings" onclick="event.stopPropagation()">' +
+          '<div class="tunnel-dd-head">' + esc(s.name) + ' · ' + esc(sourceLabel) + '</div>' +
+          (s.binaryPath ? '<div class="backend-pop-resolved mono" title="' + esc(s.binaryPath) + '">' + esc(s.binaryPath) + '</div>' : '') +
+          '<div class="backend-pop-field">' +
+            '<label class="profile-field-label" for="lspCustomPath_' + esc(s.id) + '">Custom LSP Executable Path (Global)</label>' +
+            '<div class="input-row">' +
+              '<input type="text" class="input-text mono" id="lspCustomPath_' + esc(s.id) + '" value="' + esc(s.customPath || '') + '" placeholder="Attach custom LSP binary…">' +
+              '<button type="button" class="btn" style="padding:5px 9px;font-size:11px;" onclick="pickBackendBinaryPath(\'lspCustomPath_' + esc(s.id) + '\')">Browse</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="backend-pop-foot">' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+              (s.canInstall
+                ? (s.binarySource === 'managed'
+                  ? '<button type="button" class="btn btn-danger-ghost" style="padding:5px 9px;font-size:11px;" onclick="uninstallManagedLsp(\'' + esc(s.id) + '\', this)">Remove Managed</button>'
+                  : '<button type="button" class="btn" style="padding:5px 9px;font-size:11px;"' + (inst.installing ? ' disabled' : '') + ' onclick="installManagedLsp(\'' + esc(s.id) + '\', this)">' + (inst.installing ? 'Installing…' : 'Download') + '</button>')
+                : '') +
+              (s.custom ? '<button type="button" class="btn btn-danger-ghost" style="padding:5px 9px;font-size:11px;" onclick="deleteCustomLspServer(\'' + esc(s.id) + '\', this)">Delete</button>' : '') +
+            '</div>' +
+            '<button type="button" class="btn btn-primary" style="padding:5px 11px;font-size:11px;" onclick="saveLspCustomPath(\'' + esc(s.id) + '\', this)">Attach</button>' +
+          '</div>' +
+        '</div>')
       : '';
 
-    const deleteCustomBtn = s.custom
-      ? '<button type="button" class="btn btn-danger-ghost" style="padding:4px 8px;font-size:11px;" onclick="deleteCustomLspServer(\'' + esc(s.id) + '\', this)">Delete</button>'
-      : '';
-
-    return '<div class="backend-item-card' + (s.enabled ? ' is-enabled' : '') + '" data-lsp-card="' + esc(s.id) + '">' +
-      '<div class="backend-item-head">' +
-        '<div class="backend-item-title-wrap">' +
+    return '<div class="backend-row' + (s.enabled ? ' is-enabled' : '') + '" data-lsp-card="' + esc(s.id) + '">' +
+      '<div class="backend-row-main">' +
+        '<div class="backend-row-title">' +
           '<strong>' + esc(s.name) + '</strong>' +
-          detectedPill + srcPill + runningPill +
+          primaryPill +
+          secondaryPill +
         '</div>' +
-        '<div class="backend-item-actions">' +
-          lifecycleBtns +
-          installBtn +
-          deleteCustomBtn +
-          '<label class="switch" title="Activate ' + esc(s.name) + ' for this workspace">' +
-            '<input type="checkbox"' + (s.enabled ? ' checked' : '') + ' onchange="toggleWorkspaceLspServer(\'' + esc(s.id) + '\', this.checked)">' +
-            '<span class="slider"></span>' +
-          '</label>' +
-        '</div>' +
+        subHtml +
       '</div>' +
-      '<div class="backend-item-desc muted">' + esc(s.description) + ' <span class="mono">(' + esc((s.extensions || []).join(', ')) + ')</span></div>' +
-      (s.binaryPath ? '<div class="backend-item-meta mono muted" title="' + esc(s.binaryPath) + '">' + esc(s.binaryPath) + '</div>' : '') +
-      installNote +
-      runtimeStrip +
-      '<div class="backend-path-row">' +
-        '<input type="text" class="input-text mono" id="lspCustomPath_' + esc(s.id) + '" value="' + esc(s.customPath || '') + '" placeholder="Attach custom LSP executable path…">' +
-        '<button type="button" class="btn" style="padding:5px 9px;font-size:11px;" onclick="pickBackendBinaryPath(\'lspCustomPath_' + esc(s.id) + '\')">Browse</button>' +
-        '<button type="button" class="btn" style="padding:5px 10px;font-size:11px;" onclick="saveLspCustomPath(\'' + esc(s.id) + '\', this)">Attach</button>' +
+      '<div class="backend-row-actions">' +
+        primaryActionHtml +
+        '<div class="backend-popover-anchor">' +
+          '<button type="button" class="btn btn-icon-sm' + (isPopOpen ? ' is-open' : '') + (hasCustomPath ? ' has-config' : '') + '" title="Binary path &amp; install options" aria-label="Configure ' + esc(s.name) + '" aria-haspopup="dialog" aria-expanded="' + (isPopOpen ? 'true' : 'false') + '" onclick="toggleBackendPopover(\'' + esc(popKey) + '\', event)">' + BACKEND_ICONS.gear + '</button>' +
+          popoverHtml +
+        '</div>' +
+        '<label class="switch" title="Activate ' + esc(s.name) + ' for this workspace">' +
+          '<input type="checkbox"' + (s.enabled ? ' checked' : '') + ' onchange="toggleWorkspaceLspServer(\'' + esc(s.id) + '\', this.checked)">' +
+          '<span class="slider"></span>' +
+        '</label>' +
       '</div>' +
     '</div>';
   }).join('');
 
-  body.innerHTML =
-    headerHtml +
-    wsOptionsHtml +
-    customFormHtml +
-    '<div class="backend-items-grid">' + serverCardsHtml + '</div>';
+  const emptyListHtml = '<div class="backend-empty-row muted">' +
+    (effectiveFilter === 'active'
+      ? 'No language servers enabled for this workspace yet. <button type="button" class="tool-link" onclick="setBackendLspFilter(\'all\')">Show all servers</button>'
+      : (effectiveFilter === 'detected'
+        ? 'No languages auto-detected in this workspace. <button type="button" class="tool-link" onclick="setBackendLspFilter(\'all\')">Browse all ' + esc(servers.length) + ' servers</button>'
+        : 'No language servers registered.')) +
+  '</div>';
+
+  const wsOptionsBarHtml =
+    '<div class="backend-lsp-ws-bar">' +
+      '<span class="backend-ws-scope-tag">Workspace</span>' +
+      '<label class="check-pill">' +
+        '<input type="checkbox" id="lspPostEditCb"' + (wsCfg.postEditDiagnostics ? ' checked' : '') + ' onchange="saveWorkspaceLspOptions()">' +
+        '<span>Post-edit diagnostics on <code>edit_files</code> / <code>write_files</code></span>' +
+      '</label>' +
+      '<label class="check-pill">' +
+        '<input type="checkbox" id="lspIncludeWarnCb"' + (wsCfg.includeWarnings ? ' checked' : '') + ' onchange="saveWorkspaceLspOptions()">' +
+        '<span>Include warnings</span>' +
+      '</label>' +
+    '</div>';
+
+  const serversCardHtml =
+    '<div class="card backend-section-card">' +
+      '<div class="card-header backend-lsp-card-head">' +
+        '<div class="card-title">Workspace Servers <span class="muted mono" style="font-size:11px;font-weight:500;">(' + esc(activeSet.length) + ' active)</span></div>' +
+        '<div class="calls-filters" role="tablist" aria-label="Filter language servers">' +
+          '<button type="button" role="tab" class="term-filter' + (effectiveFilter === 'detected' ? ' active' : '') + '" aria-selected="' + (effectiveFilter === 'detected' ? 'true' : 'false') + '" onclick="setBackendLspFilter(\'detected\')">Detected (' + esc(detectedSet.length) + ')</button>' +
+          '<button type="button" role="tab" class="term-filter' + (effectiveFilter === 'active' ? ' active' : '') + '" aria-selected="' + (effectiveFilter === 'active' ? 'true' : 'false') + '" onclick="setBackendLspFilter(\'active\')">Active (' + esc(activeSet.length) + ')</button>' +
+          '<button type="button" role="tab" class="term-filter' + (effectiveFilter === 'all' ? ' active' : '') + '" aria-selected="' + (effectiveFilter === 'all' ? 'true' : 'false') + '" onclick="setBackendLspFilter(\'all\')">All (' + esc(servers.length) + ')</button>' +
+        '</div>' +
+      '</div>' +
+      wsOptionsBarHtml +
+      '<div class="backend-row-list">' + (serverRowsHtml || emptyListHtml) + '</div>' +
+    '</div>';
+
+  body.innerHTML = headerHtml + serversCardHtml;
 }
+
+// ---------------------------------------------------------------------------
+// Custom LSP Slide-Out Drawer
+// ---------------------------------------------------------------------------
+
+function openCustomLspDrawer(){
+  if (typeof document === 'undefined') return;
+  closeBackendPopover();
+  for (const id of ['customLspId', 'customLspName', 'customLspCmd', 'customLspArgs', 'customLspExts']) {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  }
+  const drawer = document.getElementById('customLspDrawer');
+  const overlay = document.getElementById('customLspDrawerOverlay');
+  if (drawer) {
+    drawer.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+  }
+  if (overlay) overlay.style.display = 'block';
+  if (typeof syncBodyScrollLock === 'function') syncBodyScrollLock();
+  const idInp = document.getElementById('customLspId');
+  if (idInp && typeof idInp.focus === 'function') setTimeout(() => idInp.focus(), 80);
+}
+
+function closeCustomLspDrawer(){
+  if (typeof document === 'undefined') return;
+  const drawer = document.getElementById('customLspDrawer');
+  const overlay = document.getElementById('customLspDrawerOverlay');
+  if (drawer) {
+    drawer.classList.remove('open');
+    drawer.setAttribute('aria-hidden', 'true');
+  }
+  if (overlay) overlay.style.display = 'none';
+  if (typeof syncBodyScrollLock === 'function') syncBodyScrollLock();
+}
+
+function toggleAddCustomLspForm(forceVal){
+  if (typeof document === 'undefined') return;
+  const drawer = document.getElementById('customLspDrawer');
+  const isOpen = !!(drawer && drawer.classList.contains('open'));
+  const next = forceVal !== undefined ? !!forceVal : !isOpen;
+  if (next) openCustomLspDrawer();
+  else closeCustomLspDrawer();
+}
+
+// ---------------------------------------------------------------------------
+// Services & LSP API Actions
+// ---------------------------------------------------------------------------
 
 async function pickBackendBinaryPath(inputId){
   const inp = typeof document !== 'undefined' ? document.getElementById(inputId) : null;
@@ -416,6 +697,7 @@ async function saveBackendBinaryPath(serviceId, btn){
     });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Failed to save path');
+    openBackendPopover = '';
     showToast('Saved ' + serviceId + ' binary path', 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {
@@ -433,6 +715,7 @@ async function resetWorkspaceServiceBinary(serviceId){
     });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Reset failed');
+    openBackendPopover = '';
     showToast('Reset ' + serviceId + ' to inherit global default', 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {
@@ -580,6 +863,7 @@ async function saveLspLifecycleLimits(btn){
     });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Failed to save limits');
+    openBackendPopover = '';
     showToast('Saved LSP lifecycle & RAM limits', 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {
@@ -600,6 +884,7 @@ async function saveLspCustomPath(langId, btn){
     });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Attach failed');
+    openBackendPopover = '';
     showToast(customPath ? ('Attached custom path for ' + langId) : ('Cleared custom path for ' + langId), 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {
@@ -619,6 +904,7 @@ async function installManagedLsp(langId, btn){
     });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Install failed');
+    openBackendPopover = '';
     showToast('Installed ' + langId + ' LSP', 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {
@@ -638,6 +924,7 @@ async function uninstallManagedLsp(langId, btn){
     });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Remove failed');
+    openBackendPopover = '';
     showToast('Removed managed ' + langId + ' LSP', 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {
@@ -665,11 +952,6 @@ async function lspLifecycleAction(langId, action, btn){
   }
 }
 
-function toggleAddCustomLspForm(forceVal){
-  backendAddCustomLspOpen = forceVal !== undefined ? !!forceVal : !backendAddCustomLspOpen;
-  if (backendStatusCache) renderBackendLspPanel(backendStatusCache);
-}
-
 async function submitCustomLspServer(btn){
   if (btn) btn.disabled = true;
   try {
@@ -688,7 +970,7 @@ async function submitCustomLspServer(btn){
     });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Could not add custom LSP');
-    backendAddCustomLspOpen = false;
+    closeCustomLspDrawer();
     showToast('Added custom LSP "' + name + '"', 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {
@@ -707,6 +989,7 @@ async function deleteCustomLspServer(langId, btn){
     });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Could not delete custom LSP');
+    openBackendPopover = '';
     showToast('Deleted custom LSP "' + langId + '"', 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {
@@ -731,10 +1014,13 @@ function formatRtkStatusBadge(probe, install){
   return '<span class="pill info">Not Installed</span>';
 }
 
-function renderBackendOptimizerPanel(data){
+function renderBackendOptimizerPanel(data, opts){
   if (typeof document === 'undefined' || !data) return;
   const body = document.getElementById('backendOptimizerBody');
   if (!body) return;
+  const force = !!(opts && opts.force);
+  if (!force && isBackendBodyEditing(body)) return;
+
   const opt = data.optimizer || {};
   const g = opt.global || { budgetMode: 'balanced', builtinCompactor: { enabled: true }, rtk: { enabled: false, scope: 'shell_and_presets', customPath: '' } };
   const w = opt.workspace || { budgetMode: 'inherit', builtinCompactorEnabled: null, rtkEnabled: null, rtkScope: 'inherit', rtkCustomPath: '', rereadDedup: null };
@@ -744,11 +1030,16 @@ function renderBackendOptimizerPanel(data){
   const savings = opt.savings || { savedTokens: 0, savingsPct: 0, savingsBySource: {} };
   const isWsScope = backendOptimizerScope === 'workspace';
 
+  const renderKey = JSON.stringify([backendOptimizerScope, openBackendPopover, backendOptRulesOpen, g, w, eff, probe, install, savings]);
+  if (!force && renderKey === prevBackendOptimizerKey) return;
+  prevBackendOptimizerKey = renderKey;
+
+  const optTip = 'Reduce LLM token consumption across tool schemas, command logs, diffs, web pages, and repeated reads. Core Tier-0 compaction is zero-dependency; RTK is an optional Tier-1 plugin.';
   const topBarHtml =
-    '<div class="backend-top-bar">' +
-      '<div class="backend-top-info">' +
+    '<div class="backend-head-bar">' +
+      '<div class="backend-head-title-wrap">' +
         '<h3>Token Optimizer</h3>' +
-        '<p class="muted">Reduce LLM token consumption across tool schemas, command logs, diffs, web pages, and repeated reads. Core Tier-0 compaction is zero-dependency; RTK is an optional Tier-1 plugin.</p>' +
+        '<span class="backend-info-tip" tabindex="0" aria-label="About Token Optimizer" data-tip="' + esc(optTip) + '">' + BACKEND_ICONS.info + '</span>' +
       '</div>' +
       '<div class="tun-group backend-scope-switch" role="tablist" aria-label="Optimizer Configuration Scope">' +
         '<button type="button" role="tab" class="tun-btn' + (!isWsScope ? ' active' : '') + '" aria-selected="' + (!isWsScope ? 'true' : 'false') + '" onclick="setBackendOptimizerScope(\'global\')">Global Defaults</button>' +
@@ -756,7 +1047,7 @@ function renderBackendOptimizerPanel(data){
       '</div>' +
     '</div>';
 
-  // Live Session Savings Strip
+  // Compact Live Session Savings Bar
   const sourceLabels = {
     builtin: 'Built-in',
     rtk: 'RTK',
@@ -771,17 +1062,22 @@ function renderBackendOptimizerPanel(data){
     .filter(k => Number(srcObj[k]) > 0)
     .map(k => '<span class="pill ok">' + esc(sourceLabels[k]) + ': ~' + esc(formatCompactTokens(srcObj[k])) + '</span>')
     .join('');
-  const savingsStripHtml =
-    '<div class="card opt-savings-strip">' +
-      '<div class="opt-savings-main">' +
-        '<span class="opt-savings-title">Live Workspace Savings</span>' +
-        '<strong class="opt-savings-val">~' + esc(formatCompactTokens(savings.savedTokens || 0)) + ' tokens saved</strong>' +
-        (Number(savings.savingsPct) > 0 ? '<span class="pill ok">' + esc(savings.savingsPct) + '% reduction</span>' : '<span class="muted" style="font-size:11.5px;">Run commands, reads, or fetches to accumulate live savings</span>') +
-      '</div>' +
-      (srcPills ? '<div class="opt-source-pills">' + srcPills + '</div>' : '') +
-    '</div>';
+  const savedNum = Number(savings.savedTokens) || 0;
+  const savingsBarHtml = savedNum > 0
+    ? ('<div class="card opt-savings-bar">' +
+        '<div class="opt-savings-main">' +
+          '<span class="opt-savings-title">Live Savings</span>' +
+          '<strong class="opt-savings-val">~' + esc(formatCompactTokens(savedNum)) + ' tokens</strong>' +
+          (Number(savings.savingsPct) > 0 ? '<span class="pill ok">' + esc(savings.savingsPct) + '% saved</span>' : '') +
+        '</div>' +
+        (srcPills ? '<div class="opt-source-pills">' + srcPills + '</div>' : '') +
+      '</div>')
+    : ('<div class="card opt-savings-bar is-empty">' +
+        '<span class="opt-savings-title">Live Savings</span>' +
+        '<span class="muted" style="font-size:11.5px;">0 tokens saved yet — run commands, reads, or fetches to accumulate savings.</span>' +
+      '</div>');
 
-  // Budget Mode Card
+  // Unified Compaction & Budget Card
   const activeModeVal = isWsScope ? (w.budgetMode || 'inherit') : (g.budgetMode || 'balanced');
   const modeMeta = {
     economy: 'Aggressive caps (12 KB reads / 10 KB exec), compact tool schemas, grouped find_files, -U1 diffs, and session re-read dedup.',
@@ -791,122 +1087,168 @@ function renderBackendOptimizerPanel(data){
   const modeButtons = (isWsScope ? [['inherit', 'Inherit (' + (g.budgetMode || 'balanced') + ')']] : [])
     .concat([['economy', 'Economy'], ['balanced', 'Balanced'], ['full', 'Full']])
     .map(([val, label]) =>
-      '<button type="button" role="tab" class="tun-btn' + (activeModeVal === val ? ' active' : '') + '" aria-selected="' + (activeModeVal === val ? 'true' : 'false') + '" onclick="saveOptimizerBudgetMode(\'' + val + '\')">' + esc(label) + '</button>'
+      '<button type="button" role="tab" class="pill-option' + (activeModeVal === val ? ' active' : '') + '" aria-selected="' + (activeModeVal === val ? 'true' : 'false') + '" onclick="saveOptimizerBudgetMode(\'' + val + '\')">' + esc(label) + '</button>'
     ).join('');
-  const budgetCardHtml =
-    '<div class="card">' +
-      '<div class="card-header">' +
-        '<div class="card-title">Token Budget Mode</div>' +
-        '<span class="pill info">Effective: ' + esc(eff.budgetMode || 'balanced') + '</span>' +
-      '</div>' +
-      '<div class="opt-budget-controls">' +
-        '<div class="tun-group" role="tablist" aria-label="Token Budget Mode">' + modeButtons + '</div>' +
-        '<p class="muted" style="margin:8px 0 0;font-size:12px;">' + esc(modeMeta[eff.budgetMode] || modeMeta.balanced) + '</p>' +
-      '</div>' +
-    '</div>';
 
-  // Built-in Tier-0 Compactor Card
   const bGlobal = g.builtinCompactor || {};
   const bWsState = w.builtinCompactorEnabled;
   const builtinChecked = isWsScope ? (bWsState !== null ? bWsState : !!bGlobal.enabled) : !!bGlobal.enabled;
   const dedupVal = isWsScope ? w.rereadDedup : g.rereadDedup;
   const dedupChecked = eff.rereadDedup === true;
-  const builtinCardHtml =
-    '<div class="card">' +
+
+  const ruleDefs = [
+    ['collapseCr', 'Collapse <code>\\r</code> progress bars &amp; spinners'],
+    ['foldRepeats', 'Fold consecutive repeated lines'],
+    ['compactTests', 'Failure-first test runner compaction (node, pytest, cargo, jest/vitest, go, dotnet)'],
+    ['compactLintBuild', 'Compact Cargo crate lists &amp; repeated lint/compiler diagnostics'],
+    ['stripWebChrome', 'Strip <code>&lt;nav&gt;/&lt;footer&gt;/&lt;aside&gt;</code> chrome in <code>fetch_url</code>']
+  ];
+  const activeRulesCount = ruleDefs.filter(([k]) => bGlobal[k] !== false).length;
+
+  const rulesDisclosureHtml = !isWsScope
+    ? ('<details class="opt-rules-details"' + (backendOptRulesOpen ? ' open' : '') + ' ontoggle="backendOptRulesOpen = this.open">' +
+        '<summary>Tier-0 compaction rules <span class="mono muted">(' + esc(activeRulesCount) + '/' + esc(ruleDefs.length) + ' active)</span></summary>' +
+        '<div class="opt-compactor-checks">' +
+          ruleDefs.map(([field, labelHtml]) =>
+            '<label class="opt-check"><input type="checkbox"' + (bGlobal[field] !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'' + field + '\', this.checked)"> ' + labelHtml + '</label>'
+          ).join('') +
+        '</div>' +
+      '</details>')
+    : '<div class="muted" style="font-size:11.5px;margin-top:4px;">Granular Tier-0 rules inherit from Global Defaults.</div>';
+
+  const compactionCardHtml =
+    '<div class="card backend-section-card">' +
       '<div class="card-header">' +
-        '<div class="card-title">Built-in Compactor (Tier-0 · Zero Dependency)</div>' +
-        '<span class="pill ' + (eff.builtinCompactor?.enabled ? 'ok' : 'info') + '">' + (eff.builtinCompactor?.enabled ? 'Active' : 'Off') + '</span>' +
-      '</div>' +
-      '<div class="toggle-item" style="padding-top:0;">' +
-        '<div class="toggle-meta">' +
-          '<div class="t-title">Enable Built-in Output Compaction</div>' +
-          '<div class="t-desc">Applies lossless CR collapse, repeat folding, and failure-first test/build/web compaction before output slicing. Always bypassable via <code>raw_output: true</code>.</div>' +
+        '<div class="card-title">Compaction &amp; Budget</div>' +
+        '<div style="display:flex;gap:6px;align-items:center;">' +
+          '<span class="pill info">Effective: ' + esc(eff.budgetMode || 'balanced') + '</span>' +
+          '<span class="pill ' + (eff.builtinCompactor?.enabled ? 'ok' : 'info') + '">' + (eff.builtinCompactor?.enabled ? 'Tier-0 Active' : 'Tier-0 Off') + '</span>' +
         '</div>' +
-        '<label class="switch">' +
-          '<input type="checkbox" id="optBuiltinMasterCb"' + (builtinChecked ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'enabled\', this.checked)">' +
-          '<span class="slider"></span>' +
-        '</label>' +
       '</div>' +
-      (!isWsScope
-        ? '<div class="opt-compactor-checks">' +
-            '<label class="opt-check"><input type="checkbox"' + (bGlobal.collapseCr !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'collapseCr\', this.checked)"> Collapse <code>\\r</code> progress bars &amp; spinners</label>' +
-            '<label class="opt-check"><input type="checkbox"' + (bGlobal.foldRepeats !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'foldRepeats\', this.checked)"> Fold consecutive repeated lines</label>' +
-            '<label class="opt-check"><input type="checkbox"' + (bGlobal.compactTests !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'compactTests\', this.checked)"> Failure-first test runner compaction (node, pytest, cargo, jest/vitest, go, dotnet)</label>' +
-            '<label class="opt-check"><input type="checkbox"' + (bGlobal.compactLintBuild !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'compactLintBuild\', this.checked)"> Compact Cargo crate lists &amp; repeated lint/compiler diagnostics</label>' +
-            '<label class="opt-check"><input type="checkbox"' + (bGlobal.stripWebChrome !== false ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'stripWebChrome\', this.checked)"> Strip <code>&lt;nav&gt;/&lt;footer&gt;/&lt;aside&gt;</code> chrome in <code>fetch_url</code></label>' +
-          '</div>'
-        : '<div class="muted" style="font-size:11.5px;margin-top:6px;">Granular Tier-0 rules inherit from Global Defaults. ' + (bWsState !== null ? '<button type="button" class="btn" style="padding:2px 7px;font-size:11px;margin-left:6px;" onclick="saveOptimizerBuiltinToggle(\'enabled\', null)">Reset to Inherit</button>' : '') + '</div>') +
-      '<div class="toggle-item" style="border-bottom:none;padding-bottom:0;margin-top:6px;">' +
-        '<div class="toggle-meta">' +
-          '<div class="t-title">Session File Re-Read Deduplication</div>' +
-          '<div class="t-desc">Returns a compact unchanged stub if the same file slice is re-read unchanged in the same session (auto-ON in Economy; bypass via <code>force: true</code>).' + (dedupVal !== null ? ' <button type="button" class="btn" style="padding:1px 6px;font-size:10.5px;margin-left:4px;" onclick="saveOptimizerRereadDedup(null)">Auto</button>' : '') + '</div>' +
+      '<div class="backend-budget-block">' +
+        '<div class="sec-control-row">' +
+          '<span class="sec-control-label">Budget Mode</span>' +
+          '<div class="pill-option-group" role="tablist" aria-label="Token Budget Mode">' + modeButtons + '</div>' +
         '</div>' +
-        '<label class="switch">' +
-          '<input type="checkbox" id="optRereadDedupCb"' + (dedupChecked ? ' checked' : '') + ' onchange="saveOptimizerRereadDedup(this.checked)">' +
-          '<span class="slider"></span>' +
-        '</label>' +
+        '<p class="muted" style="margin:6px 0 0;font-size:11.5px;line-height:1.4;">' + esc(modeMeta[eff.budgetMode] || modeMeta.balanced) + '</p>' +
+      '</div>' +
+      '<div class="sec-inline-divider" style="margin:4px 0;"></div>' +
+      '<div class="toggle-group">' +
+        '<div class="toggle-item" style="padding-top:0;flex-direction:column;align-items:stretch;gap:6px;">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+            '<div class="toggle-meta">' +
+              '<div class="t-title">Built-in Output Compactor (Tier-0)' + (isWsScope && bWsState !== null ? ' <button type="button" class="btn" style="padding:1px 6px;font-size:10.5px;margin-left:4px;" onclick="saveOptimizerBuiltinToggle(\'enabled\', null)">Inherit</button>' : '') + '</div>' +
+              '<div class="t-desc">Zero-dependency output compaction before slicing; always bypassable via <code>raw_output: true</code>.</div>' +
+            '</div>' +
+            '<label class="switch">' +
+              '<input type="checkbox" id="optBuiltinMasterCb"' + (builtinChecked ? ' checked' : '') + ' onchange="saveOptimizerBuiltinToggle(\'enabled\', this.checked)">' +
+              '<span class="slider"></span>' +
+            '</label>' +
+          '</div>' +
+          rulesDisclosureHtml +
+        '</div>' +
+        '<div class="toggle-item" style="border-bottom:none;padding-bottom:0;">' +
+          '<div class="toggle-meta">' +
+            '<div class="t-title">Session File Re-Read Deduplication' + (dedupVal !== null ? ' <button type="button" class="btn" style="padding:1px 6px;font-size:10.5px;margin-left:4px;" onclick="saveOptimizerRereadDedup(null)">Auto</button>' : '') + '</div>' +
+            '<div class="t-desc">Returns a compact unchanged stub if the same file slice is re-read unchanged in one session (auto-ON in Economy; bypass via <code>force: true</code>).</div>' +
+          '</div>' +
+          '<label class="switch">' +
+            '<input type="checkbox" id="optRereadDedupCb"' + (dedupChecked ? ' checked' : '') + ' onchange="saveOptimizerRereadDedup(this.checked)">' +
+            '<span class="slider"></span>' +
+          '</label>' +
+        '</div>' +
       '</div>' +
     '</div>';
 
-  // Optional RTK Tier-1 Plugin Card
+  // Optional RTK Tier-1 Plugin Card (Progressively Disclosed)
   const rtkEnabledVal = isWsScope ? (w.rtkEnabled !== null ? w.rtkEnabled : !!g.rtk?.enabled) : !!g.rtk?.enabled;
   const rtkScopeVal = isWsScope ? (w.rtkScope || 'inherit') : (g.rtk?.scope || 'shell_and_presets');
   const rtkPathVal = isWsScope ? (w.rtkCustomPath || '') : (g.rtk?.customPath || '');
+  const rtkPopOpen = openBackendPopover === 'opt:rtk';
+  const rtkExpanded = !!(rtkEnabledVal || probe.installed);
+  const rtkTip = 'Privacy & Safety: Ricogate always spawns rtk with RTK_TELEMETRY_DISABLED=1, preserves shell: false on presets/profiles, and redacts secrets & host paths after execution.';
+
   const rtkScopeButtons = (isWsScope ? [['inherit', 'Inherit']] : [])
     .concat([['shell_and_presets', 'Shell + Presets & Profiles'], ['shell_only', 'Shell Only']])
     .map(([val, label]) =>
-      '<button type="button" role="tab" class="tun-btn' + (rtkScopeVal === val ? ' active' : '') + '" aria-selected="' + (rtkScopeVal === val ? 'true' : 'false') + '" onclick="saveOptimizerRtkScope(\'' + val + '\')">' + esc(label) + '</button>'
+      '<button type="button" role="tab" class="pill-option' + (rtkScopeVal === val ? ' active' : '') + '" aria-selected="' + (rtkScopeVal === val ? 'true' : 'false') + '" onclick="saveOptimizerRtkScope(\'' + val + '\')">' + esc(label) + '</button>'
     ).join('');
 
+  const rtkPopoverHtml = rtkPopOpen
+    ? ('<div class="backend-popover-menu" role="dialog" aria-label="RTK Binary Configuration" onclick="event.stopPropagation()">' +
+        '<div class="tunnel-dd-head">RTK Binary · ' + (isWsScope ? 'Workspace' : 'Global') + '</div>' +
+        (probe.path ? '<div class="backend-pop-resolved mono" title="' + esc(probe.path) + '">' + esc(probe.path) + (probe.version ? ' · ' + esc(probe.version) : '') + '</div>' : '') +
+        '<div class="backend-pop-field">' +
+          '<label class="profile-field-label" for="optRtkCustomPathInput">Custom Binary Path (optional)</label>' +
+          '<div class="input-row">' +
+            '<input type="text" class="input-text mono" id="optRtkCustomPathInput" value="' + esc(rtkPathVal) + '" placeholder="Auto-detect managed or PATH">' +
+            '<button type="button" class="btn" style="padding:5px 9px;font-size:11px;" onclick="browseRtkCustomPath()">Browse</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="backend-pop-foot">' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn" id="optRtkProbeBtn" style="padding:5px 9px;font-size:11px;" onclick="probeRtkBackend(this)">Test</button>' +
+            '<button type="button" class="btn" id="optRtkInstallPopBtn" style="padding:5px 9px;font-size:11px;"' + (install.installing ? ' disabled' : '') + ' onclick="installRtkBackend(this)">' + (probe.source === 'managed' ? 'Re-Download' : 'Download RTK') + '</button>' +
+            (probe.source === 'managed' ? '<button type="button" class="btn btn-danger-ghost" id="optRtkUninstallBtn" style="padding:5px 9px;font-size:11px;" onclick="uninstallRtkBackend(this)">Remove</button>' : '') +
+          '</div>' +
+          '<button type="button" class="btn btn-primary" style="padding:5px 11px;font-size:11px;" onclick="saveOptimizerRtkCustomPath(this)">Save</button>' +
+        '</div>' +
+      '</div>')
+    : '';
+
+  const rtkDetailsHtml = (rtkExpanded || install.installing || install.error || probe.error)
+    ? ('<div class="backend-rtk-details">' +
+        (install.installing
+          ? '<div class="backend-install-progress mono">' + spinnerIconSvg() + '<span>' + esc(install.progress || 'Downloading RTK…') + '</span></div>'
+          : '') +
+        (install.error
+          ? '<div class="backend-install-err">Install error: ' + esc(install.error) + '</div>'
+          : '') +
+        (probe.error && !install.error
+          ? '<div class="backend-install-err">' + esc(probe.error) + '</div>'
+          : '') +
+        (rtkExpanded
+          ? ('<div class="sec-control-row">' +
+              '<span class="sec-control-label">Wrapping</span>' +
+              '<div class="pill-option-group" role="tablist" aria-label="RTK Wrapping Scope">' + rtkScopeButtons + '</div>' +
+            '</div>' +
+            '<div class="backend-runtime-strip mono">' +
+              '<span class="backend-rtk-bin-text" title="' + esc(probe.path || '') + '">' + esc(probe.path || '(not detected)') + (probe.version ? ' · ' + esc(probe.version) : '') + '</span>' +
+              '<button type="button" class="btn btn-icon-sm" title="Probe RTK binary" aria-label="Test RTK binary" onclick="probeRtkBackend(this)">' + BACKEND_ICONS.probe + '</button>' +
+            '</div>')
+          : '') +
+      '</div>')
+    : '';
+
   const rtkCardHtml =
-    '<div class="card">' +
+    '<div class="card backend-section-card">' +
       '<div class="card-header">' +
-        '<div class="card-title">RTK — Rust Token Killer (Optional Tier-1 Plugin)</div>' +
+        '<div class="card-title">RTK — Rust Token Killer <span class="muted" style="font-size:11px;font-weight:500;">(Optional Tier-1)</span></div>' +
         formatRtkStatusBadge(probe, install) +
       '</div>' +
-      '<div class="toggle-item" style="padding-top:0;">' +
+      '<div class="toggle-item" style="padding:0;border-bottom:none;" data-tip="' + esc(rtkTip) + '">' +
         '<div class="toggle-meta">' +
-          '<div class="t-title">Enable RTK Compression (Opt-In)</div>' +
-          '<div class="t-desc">Routes eligible CLI commands through <code>rtk</code> for 60–90% output savings. Never wraps <code>git.js</code> before Secret Guard; silently falls back to Tier-0 if unsupported or on pipes/redirects.</div>' +
+          '<div class="t-title">Enable RTK Compression' + (isWsScope && w.rtkEnabled !== null ? ' <button type="button" class="btn" style="padding:1px 6px;font-size:10.5px;margin-left:4px;" onclick="saveOptimizerRtkToggle(null)">Inherit</button>' : '') + '</div>' +
+          '<div class="t-desc">Routes eligible CLI commands through <code>rtk</code> for 60–90% output savings; falls back to Tier-0 if unsupported.</div>' +
         '</div>' +
-        '<label class="switch">' +
-          '<input type="checkbox" id="optRtkEnabledCb"' + (rtkEnabledVal ? ' checked' : '') + ' onchange="saveOptimizerRtkToggle(this.checked)">' +
-          '<span class="slider"></span>' +
-        '</label>' +
-      '</div>' +
-      '<div class="backend-runtime-strip" style="margin:8px 0;">' +
-        '<span>Binary: <code class="mono">' + esc(probe.path || '(not detected)') + '</code></span>' +
-        (probe.version ? '<span class="muted">· ' + esc(probe.version) + '</span>' : '') +
-        (probe.error ? '<span class="backend-install-err">· ' + esc(probe.error) + '</span>' : '') +
-      '</div>' +
-      (install.installing
-        ? '<div class="backend-install-progress" style="margin-bottom:8px;"><span>' + esc(install.progress || 'Downloading RTK…') + '</span></div>'
-        : '') +
-      (install.error
-        ? '<div class="backend-install-err" style="margin-bottom:8px;">Install error: ' + esc(install.error) + '</div>'
-        : '') +
-      '<div class="backend-card-actions" style="margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
-        '<button type="button" class="btn" id="optRtkProbeBtn" onclick="probeRtkBackend(this)">Test</button>' +
-        '<button type="button" class="btn btn-primary" id="optRtkInstallBtn"' + (install.installing ? ' disabled' : '') + ' onclick="installRtkBackend(this)">' + (probe.source === 'managed' ? 'Re-Download Managed RTK' : 'Download RTK') + '</button>' +
-        (probe.source === 'managed' ? '<button type="button" class="btn btn-danger-ghost" id="optRtkUninstallBtn" onclick="uninstallRtkBackend(this)">Remove Managed</button>' : '') +
-        (isWsScope && w.rtkEnabled !== null ? '<button type="button" class="btn" onclick="saveOptimizerRtkToggle(null)">Reset Toggle to Inherit</button>' : '') +
-      '</div>' +
-      '<div style="margin-bottom:10px;">' +
-        '<div class="profile-field-label" style="margin-bottom:4px;">Wrapping Scope</div>' +
-        '<div class="tun-group" role="tablist" aria-label="RTK Wrapping Scope">' + rtkScopeButtons + '</div>' +
-      '</div>' +
-      '<div style="margin-bottom:8px;">' +
-        '<label class="profile-field-label" for="optRtkCustomPathInput" style="margin-bottom:4px;">Custom Binary Path (optional)</label>' +
-        '<div class="input-row">' +
-          '<input type="text" class="input-text mono" id="optRtkCustomPathInput" value="' + esc(rtkPathVal) + '" placeholder="Auto-detect managed ~/.ricogate-mcp/bin/rtk or system PATH">' +
-          '<button type="button" class="btn" onclick="browseRtkCustomPath()">Browse</button>' +
-          '<button type="button" class="btn btn-primary" onclick="saveOptimizerRtkCustomPath(this)">Save</button>' +
+        '<div class="backend-row-actions">' +
+          (!probe.installed
+            ? '<button type="button" class="btn btn-primary" id="optRtkInstallBtn" style="padding:5px 10px;font-size:11px;"' + (install.installing ? ' disabled' : '') + ' onclick="installRtkBackend(this)">' + (install.installing ? 'Downloading…' : 'Download RTK') + '</button>'
+            : '') +
+          '<div class="backend-popover-anchor">' +
+            '<button type="button" class="btn btn-icon-sm' + (rtkPopOpen ? ' is-open' : '') + (rtkPathVal ? ' has-config' : '') + '" title="RTK binary path &amp; actions" aria-label="Configure RTK binary" aria-haspopup="dialog" aria-expanded="' + (rtkPopOpen ? 'true' : 'false') + '" onclick="toggleBackendPopover(\'opt:rtk\', event)">' + BACKEND_ICONS.gear + '</button>' +
+            rtkPopoverHtml +
+          '</div>' +
+          '<label class="switch" title="Enable RTK Compression">' +
+            '<input type="checkbox" id="optRtkEnabledCb"' + (rtkEnabledVal ? ' checked' : '') + ' onchange="saveOptimizerRtkToggle(this.checked)">' +
+            '<span class="slider"></span>' +
+          '</label>' +
         '</div>' +
       '</div>' +
-      '<div class="backend-sec-note muted">Privacy &amp; Safety: Ricogate always spawns <code>rtk</code> with <code>RTK_TELEMETRY_DISABLED=1</code>, preserves <code>shell: false</code> on presets/profiles, and redacts secrets &amp; host paths after execution.</div>' +
+      rtkDetailsHtml +
     '</div>';
 
-  body.innerHTML = topBarHtml + savingsStripHtml + budgetCardHtml + builtinCardHtml + rtkCardHtml;
+  body.innerHTML = topBarHtml + savingsBarHtml + compactionCardHtml + rtkCardHtml;
 }
 
 async function postOptimizerConfig(payload){
@@ -918,7 +1260,7 @@ async function postOptimizerConfig(payload){
   if (!res.ok || !d.success) throw new Error(d.error || 'Could not update optimizer config');
   if (backendStatusCache && d.optimizer) {
     backendStatusCache.optimizer = d.optimizer;
-    renderBackendOptimizerPanel(backendStatusCache);
+    renderBackendOptimizerPanel(backendStatusCache, { force: true });
   } else {
     await refreshBackendStatus({ force: true });
   }
@@ -991,6 +1333,8 @@ async function saveOptimizerRtkCustomPath(btn){
     } else {
       await postOptimizerConfig({ rtk: { customPath: val } });
     }
+    openBackendPopover = '';
+    if (backendStatusCache) renderBackendOptimizerPanel(backendStatusCache, { force: true });
     showToast('RTK binary path saved', 'ok');
   } catch (e) {
     showToast(e.message, 'err');
@@ -1048,6 +1392,7 @@ async function installRtkBackend(btn){
     });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'RTK download failed');
+    openBackendPopover = '';
     showToast('Installed RTK: ' + (d.probe?.version || 'ready'), 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {
@@ -1067,6 +1412,7 @@ async function uninstallRtkBackend(btn){
     });
     const d = await res.json();
     if (!res.ok || !d.success) throw new Error(d.error || 'Remove failed');
+    openBackendPopover = '';
     showToast('Removed managed RTK binary', 'ok');
     await refreshBackendStatus({ force: true });
   } catch (e) {

@@ -12,6 +12,7 @@ const {
   buildCompactOptsFromOptimizer,
   formatCommandRunResult
 } = require('../shared/runner');
+const { normalizeJobId } = require('../shared/job-store');
 
 async function resolveShellCwdAsync(deps, rawCwd) {
   if (rawCwd === undefined || rawCwd === null || !String(rawCwd).trim()) {
@@ -144,18 +145,30 @@ const tools = [
           if (m.id) return `Started ${m.id}${cmd ? ': ' + cmd : ''}`;
           return `Started job${cmd ? ': ' + cmd : ''}`;
         }
-        if (act === 'stop') return `Stopped ${m.id || a.id || '(unknown)'}`;
+        if (act === 'stop') {
+          const stopId = m.id ?? a.id;
+          const label = stopId !== undefined && stopId !== null && stopId !== ''
+            ? (normalizeJobId(stopId) || String(stopId))
+            : '(unknown)';
+          return `Stopped ${label}`;
+        }
         return `Background job${act ? ': ' + act : ''}`;
       },
       category: 'Shell',
-      description: 'Start or stop long-running background shell jobs. Prefer action: "start" directly for any suspected long-running command (builds, full test suites, installs, dev servers, watchers; optional cwd) instead of calling execute_command and letting it auto-detach. Use action: "stop" (with id) to terminate a running job. To list jobs or inspect status and output tail, use the read-only check_jobs tool.',
+      description: 'Start or stop long-running background shell jobs. Prefer action: "start" directly for any suspected long-running command (builds, full test suites, installs, dev servers, watchers; optional cwd) instead of calling execute_command and letting it auto-detach. Use action: "stop" (with id, e.g. 1 or "job#1") to terminate a running job. To list jobs or inspect status and output tail, use the read-only check_jobs tool.',
       inputSchema: {
         type: 'object',
         properties: {
           action: { type: 'string', enum: ['start', 'stop'], description: 'Operation to perform: start or stop.' },
           command: { type: 'string', minLength: 1, description: 'Shell command to launch (required when action="start").' },
           cwd: { type: 'string', description: 'Optional working directory relative to the project root or a mounted @alias root when action="start" (jail-checked).' },
-          id: { type: 'string', minLength: 1, description: 'Job identifier such as "job#1" (required when action="stop").' },
+          id: {
+            oneOf: [
+              { type: 'integer', minimum: 1 },
+              { type: 'string', minLength: 1 }
+            ],
+            description: 'Job number or identifier such as 1 or "job#1" (required when action="stop").'
+          },
           shell: { type: 'string', enum: ['auto', 'powershell', 'cmd', 'sh', 'bash'], description: 'Optional shell override when action="start".' },
           force: { type: 'boolean', description: 'When action="start", bypass duplicate-command coalescing and force a fresh run.' }
         },
@@ -180,15 +193,16 @@ const tools = [
           return { text: deps.redactSecrets(`${warnPrefix}Started ${job.id} (pid ${job.pid}): ${command}`), meta: { action: 'start', ...cwdMeta, id: job.id, pid: job.pid, command, shell: shell || 'auto' } };
         }
         if (action === 'stop') {
-          if (typeof id !== 'string' || !id.trim()) throw codedError('VALIDATION_ERROR', 'id must be a non-empty string for action="stop"');
-          const res = deps.runner.stopJob(id);
+          const normId = normalizeJobId(id);
+          if (!normId) throw codedError('VALIDATION_ERROR', 'id must be a positive job number (e.g. 1) or job identifier (e.g. "job#1") for action="stop"');
+          const res = deps.runner.stopJob(normId);
           if (res.alreadyFinished) {
             return {
-              text: `Job ${id} already ${res.status}${res.exitCode != null ? ` (exit ${res.exitCode})` : ''}`,
-              meta: { action: 'stop', id, status: res.status, exitCode: res.exitCode, alreadyFinished: true }
+              text: `Job ${normId} already ${res.status}${res.exitCode != null ? ` (exit ${res.exitCode})` : ''}`,
+              meta: { action: 'stop', id: normId, status: res.status, exitCode: res.exitCode, alreadyFinished: true }
             };
           }
-          return { text: `Stopped ${id}`, meta: { action: 'stop', id } };
+          return { text: `Stopped ${normId}`, meta: { action: 'stop', id: normId } };
         }
         throw codedError('VALIDATION_ERROR', `Invalid action: ${action}. Use "start" or "stop" (use check_jobs to list or inspect jobs).`);
       }
@@ -209,18 +223,27 @@ const tools = [
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 
       formatSummary(a, m) {
-        const id = m.id || a.id;
+        const rawId = m.id ?? a.id;
+        const id = rawId !== undefined && rawId !== null && rawId !== ''
+          ? (normalizeJobId(rawId) || String(rawId))
+          : '';
         if (id) return `Checked job status for ${id}`;
         if (m.count === 0) return 'Listed jobs: 0 found';
         if (m.count != null) return `Listed jobs: ${m.count} found`;
         return 'Listed jobs';
       },
       category: 'Shell',
-      description: 'Read-only background job inspector. Omit id to list active and recent jobs (pass active_only: true for running jobs only). Pass id (e.g. "job#1") to get instant status and output tail without blocking (wait_ms defaults to 0; optionally pass wait_ms up to 25000 ms to wait for exit, plus offset from log_offset for incremental output).',
+      description: 'Read-only background job inspector. Omit id to list active and recent jobs (pass active_only: true for running jobs only). Pass id (e.g. 1 or "job#1") to get instant status and output tail without blocking (wait_ms defaults to 0; optionally pass wait_ms up to 25000 ms to wait for exit, plus offset from log_offset for incremental output).',
       inputSchema: {
         type: 'object',
         properties: {
-          id: { type: 'string', minLength: 1, description: 'Optional job identifier such as "job#1". Omit to list all jobs; pass to inspect status and output tail.' },
+          id: {
+            oneOf: [
+              { type: 'integer', minimum: 1 },
+              { type: 'string', minLength: 1 }
+            ],
+            description: 'Optional job number or identifier such as 1 or "job#1". Omit to list all jobs; pass to inspect status and output tail.'
+          },
           wait_ms: { type: 'number', minimum: 0, maximum: 25000, description: 'When id is provided, optional milliseconds to wait for exit (0–25000; defaults to 0 for instant non-blocking status).' },
           offset: { type: 'integer', minimum: 0, description: 'When id is provided, optional character offset from a previous log_offset to read only newly appended output.' },
           max_output_chars: { type: 'integer', minimum: 2000, maximum: 60000, description: 'When id is provided, optional max output chars before diagnostic-preserving slicing (2000–60000, default 20000).' },
@@ -230,8 +253,9 @@ const tools = [
       },
       async run({ id, wait_ms, offset, max_output_chars, active_only, raw_output } = {}, ctx, deps) {
         if (id !== undefined && id !== null) {
-          if (typeof id !== 'string' || !id.trim()) {
-            throw codedError('VALIDATION_ERROR', 'id must be a non-empty string');
+          const normId = normalizeJobId(id);
+          if (!normId) {
+            throw codedError('VALIDATION_ERROR', 'id must be a positive job number (e.g. 1) or job identifier (e.g. "job#1")');
           }
           if (wait_ms !== undefined && (!Number.isFinite(wait_ms) || wait_ms < 0 || wait_ms > 25000)) {
             throw codedError('VALIDATION_ERROR', 'wait_ms must be a number between 0 and 25000');
@@ -242,8 +266,8 @@ const tools = [
           if (max_output_chars !== undefined && (!Number.isInteger(max_output_chars) || max_output_chars < 2000 || max_output_chars > 60000)) {
             throw codedError('VALIDATION_ERROR', 'max_output_chars must be an integer between 2000 and 60000');
           }
-          const job = deps.runner.jobs.get(id);
-          if (!job) throw codedError('UNKNOWN_JOB', `Unknown job: ${id}`);
+          const job = deps.runner.jobs.get(normId);
+          if (!job) throw codedError('UNKNOWN_JOB', `Unknown job: ${normId}`);
           const effWaitMs = wait_ms !== undefined ? wait_ms : 0;
           const optCfg = typeof deps.getOptimizerConfig === 'function' ? deps.getOptimizerConfig() : null;
           const defaultMaxOut = (optCfg && optCfg.budgetMode === 'economy') ? 10000 : 20000;
@@ -252,11 +276,11 @@ const tools = [
           let statusCoalesced = false;
           if (effWaitMs > 0 && job.status === 'running') {
             if (typeof deps.runner.waitForJobCoalesced === 'function') {
-              const waiterKey = `${id}:${offset ?? ''}:${effMaxOut}`;
-              const w = await deps.runner.waitForJobCoalesced(id, effWaitMs, waiterKey, ctx?.signal || null);
+              const waiterKey = `${normId}:${offset ?? ''}:${effMaxOut}`;
+              const w = await deps.runner.waitForJobCoalesced(normId, effWaitMs, waiterKey, ctx?.signal || null);
               statusCoalesced = !!(w && w.coalesced);
             } else if (typeof deps.runner.waitForJob === 'function') {
-              await deps.runner.waitForJob(id, effWaitMs, ctx?.signal || null);
+              await deps.runner.waitForJob(normId, effWaitMs, ctx?.signal || null);
             }
           }
           const waitedMs = effWaitMs > 0 ? (Date.now() - waitStart) : 0;

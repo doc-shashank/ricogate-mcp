@@ -204,19 +204,105 @@ async function resolveSearchBinaryAsync(deps, serviceId, searchRoot) {
   return await deps.runner.findSystemBinaryAsync(serviceId, searchRoot);
 }
 
-async function isInsideGitRepoAsync(searchRoot, skipJail) {
-  let cur = path.resolve(searchRoot);
+function isSameOrChildPath(candidateAbs, parentAbs) {
+  const cKey = canonPathKey(path.resolve(candidateAbs));
+  const pKey = canonPathKey(path.resolve(parentAbs));
+  if (cKey === pKey) return true;
+  const sep = pKey.endsWith(path.sep) ? '' : path.sep;
+  return cKey.startsWith(pKey + sep);
+}
+
+function parseGitmodulesPaths(content) {
+  const out = [];
+  for (const rawLine of String(content || '').split(/\r?\n/)) {
+    const m = rawLine.match(/^\s*path\s*=\s*(.+?)\s*$/i);
+    if (!m) continue;
+    let val = m[1].trim();
+    if (val.startsWith('"') && val.endsWith('"') && val.length >= 2) {
+      val = val.slice(1, -1).replace(/\\(.)/g, '$1');
+    } else {
+      const commentIdx = val.search(/\s+[#;]/);
+      if (commentIdx >= 0) val = val.slice(0, commentIdx).trim();
+    }
+    if (val) out.push(val);
+  }
+  return out;
+}
+
+async function hasGitMarkerAsync(dirAbs) {
+  try {
+    await fs.promises.stat(path.join(dirAbs, '.git'));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function findGitRepoRootForTargetAsync(targetAbs, searchRoot, skipJail) {
+  const resolvedRoot = path.resolve(searchRoot);
+  const rootKey = canonPathKey(resolvedRoot);
+  let cur = path.resolve(targetAbs || searchRoot);
+  try {
+    const st = await fs.promises.stat(cur);
+    if (!st.isDirectory()) cur = path.dirname(cur);
+  } catch {
+    cur = resolvedRoot;
+  }
   for (let i = 0; i < 32; i++) {
-    try {
-      await fs.promises.stat(path.join(cur, '.git'));
-      return true;
-    } catch {}
-    if (!skipJail) return false;
+    if (await hasGitMarkerAsync(cur)) return cur;
+    if (!skipJail && canonPathKey(cur) === rootKey) return '';
     const parent = path.dirname(cur);
-    if (!parent || parent === cur) return false;
+    if (!parent || parent === cur) return '';
+    if (!skipJail && !isSameOrChildPath(parent, resolvedRoot)) return '';
     cur = parent;
   }
-  return false;
+  return '';
+}
+
+async function collectGitSubmoduleScopesAsync(primaryGitRoot, targetAbs, searchRoot, { maxDepth = 4 } = {}) {
+  const resolvedTarget = path.resolve(targetAbs || searchRoot);
+  try {
+    const st = await fs.promises.stat(resolvedTarget);
+    if (!st.isDirectory()) return { scopes: [], submoduleDirs: new Set() };
+  } catch {
+    return { scopes: [], submoduleDirs: new Set() };
+  }
+
+  const scopes = [];
+  const submoduleDirs = new Set();
+  const visited = new Set([canonPathKey(path.resolve(primaryGitRoot))]);
+
+  async function scanRepo(repoRoot, depth) {
+    if (depth > maxDepth) return;
+    let raw;
+    try {
+      raw = await fs.promises.readFile(path.join(repoRoot, '.gitmodules'), 'utf8');
+    } catch {
+      return;
+    }
+    for (const subRel of parseGitmodulesPaths(raw)) {
+      const subAbs = path.resolve(repoRoot, subRel);
+      const subKey = canonPathKey(subAbs);
+      if (visited.has(subKey)) continue;
+      if (!isSameOrChildPath(subAbs, repoRoot) || !isSameOrChildPath(subAbs, searchRoot)) continue;
+      submoduleDirs.add(subKey);
+      if (!isSameOrChildPath(subAbs, resolvedTarget)) continue;
+      let subSt;
+      try {
+        subSt = await fs.promises.stat(subAbs);
+      } catch {
+        continue;
+      }
+      if (!subSt.isDirectory()) continue;
+      if (!(await hasGitMarkerAsync(subAbs))) continue;
+      visited.add(subKey);
+      scopes.push({ repoRoot: subAbs, scopeTargetAbs: subAbs });
+      await scanRepo(subAbs, depth + 1);
+    }
+  }
+
+  await scanRepo(path.resolve(primaryGitRoot), 0);
+  return { scopes, submoduleDirs };
 }
 
 const GIT_ERE_UNSUPPORTED_RE = /\\([dDsSwWbB]|[1-9])|\(\?/;
@@ -541,8 +627,9 @@ async function collectGitSearchRootAsync(deps, { targetAbs, targetRel, query, ca
   }
   if (regex && GIT_ERE_UNSUPPORTED_RE.test(query)) return null;
   const { pathGuard } = deps;
-  const { searchRoot, env, targetSegments, hasSkippedDirSegment, rgTarget } = prepareRgContext(deps, targetAbs, targetRel);
-  if (!(await isInsideGitRepoAsync(searchRoot, deps.isSkipJail()))) return null;
+  const { searchRoot, env, targetSegments, hasSkippedDirSegment } = prepareRgContext(deps, targetAbs, targetRel);
+  const primaryGitRoot = await findGitRepoRootForTargetAsync(targetAbs, searchRoot, deps.isSkipJail());
+  if (!primaryGitRoot) return null;
   const gitBin = await resolveSearchBinaryAsync(deps, 'git', searchRoot);
   if (!gitBin) return null;
 
@@ -553,61 +640,85 @@ async function collectGitSearchRootAsync(deps, { targetAbs, targetRel, query, ca
     return fileRe ? (fileRe.test(rel) || fileRe.test(name)) : rel.toLowerCase().includes(fileNeedle);
   };
 
-  const gitArgs = ['grep', '-n', '-I', '--untracked', '--no-color', '-z'];
-  if (case_insensitive) gitArgs.push('-i');
-  gitArgs.push(regex ? '-E' : '-F');
-  if (ctx > 0 && !files_only) gitArgs.push('-C', String(ctx));
-  gitArgs.push('-e', query, '--', rgTarget);
-  for (const d of SKIP_DIRS) {
-    if (d !== '.git' && !targetSegments.has(d)) {
-      gitArgs.push(`:(exclude)${d}`, `:(exclude)*/${d}/*`);
-    }
-  }
-  for (const lockEx of LOCKFILE_EXCLUDES) {
-    gitArgs.push(lockEx.startsWith(':!') ? `:(exclude)${lockEx.slice(2)}` : lockEx);
-  }
-  gitArgs.push(':(exclude)*.bundle.js');
-
-  const res = await execSearchProcess(gitBin, gitArgs, searchRoot, env, 10000, deps.runner.killJob, signal);
-  if (res.spawnErr || !(res.exitCode === 0 || res.exitCode === 1 || res.cappedBuf || res.timedOut || res.aborted)) {
-    return null;
+  const { scopes: subScopes } = await collectGitSubmoduleScopesAsync(primaryGitRoot, targetAbs, searchRoot);
+  const scopes = [{ repoRoot: primaryGitRoot, scopeTargetAbs: targetAbs }];
+  for (const sc of subScopes) {
+    const subRel = pathGuard.relOf(sc.repoRoot);
+    if (hasSkippedDirSegment(subRel)) continue;
+    if (matchesExcludePatterns(subRel, excludeMatchers)) continue;
+    if (protectSecrets && (isSensitiveRelPath(subRel) || pathGuard.isSensitivePath(sc.repoRoot))) continue;
+    scopes.push(sc);
   }
 
   const fileMap = new Map();
   const skippedSecretFiles = new Set();
-  for (const rawLine of res.stdout.split('\n')) {
-    if (!rawLine || rawLine === '--' || rawLine === '--\r') continue;
-    const nul1 = rawLine.indexOf('\0');
-    if (nul1 < 1) continue;
-    const nul2 = rawLine.indexOf('\0', nul1 + 1);
-    if (nul2 < nul1 + 2) continue;
-    const rawPath = rawLine.slice(0, nul1);
-    const lineNum = Number.parseInt(rawLine.slice(nul1 + 1, nul2), 10);
-    if (!Number.isInteger(lineNum) || lineNum < 1) continue;
-    const lineText = rawLine.slice(nul2 + 1).replace(/\r$/, '');
-    const absHit = path.resolve(searchRoot, rawPath);
-    const rel = pathGuard.relOf(absHit);
-    if (hasSkippedDirSegment(rel)) continue;
-    if (protectSecrets && (isSensitiveRelPath(rel) || isSensitiveRelPath(rawPath) || pathGuard.isSensitivePath(absHit))) {
-      skippedSecretFiles.add(rel);
-      continue;
+  let timedOut = false;
+  let cappedBuf = false;
+  let aborted = false;
+
+  for (const { repoRoot, scopeTargetAbs } of scopes) {
+    if (signal?.aborted) { aborted = true; break; }
+    const relFromRepo = scopeTargetAbs ? path.relative(repoRoot, scopeTargetAbs).split(path.sep).join('/') : '.';
+    const gitTarget = (!relFromRepo || relFromRepo === '.' || relFromRepo.startsWith('..')) ? '.' : relFromRepo;
+
+    const gitArgs = ['grep', '-n', '-I', '--untracked', '--no-color', '-z'];
+    if (case_insensitive) gitArgs.push('-i');
+    gitArgs.push(regex ? '-E' : '-F');
+    if (ctx > 0 && !files_only) gitArgs.push('-C', String(ctx));
+    gitArgs.push('-e', query, '--', gitTarget);
+    for (const d of SKIP_DIRS) {
+      if (d !== '.git' && !targetSegments.has(d)) {
+        gitArgs.push(`:(exclude)${d}`, `:(exclude)*/${d}/*`);
+      }
     }
-    if (isNoisySearchFile(rel) || !matchesFileFilter(rel)) continue;
-    let entry = fileMap.get(rel);
-    if (!entry) {
-      entry = { abs: absHit, matchCount: 0, rows: [] };
-      fileMap.set(rel, entry);
+    for (const lockEx of LOCKFILE_EXCLUDES) {
+      gitArgs.push(lockEx.startsWith(':!') ? `:(exclude)${lockEx.slice(2)}` : lockEx);
     }
-    const isMatch = (ctx === 0 || files_only)
-      ? true
-      : (searchRe
-        ? searchRe.test(lineText)
-        : (case_insensitive ? lineText.toLowerCase().includes(needle) : lineText.includes(needle)));
-    if (isMatch) entry.matchCount++;
-    entry.rows.push({ lineNum, text: lineText, isMatch });
+    gitArgs.push(':(exclude)*.bundle.js');
+
+    const res = await execSearchProcess(gitBin, gitArgs, repoRoot, env, 10000, deps.runner.killJob, signal);
+    if (res.spawnErr || !(res.exitCode === 0 || res.exitCode === 1 || res.cappedBuf || res.timedOut || res.aborted)) {
+      return null;
+    }
+    if (res.timedOut) timedOut = true;
+    if (res.cappedBuf) cappedBuf = true;
+    if (res.aborted) aborted = true;
+
+    for (const rawLine of res.stdout.split('\n')) {
+      if (!rawLine || rawLine === '--' || rawLine === '--\r') continue;
+      const nul1 = rawLine.indexOf('\0');
+      if (nul1 < 1) continue;
+      const nul2 = rawLine.indexOf('\0', nul1 + 1);
+      if (nul2 < nul1 + 2) continue;
+      const rawPath = rawLine.slice(0, nul1);
+      const lineNum = Number.parseInt(rawLine.slice(nul1 + 1, nul2), 10);
+      if (!Number.isInteger(lineNum) || lineNum < 1) continue;
+      const lineText = rawLine.slice(nul2 + 1).replace(/\r$/, '');
+      const absHit = path.resolve(repoRoot, rawPath);
+      const rel = pathGuard.relOf(absHit);
+      if (hasSkippedDirSegment(rel)) continue;
+      if (protectSecrets && (isSensitiveRelPath(rel) || isSensitiveRelPath(rawPath) || pathGuard.isSensitivePath(absHit))) {
+        skippedSecretFiles.add(rel);
+        continue;
+      }
+      if (isNoisySearchFile(rel) || !matchesFileFilter(rel)) continue;
+      let entry = fileMap.get(rel);
+      if (!entry) {
+        entry = { abs: absHit, matchCount: 0, rows: [] };
+        fileMap.set(rel, entry);
+      }
+      const isMatch = (ctx === 0 || files_only)
+        ? true
+        : (searchRe
+          ? searchRe.test(lineText)
+          : (case_insensitive ? lineText.toLowerCase().includes(needle) : lineText.includes(needle)));
+      if (isMatch) entry.matchCount++;
+      entry.rows.push({ lineNum, text: lineText, isMatch });
+    }
+    if (timedOut || aborted) break;
   }
-  if (res.cappedBuf && fileMap.size === 0) return null;
-  return { fileMap, skippedSecrets: skippedSecretFiles.size, timedOut: res.timedOut, cappedBuf: res.cappedBuf, truncated: false, aborted: !!res.aborted, backend: 'git' };
+  if (cappedBuf && fileMap.size === 0) return null;
+  return { fileMap, skippedSecrets: skippedSecretFiles.size, timedOut, cappedBuf, truncated: false, aborted, backend: 'git' };
 }
 
 const JS_SEARCH_CONCURRENCY = 10;
@@ -831,38 +942,64 @@ async function collectGitFindFilesRootAsync(deps, { targetAbs, targetRel, re, ne
     return { hits: [], skippedSecrets: 0, truncated: false, timedOut: false, cappedBuf: false, aborted: true, backend: 'git' };
   }
   const { pathGuard } = deps;
-  const { searchRoot, env, hasSkippedDirSegment, rgTarget } = prepareRgContext(deps, targetAbs, targetRel);
-  if (!(await isInsideGitRepoAsync(searchRoot, deps.isSkipJail()))) return null;
+  const { searchRoot, env, hasSkippedDirSegment } = prepareRgContext(deps, targetAbs, targetRel);
+  const primaryGitRoot = await findGitRepoRootForTargetAsync(targetAbs, searchRoot, deps.isSkipJail());
+  if (!primaryGitRoot) return null;
   const gitBin = await resolveSearchBinaryAsync(deps, 'git', searchRoot);
   if (!gitBin) return null;
 
-  const gitArgs = ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', rgTarget];
-  const res = await execSearchProcess(gitBin, gitArgs, searchRoot, env, 10000, deps.runner.killJob, signal);
-  if (res.spawnErr || !(res.exitCode === 0 || res.cappedBuf || res.timedOut || res.aborted)) {
-    return null;
+  const { scopes: subScopes, submoduleDirs } = await collectGitSubmoduleScopesAsync(primaryGitRoot, targetAbs, searchRoot);
+  const scopes = [{ repoRoot: primaryGitRoot, scopeTargetAbs: targetAbs }];
+  for (const sc of subScopes) {
+    const subRel = pathGuard.relOf(sc.repoRoot);
+    if (hasSkippedDirSegment(subRel)) continue;
+    if (matchesExcludePatterns(subRel, excludeMatchers)) continue;
+    if (protectSecrets && (isSensitiveRelPath(subRel) || pathGuard.isSensitivePath(sc.repoRoot))) continue;
+    scopes.push(sc);
   }
 
   const hits = [];
   let skippedSecrets = 0;
   const seen = new Set();
-  for (const rawPath of res.stdout.split('\0')) {
-    if (!rawPath) continue;
-    const absHit = path.resolve(searchRoot, rawPath);
-    const key = canonPathKey(absHit);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const rel = pathGuard.relOf(absHit);
-    if (hasSkippedDirSegment(rel)) continue;
-    if (protectSecrets && (isSensitiveRelPath(rel) || isSensitiveRelPath(rawPath) || pathGuard.isSensitivePath(absHit))) {
-      skippedSecrets++;
-      continue;
+  let timedOut = false;
+  let cappedBuf = false;
+  let aborted = false;
+
+  for (const { repoRoot, scopeTargetAbs } of scopes) {
+    if (signal?.aborted) { aborted = true; break; }
+    const relFromRepo = scopeTargetAbs ? path.relative(repoRoot, scopeTargetAbs).split(path.sep).join('/') : '.';
+    const gitTarget = (!relFromRepo || relFromRepo === '.' || relFromRepo.startsWith('..')) ? '.' : relFromRepo;
+
+    const gitArgs = ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', gitTarget];
+    const res = await execSearchProcess(gitBin, gitArgs, repoRoot, env, 10000, deps.runner.killJob, signal);
+    if (res.spawnErr || !(res.exitCode === 0 || res.cappedBuf || res.timedOut || res.aborted)) {
+      return null;
     }
-    if (matchesExcludePatterns(rel, excludeMatchers)) continue;
-    const name = path.posix.basename(rel.replace(/\\/g, '/'));
-    const matched = re ? (re.test(rel) || re.test(name)) : rel.toLowerCase().includes(needle);
-    if (matched) hits.push(rel);
+    if (res.timedOut) timedOut = true;
+    if (res.cappedBuf) cappedBuf = true;
+    if (res.aborted) aborted = true;
+
+    for (const rawPath of res.stdout.split('\0')) {
+      if (!rawPath) continue;
+      const absHit = path.resolve(repoRoot, rawPath);
+      const key = canonPathKey(absHit);
+      if (submoduleDirs.has(key)) continue;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const rel = pathGuard.relOf(absHit);
+      if (hasSkippedDirSegment(rel)) continue;
+      if (protectSecrets && (isSensitiveRelPath(rel) || isSensitiveRelPath(rawPath) || pathGuard.isSensitivePath(absHit))) {
+        skippedSecrets++;
+        continue;
+      }
+      if (matchesExcludePatterns(rel, excludeMatchers)) continue;
+      const name = path.posix.basename(rel.replace(/\\/g, '/'));
+      const matched = re ? (re.test(rel) || re.test(name)) : rel.toLowerCase().includes(needle);
+      if (matched) hits.push(rel);
+    }
+    if (timedOut || aborted) break;
   }
-  return { hits, skippedSecrets, truncated: false, timedOut: res.timedOut, cappedBuf: res.cappedBuf, aborted: !!res.aborted, backend: 'git' };
+  return { hits, skippedSecrets, truncated: false, timedOut, cappedBuf, aborted, backend: 'git' };
 }
 
 const tools = [

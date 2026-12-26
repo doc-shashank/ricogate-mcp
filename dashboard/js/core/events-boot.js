@@ -632,10 +632,12 @@ if (typeof document !== 'undefined') {
     if (shownToolName) { hideToolHoverCard(); return; }
     if (dispatchHintActiveBtn && typeof hideDispatchHintPopover === 'function') { hideDispatchHintPopover({ force: true }); return; }
     if (isDrawerOpen('cliToolDrawer')) { closeCliToolDrawer(); return; }
+    if (isDrawerOpen('customLspDrawer')) { closeCustomLspDrawer(); return; }
     if (isDrawerOpen('toolDrawer')) { closeToolList(); return; }
     if (isDrawerOpen('consoleDrawer')) { closeConsoleDrawer(); return; }
     if (isDrawerOpen('oauthDrawer')) { closeOAuthDrawer(); return; }
     if (isDrawerOpen('presetsDrawer')) { closePresetsDrawer(); return; }
+    if (typeof openBackendPopover !== 'undefined' && openBackendPopover && typeof closeBackendPopover === 'function') { closeBackendPopover(); return; }
     if (openTunnelDropdown && typeof closeTunnelSettingsDropdown === 'function') { closeTunnelSettingsDropdown(); return; }
     if (document.querySelector('.app-dropdown.is-open') && typeof closeAllAppDropdowns === 'function') { closeAllAppDropdowns(); return; }
     if (wsSwitcherOpen && typeof closeWorkspaceSwitcher === 'function') { closeWorkspaceSwitcher(); return; }
@@ -945,6 +947,9 @@ if (typeof document !== 'undefined') {
     }
     if (openTunnelDropdown && !e.target.closest('.tunnel-settings-anchor') && typeof closeTunnelSettingsDropdown === 'function') {
       closeTunnelSettingsDropdown();
+    }
+    if (typeof openBackendPopover !== 'undefined' && openBackendPopover && !e.target.closest('.backend-popover-anchor') && typeof closeBackendPopover === 'function') {
+      closeBackendPopover();
     }
     if (shownToolName && !e.target.closest('#toolHoverCard') && !e.target.closest('#toolDrawerBody [data-tool-hover]')) {
       hideToolHoverCard();

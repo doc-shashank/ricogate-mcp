@@ -14,7 +14,7 @@ const {
   collectGitFindFilesRootAsync,
   collectJsSearchRootAsync
 } = require('../../server/tools/core/search');
-const { createTestRegistry, createGitRepo, createTempDir, writeFiles } = require('../helpers/workspace');
+const { createTestRegistry, createGitRepo, createGitHelper, createTempDir, writeFiles } = require('../helpers/workspace');
 const { requireCapability } = require('../helpers/capabilities');
 
 describe('Windows search performance: binary cache, git Tier-2, and JS fallback', () => {
@@ -123,6 +123,90 @@ describe('Windows search performance: binary cache, git Tier-2, and JS fallback'
     assert.ok(gitFiles.hits.includes('src/app.js'));
     assert.ok(gitFiles.hits.includes('src/untracked.js'));
     assert.equal(gitFiles.hits.includes('.env'), false);
+  });
+
+  it('Tier-2 git grep and git ls-files descend into git submodules and honor Secret Guard inside submodules', async (t) => {
+    if (!requireCapability(t, 'gitSubmodule')) return;
+    const subSrc = createTempDir(t, 'rgmcp-fb-sub-');
+    const subGit = createGitHelper(t, subSrc);
+    subGit('init');
+    subGit('config', 'user.email', 'test@example.com');
+    subGit('config', 'user.name', 'Test');
+    writeFiles(subSrc, { 'subfile.js': 'const SUB_FALLBACK_NEEDLE = 101;\n' });
+    subGit('add', 'subfile.js');
+    subGit('commit', '-m', 'sub init');
+
+    const { dir, git } = createGitRepo(t, { 'root.js': 'const SUB_FALLBACK_NEEDLE = 1;\n' });
+    git('-c', 'protocol.file.allow=always', 'submodule', 'add', subSrc, 'modules/sub');
+    git('commit', '-m', 'add submodule');
+    writeFiles(dir, { 'modules/sub/.env': 'SUB_FALLBACK_NEEDLE=secret_in_sub\n' });
+
+    const pathGuard = require('../../server/security').createPathGuard({
+      getProjectRoot: () => dir,
+      isSkipJail: () => false,
+      isProtectSecrets: () => true
+    });
+    const fakeDeps = {
+      pathGuard,
+      getProjectRoot: () => dir,
+      isSkipJail: () => false,
+      isProtectSecrets: () => true,
+      runner: { findSystemBinaryAsync, killJob: () => {} }
+    };
+
+    const rootRes = await collectGitSearchRootAsync(fakeDeps, {
+      targetAbs: dir,
+      targetRel: '.',
+      query: 'SUB_FALLBACK_NEEDLE',
+      case_insensitive: false,
+      regex: false,
+      ctx: 0,
+      files_only: false,
+      fileRe: null,
+      fileNeedle: '',
+      excludeMatchers: [],
+      searchRe: null,
+      needle: 'SUB_FALLBACK_NEEDLE',
+      protectSecrets: true
+    });
+    assert.ok(rootRes);
+    assert.equal(rootRes.backend, 'git');
+    assert.equal(rootRes.fileMap.has('root.js'), true);
+    assert.equal(rootRes.fileMap.has('modules/sub/subfile.js'), true);
+    assert.equal(rootRes.fileMap.has('modules/sub/.env'), false);
+    assert.equal(rootRes.skippedSecrets, 1);
+
+    const subAbs = path.join(dir, 'modules', 'sub');
+    const subRes = await collectGitSearchRootAsync(fakeDeps, {
+      targetAbs: subAbs,
+      targetRel: 'modules/sub',
+      query: 'SUB_FALLBACK_NEEDLE',
+      case_insensitive: false,
+      regex: false,
+      ctx: 0,
+      files_only: false,
+      fileRe: null,
+      fileNeedle: '',
+      excludeMatchers: [],
+      searchRe: null,
+      needle: 'SUB_FALLBACK_NEEDLE',
+      protectSecrets: true
+    });
+    assert.ok(subRes);
+    assert.equal(subRes.fileMap.has('modules/sub/subfile.js'), true);
+    assert.equal(subRes.fileMap.has('modules/sub/.env'), false);
+
+    const filesRes = await collectGitFindFilesRootAsync(fakeDeps, {
+      targetAbs: dir,
+      targetRel: '.',
+      re: null,
+      needle: 'subfile',
+      excludeMatchers: [],
+      protectSecrets: true
+    });
+    assert.ok(filesRes);
+    assert.ok(filesRes.hits.includes('modules/sub/subfile.js'));
+    assert.equal(filesRes.hits.includes('modules/sub'), false);
   });
 
   it('enforces walkFiles deadline, directory exclusion during walk, bounded concurrency, and early exit in JS fallback', async (t) => {

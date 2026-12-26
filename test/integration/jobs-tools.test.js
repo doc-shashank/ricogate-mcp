@@ -45,13 +45,42 @@ describe('check_jobs (read-only) and background_job (start/stop strict split)', 
     }, { bearer: readGrant.token.access_token }));
     assert.match(instantStatus, new RegExp(`^${jobId}:`));
 
+    // Bare integer and numeric string IDs resolve to job#<n> on check_jobs
+    const jobNum = Number(jobId.replace(/^job#/, ''));
+    const numericStatus = assertMcpToolOk(await app.mcp('tools/call', {
+      name: 'check_jobs',
+      arguments: { id: jobNum }
+    }, { bearer: readGrant.token.access_token }));
+    assert.match(numericStatus, new RegExp(`^${jobId}:`));
+
+    const stringNumStatus = assertMcpToolOk(await app.mcp('tools/call', {
+      name: 'check_jobs',
+      arguments: { id: String(jobNum) }
+    }, { bearer: readGrant.token.access_token }));
+    assert.match(stringNumStatus, new RegExp(`^${jobId}:`));
+
     // Optional wait_ms waits for exit and returns output tail
     const waitedStatus = assertMcpToolOk(await app.mcp('tools/call', {
       name: 'check_jobs',
-      arguments: { id: jobId, wait_ms: 4000 }
+      arguments: { id: jobNum, wait_ms: 4000 }
     }, { bearer: readGrant.token.access_token }));
     assert.match(waitedStatus, /JOB_HELLO/);
     assert.match(waitedStatus, /JOB_DONE/);
+
+    // background_job(action: "stop") also accepts a bare numeric id
+    const longCmd = `"${process.execPath}" -e "setTimeout(() => {}, 10000);"`;
+    const startedLong = assertMcpToolOk(await app.mcp('tools/call', {
+      name: 'background_job',
+      arguments: { action: 'start', command: longCmd }
+    }, { bearer: fullGrant.token.access_token }));
+    const longMatch = startedLong.match(/Started job#(\d+)/);
+    assert.ok(longMatch, `Expected job id in: ${startedLong}`);
+    const longNum = Number(longMatch[1]);
+    const stoppedText = assertMcpToolOk(await app.mcp('tools/call', {
+      name: 'background_job',
+      arguments: { action: 'stop', id: longNum }
+    }, { bearer: fullGrant.token.access_token }));
+    assert.match(stoppedText, new RegExp(`Stopped job#${longNum}`));
 
     // Read-Only mode still permits check_jobs while blocking background_job
     await app.admin('/api/settings', { method: 'POST', body: { readOnly: true } });

@@ -258,6 +258,11 @@ function closeAllWorkspaceOverlays(){
     const cld = document.getElementById('cliToolDrawer');
     if (cld && cld.classList.contains('open')) closeCliToolDrawer();
   }
+  if (typeof closeCustomLspDrawer === 'function') {
+    const lspd = document.getElementById('customLspDrawer');
+    if (lspd && lspd.classList.contains('open')) closeCustomLspDrawer();
+  }
+  if (typeof closeBackendPopover === 'function') closeBackendPopover();
   if (typeof closeRevertModal === 'function' && isOverlayVisible('revertModalOverlay')) closeRevertModal();
   if (typeof closeRotateModal === 'function' && isOverlayVisible('rotateTokenOverlay')) closeRotateModal();
   if (typeof closeTailscaleMissingModal === 'function' && isOverlayVisible('tailscaleMissingOverlay')) closeTailscaleMissingModal();
@@ -281,6 +286,7 @@ function resetTransientWorkspaceState(){
   prevCallsFilterState = '';
   prevPendingOAuthKey = '';
   prevChangedFilesKey = '';
+  if (typeof resetBackendUiTransientState === 'function') resetBackendUiTransientState();
   changedFilesSelectedPath = '';
   changedFilesSearch = '';
   changedFilesDiffSeq++;

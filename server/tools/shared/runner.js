@@ -26,7 +26,7 @@ const {
   resolveWin32PresetSpawn,
   resolveProfileBinary
 } = require('./process-resolver');
-const { MAX_FINISHED_JOBS, MAX_RUNNING_JOBS, createJobStore } = require('./job-store');
+const { MAX_FINISHED_JOBS, MAX_RUNNING_JOBS, normalizeJobId, createJobStore } = require('./job-store');
 const { normalizeShellCmd, canonKeyPath, createRunCoalescer } = require('./run-coalescer');
 
 function buildExecSchemaProps({ minTimeoutMs = 1000, includeDetach = true, subject = 'command' } = {}) {
@@ -215,12 +215,13 @@ function createProcessRunner({
   }
 
   async function waitForJobCoalesced(id, waitMs = 0, waiterKey = '', signal = null) {
+    const resolvedId = normalizeJobId(id) || String(id || '');
     const clamped = Math.max(0, Math.min(25000, Math.floor(Number(waitMs) || 0)));
-    const key = waiterKey || `${id}:default`;
+    const key = waiterKey || `${resolvedId}:default`;
     const existing = activeStatusWaiters.get(key);
     if (existing) {
       if (clamped <= 0 || (signal && signal.aborted)) {
-        return { job: jobStore.jobs.get(id) || null, coalesced: true };
+        return { job: jobStore.jobs.get(resolvedId) || null, coalesced: true };
       }
       await new Promise((resolve) => {
         let settled = false;
@@ -243,9 +244,9 @@ function createProcessRunner({
         }
         existing.promise.then(done, done);
       });
-      return { job: jobStore.jobs.get(id) || null, coalesced: true };
+      return { job: jobStore.jobs.get(resolvedId) || null, coalesced: true };
     }
-    const p = jobStore.waitForJob(id, clamped, signal).finally(() => {
+    const p = jobStore.waitForJob(resolvedId, clamped, signal).finally(() => {
       if (activeStatusWaiters.get(key)?.promise === p) {
         activeStatusWaiters.delete(key);
       }
@@ -880,6 +881,7 @@ function createProcessRunner({
 
   return {
     jobs: jobStore.jobs,
+    normalizeJobId,
     getJobLog: jobStore.getJobLog,
     waitForJob: jobStore.waitForJob,
     waitForJobCoalesced,

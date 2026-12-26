@@ -125,14 +125,15 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
         }
         break;
       }
-      if (act === 'stop') { v('Stopped'); r(' ' + _sumDetachedLabel(m.id || a.id || '(unknown)')); break; }
+      if (act === 'stop') { v('Stopped'); r(' ' + _sumDetachedLabel(m.id ?? a.id ?? '(unknown)')); break; }
       v('Background job');
       if (act) r(': ' + act);
       break;
     }
     case 'check_jobs': {
-      const id = m.id || a.id || '';
-      if (id) {
+      const rawId = m.id ?? a.id;
+      const id = (rawId !== undefined && rawId !== null && rawId !== '') ? rawId : '';
+      if (id !== '') {
         v('Checked job status');
         r(' for ' + _sumDetachedLabel(id));
         break;
@@ -152,22 +153,26 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
                 path: x?.path || a.path,
                 startLine: x?.start_line,
                 endLine: x?.end_line,
-                ranged: x?.start_line != null || x?.end_line != null || x?.symbol != null
+                ranged: x?.start_line != null || x?.end_line != null || x?.symbol != null || x?.index != null
               })).filter(x => x.path)
             : (Array.isArray(a.paths)
-              ? a.paths.map(p => ({ path: p }))
+              ? a.paths.map(p => ({
+                  path: p,
+                  startLine: a.start_line,
+                  endLine: a.end_line,
+                  ranged: a.start_line != null || a.end_line != null || a.symbol != null || a.index != null
+                }))
               : (a.path
-                ? [{ path: a.path, startLine: m.startLine ?? a.start_line, endLine: m.endLine ?? a.end_line, ranged: !!(m.ranged || a.start_line != null || a.end_line != null || a.symbol != null) }]
+                ? [{ path: a.path, startLine: m.startLine ?? a.start_line, endLine: m.endLine ?? a.end_line, totalLines: m.totalLines, ranged: !!(m.ranged || a.start_line != null || a.end_line != null || a.symbol != null || a.index != null) }]
                 : []))));
       if (items.length === 1) {
         const it = items[0];
         v('Read');
         sp();
         file(_sumBaseOf(it.path || '?'));
-        const ranged = it.ranged !== false && (it.ranged === true || it.startLine != null || it.endLine != null);
-        if (ranged && (it.startLine != null || it.endLine != null)) {
+        if (it.mode !== 'skeleton' && (it.startLine != null || it.endLine != null)) {
           sp();
-          range(_sumLineRange(it.startLine, it.endLine, m.totalLines));
+          range(_sumLineRange(it.startLine, it.endLine, it.totalLines ?? m.totalLines));
         }
         break;
       }
@@ -179,8 +184,7 @@ function buildCallSummaryTokens(tool, argsObj, metaObj, fallbackSummary) {
           if (i > 0) r(', ');
           const it = shown[i];
           file(_sumBaseOf(it.path || '?'));
-          const ranged = it.ranged !== false && (it.ranged === true || it.startLine != null || it.endLine != null);
-          if (ranged && it.startLine != null && it.endLine != null) {
+          if (it.mode !== 'skeleton' && it.startLine != null && it.endLine != null) {
             sp();
             range(_sumLineRange(it.startLine, it.endLine, null));
           }

@@ -555,4 +555,81 @@ describe('file tools integration', () => {
     assert.equal(topRes.meta.overwrittenCount, 1);
     assert.equal(fs.readFileSync(path.join(dir, 'existing.txt'), 'utf8'), 'replaced\n');
   });
+
+  it('read_files supports paths with start_line/end_line, index pagination, and always records line ranges', async (t) => {
+    const bigLines = Array.from({ length: 820 }, (_, i) => `row_${i + 1}`).join('\n');
+    const otherLines = Array.from({ length: 500 }, (_, i) => `other_${i + 1}`).join('\n');
+    const { registry } = createTestRegistry(t, {
+      files: {
+        'tests/LayoutAndWebAppTests.cs': bigLines,
+        'tests/OtherTests.cs': otherLines
+      }
+    });
+
+    // paths + start_line/end_line is a valid input
+    const pathsRanged = await registry.callToolDetailed('read_files', {
+      paths: ['tests/LayoutAndWebAppTests.cs'],
+      start_line: 400,
+      end_line: 410
+    });
+    assert.equal(pathsRanged.isError, false);
+    assert.match(pathsRanged.text, /400\|row_400/);
+    assert.match(pathsRanged.text, /410\|row_410/);
+    assert.equal(pathsRanged.text.includes('399|row_399'), false);
+    assert.equal(pathsRanged.text.includes('411|row_411'), false);
+    assert.equal(pathsRanged.meta.files[0].startLine, 400);
+    assert.equal(pathsRanged.meta.files[0].endLine, 410);
+
+    // Un-ranged single read caps at 350 lines (default), records 1-350 in meta, and suggests index=2
+    const unranged = await registry.callToolDetailed('read_files', { path: 'tests/LayoutAndWebAppTests.cs' });
+    assert.equal(unranged.isError, false);
+    assert.equal(unranged.meta.startLine, 1);
+    assert.equal(unranged.meta.endLine, 350);
+    assert.equal(unranged.meta.totalLines, 820);
+    assert.match(unranged.text, /Pass index=2/);
+
+    // index=2 reads lines 351-700, index=3 clamps cleanly to 701-820, index=4 handles past-EOF
+    const page2 = await registry.callToolDetailed('read_files', { path: 'tests/LayoutAndWebAppTests.cs', index: 2 });
+    assert.equal(page2.isError, false);
+    assert.equal(page2.meta.startLine, 351);
+    assert.equal(page2.meta.endLine, 700);
+    assert.equal(page2.meta.pageIndex, 2);
+    assert.equal(page2.meta.totalPages, 3);
+    assert.match(page2.text, /351\|row_351/);
+    assert.match(page2.text, /700\|row_700/);
+    assert.match(page2.text, /Pass index=3 to read the next page/);
+
+    const page3 = await registry.callToolDetailed('read_files', { path: 'tests/LayoutAndWebAppTests.cs', index: 3 });
+    assert.equal(page3.isError, false);
+    assert.equal(page3.meta.startLine, 701);
+    assert.equal(page3.meta.endLine, 820);
+    assert.equal(page3.meta.pageIndex, 3);
+    assert.match(page3.text, /701\|row_701/);
+    assert.match(page3.text, /820\|row_820/);
+    assert.equal(page3.text.includes('Pass index=4'), false);
+
+    const page4 = await registry.callToolDetailed('read_files', { path: 'tests/LayoutAndWebAppTests.cs', index: 4 });
+    assert.equal(page4.isError, false);
+    assert.match(page4.text, /requested page index 4.*3 pages total/i);
+
+    // paths + index works across multiple files
+    const multiPaged = await registry.callToolDetailed('read_files', {
+      paths: ['tests/LayoutAndWebAppTests.cs', 'tests/OtherTests.cs'],
+      index: 2
+    });
+    assert.equal(multiPaged.isError, false);
+    assert.match(multiPaged.text, /351\|row_351/);
+    assert.match(multiPaged.text, /351\|other_351/);
+    assert.match(multiPaged.text, /500\|other_500/);
+
+    // index is mutually exclusive with start_line / end_line / symbol
+    await assertRejectsCode(
+      () => registry.callTool('read_files', { path: 'tests/LayoutAndWebAppTests.cs', index: 2, start_line: 1 }),
+      'VALIDATION_ERROR'
+    );
+    await assertRejectsCode(
+      () => registry.callTool('read_files', { path: 'tests/LayoutAndWebAppTests.cs', index: 0 }),
+      'VALIDATION_ERROR'
+    );
+  });
 });

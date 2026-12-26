@@ -25,6 +25,15 @@ function parsePositiveLineNum(v, fallback) {
   return n;
 }
 
+function parsePositivePageIndex(v) {
+  if (v === undefined || v === null) return null;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1) {
+    throw codedError('VALIDATION_ERROR', 'index must be a positive integer (>= 1)');
+  }
+  return n;
+}
+
 /**
  * Pack 1-based line-numbered content (`N|line`) strictly within a character budget.
  */
@@ -115,14 +124,16 @@ async function loadCachedTextFile(abs, rel, fileCache, state, { checkCumulative 
   return cached;
 }
 
-function resolveSliceBounds(cached, item) {
+function resolveSliceBounds(cached, item, pageSize = 350) {
   let effStart = item.start_line;
   let effEnd = item.end_line;
   let matchedSymbol = '';
+  const pageIndex = parsePositivePageIndex(item.index);
+  const hasSym = item.symbol !== undefined && String(item.symbol).trim() !== '';
 
-  if (item.symbol !== undefined && String(item.symbol).trim() !== '') {
-    if (effStart != null || effEnd != null) {
-      throw codedError('VALIDATION_ERROR', 'symbol cannot be combined with start_line or end_line');
+  if (hasSym) {
+    if (effStart != null || effEnd != null || pageIndex != null) {
+      throw codedError('VALIDATION_ERROR', 'symbol cannot be combined with start_line, end_line, or index');
     }
     const { match, candidates } = findOutlineSymbol(cached.rawText, cached.abs, item.symbol);
     if (!match) {
@@ -134,6 +145,16 @@ function resolveSliceBounds(cached, item) {
     effEnd = match.endLine;
   }
 
+  let totalPages = 0;
+  if (pageIndex != null) {
+    if (effStart != null || effEnd != null) {
+      throw codedError('VALIDATION_ERROR', 'index cannot be combined with start_line or end_line');
+    }
+    totalPages = Math.max(1, Math.ceil(cached.total / pageSize));
+    effStart = (pageIndex - 1) * pageSize + 1;
+    effEnd = pageIndex * pageSize;
+  }
+
   const ranged = effStart != null || effEnd != null;
   const start = parsePositiveLineNum(effStart, 1);
   const rawEnd = effEnd != null ? parsePositiveLineNum(effEnd, cached.total) : cached.total;
@@ -142,27 +163,31 @@ function resolveSliceBounds(cached, item) {
   }
   const pastEof = start > cached.total;
   const end = pastEof ? start : Math.min(cached.total, rawEnd);
-  return { start, end, ranged, pastEof, matchedSymbol };
+  return { start, end, ranged, pastEof, matchedSymbol, pageIndex, totalPages };
 }
 
-function normalizeReadItems({ path: topPath, start_line, end_line, symbol, paths, ranges }) {
+function normalizeReadItems({ path: topPath, start_line, end_line, symbol, index, paths, ranges }) {
   const hasTopPath = topPath !== undefined;
   const hasPaths = paths !== undefined;
   const hasRanges = ranges !== undefined;
   const hasSingleRange = start_line !== undefined || end_line !== undefined;
   const hasSymbol = symbol !== undefined && String(symbol).trim() !== '';
+  const hasIndex = index !== undefined && index !== null;
 
   if (hasTopPath && (typeof topPath !== 'string' || !topPath.trim())) {
     throw codedError('VALIDATION_ERROR', 'path must be a non-empty string');
   }
-  if (hasPaths && (hasTopPath || hasRanges || hasSingleRange || hasSymbol)) {
-    throw codedError('VALIDATION_ERROR', 'paths cannot be combined with path, ranges, start_line, end_line, or symbol');
+  if (hasPaths && (hasTopPath || hasRanges)) {
+    throw codedError('VALIDATION_ERROR', 'paths cannot be combined with path or ranges');
   }
-  if (hasRanges && (hasSingleRange || hasSymbol)) {
-    throw codedError('VALIDATION_ERROR', 'ranges cannot be combined with start_line, end_line, or symbol');
+  if (hasRanges && (hasSingleRange || hasSymbol || hasIndex)) {
+    throw codedError('VALIDATION_ERROR', 'ranges cannot be combined with start_line, end_line, symbol, or index');
   }
-  if (hasSymbol && hasSingleRange) {
-    throw codedError('VALIDATION_ERROR', 'symbol cannot be combined with start_line or end_line');
+  if (hasSymbol && (hasSingleRange || hasIndex)) {
+    throw codedError('VALIDATION_ERROR', 'symbol cannot be combined with start_line, end_line, or index');
+  }
+  if (hasIndex && hasSingleRange) {
+    throw codedError('VALIDATION_ERROR', 'index cannot be combined with start_line or end_line');
   }
   if (!hasTopPath && !hasPaths && !hasRanges) {
     throw codedError('VALIDATION_ERROR', 'Provide path, paths, or ranges');
@@ -171,7 +196,7 @@ function normalizeReadItems({ path: topPath, start_line, end_line, symbol, paths
   const isSingle = hasTopPath && !hasRanges;
   const items = [];
   if (isSingle) {
-    items.push({ path: topPath, start_line, end_line, symbol });
+    items.push({ path: topPath, start_line, end_line, symbol, index });
   } else if (hasRanges) {
     if (!Array.isArray(ranges) || ranges.length === 0) {
       throw codedError('VALIDATION_ERROR', 'ranges must be a non-empty array');
@@ -181,7 +206,7 @@ function normalizeReadItems({ path: topPath, start_line, end_line, symbol, paths
       if (!r || typeof itemPath !== 'string' || !itemPath.trim()) {
         throw codedError('VALIDATION_ERROR', 'Each entry in ranges must have a non-empty string path (or set top-level path)');
       }
-      items.push({ path: itemPath, start_line: r.start_line, end_line: r.end_line, symbol: r.symbol });
+      items.push({ path: itemPath, start_line: r.start_line, end_line: r.end_line, symbol: r.symbol, index: r.index });
     }
   } else {
     if (!Array.isArray(paths) || paths.length === 0) {
@@ -191,7 +216,7 @@ function normalizeReadItems({ path: topPath, start_line, end_line, symbol, paths
       if (typeof p !== 'string' || !p.trim()) {
         throw codedError('VALIDATION_ERROR', 'Each entry in paths must be a non-empty string');
       }
-      items.push({ path: p });
+      items.push({ path: p, start_line, end_line, symbol, index });
     }
   }
   if (items.length > MAX_READ_FILES_BATCH) {
@@ -209,17 +234,24 @@ function extractReadSummaryItems(a, m) {
         path: r?.path || a.path,
         startLine: r?.start_line,
         endLine: r?.end_line,
-        ranged: r?.start_line != null || r?.end_line != null || r?.symbol != null
+        ranged: r?.start_line != null || r?.end_line != null || r?.symbol != null || r?.index != null
       }))
       .filter(x => x.path);
   }
-  if (Array.isArray(a.paths)) return a.paths.map(p => ({ path: p }));
+  if (Array.isArray(a.paths)) {
+    return a.paths.map(p => ({
+      path: p,
+      startLine: a.start_line,
+      endLine: a.end_line,
+      ranged: a.start_line != null || a.end_line != null || a.symbol != null || a.index != null
+    }));
+  }
   if (a.path) {
     return [{
       path: a.path,
       startLine: m.startLine ?? a.start_line,
       endLine: m.endLine ?? a.end_line,
-      ranged: !!(m.ranged || a.start_line != null || a.end_line != null || a.symbol != null)
+      ranged: !!(m.ranged || a.start_line != null || a.end_line != null || a.symbol != null || a.index != null)
     }];
   }
   return [];
@@ -229,30 +261,29 @@ const tools = [
   {
     name: 'read_files',
     friendlyName: 'Read Files',
-    summary: 'Read one or more UTF-8 text files, line ranges, or symbols.',
+    summary: 'Read one or more UTF-8 text files, line ranges, pages, or symbols.',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     formatSummary(a, m, { fileNameOf }) {
       const items = extractReadSummaryItems(a, m);
       if (items.length === 1) {
         const it = items[0];
         const p = fileNameOf(it.path || '(unknown)');
-        const ranged = it.ranged !== false && (it.ranged === true || it.startLine != null || it.endLine != null);
-        if (ranged && (it.startLine != null || it.endLine != null)) {
+        if (it.mode !== 'skeleton' && (it.startLine != null || it.endLine != null)) {
           const s = it.startLine ?? 1;
-          const e = it.endLine ?? m.totalLines ?? 'end';
+          const e = it.endLine ?? it.totalLines ?? m.totalLines ?? 'end';
           return `Read ${p} #${s} - #${e}`;
         }
         return `Read ${p}`;
       }
       const parts = items.slice(0, 3).map(it => {
-        const ranged = it.ranged !== false && (it.ranged === true || it.startLine != null || it.endLine != null);
-        return fileNameOf(it.path) + (ranged && it.startLine != null && it.endLine != null ? ` #${it.startLine} - #${it.endLine}` : '');
+        const hasRange = it.mode !== 'skeleton' && it.startLine != null && it.endLine != null;
+        return fileNameOf(it.path) + (hasRange ? ` #${it.startLine} - #${it.endLine}` : '');
       });
       const more = items.length > 3 ? `, +${items.length - 3} more` : '';
       return `Read ${items.length} file${items.length === 1 ? '' : 's'}${parts.length ? ' : ' + parts.join(', ') + more : ''}`;
     },
     category: 'File Read',
-    description: 'Read UTF-8 text files in N|line format. Pass path (with optional start_line/end_line or symbol), paths: [...] (up to 20 files), or ranges: [{ path?, start_line?, end_line?, symbol? }] (up to 20 slices; top-level path is default).',
+    description: 'Read UTF-8 text files in N|line format. Pass path (with optional start_line/end_line, index page, or symbol), paths: [...] (up to 20 files; may combine with start_line/end_line, index, or symbol), or ranges: [{ path?, start_line?, end_line?, index?, symbol? }] (up to 20 slices; top-level path is default).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -263,36 +294,42 @@ const tools = [
         },
         start_line: {
           type: 'number',
-          description: '1-based start line (inclusive, with path).'
+          description: '1-based start line (inclusive, with path or paths).'
         },
         end_line: {
           type: 'number',
-          description: '1-based end line (inclusive, >= start_line, with path).'
+          description: '1-based end line (inclusive, >= start_line, with path or paths).'
+        },
+        index: {
+          type: 'integer',
+          minimum: 1,
+          description: '1-based page index for sequential chunked reading (page size matches the un-ranged cap: 350 lines default, 200 in Economy; e.g. index=2 reads lines 351-700). Mutually exclusive with start_line, end_line, and symbol.'
         },
         symbol: {
           type: 'string',
           minLength: 1,
-          description: 'Symbol name (function/class/heading) resolved via file_outline (mutually exclusive with start_line/end_line).'
+          description: 'Symbol name (function/class/heading) resolved via file_outline (mutually exclusive with start_line/end_line/index).'
         },
         paths: {
           type: 'array',
           minItems: 1,
           maxItems: MAX_READ_FILES_BATCH,
           items: { type: 'string', minLength: 1 },
-          description: 'Up to 20 relative file paths to read (exclusive with path/ranges).'
+          description: 'Up to 20 relative file paths to read (exclusive with path/ranges; may combine with start_line/end_line, index, or symbol).'
         },
         ranges: {
           type: 'array',
           minItems: 1,
           maxItems: MAX_READ_FILES_BATCH,
-          description: 'Up to 20 file slices to read (exclusive with paths/start_line/end_line/symbol).',
+          description: 'Up to 20 file slices to read (exclusive with paths/start_line/end_line/index/symbol).',
           items: {
             type: 'object',
             properties: {
               path: { type: 'string', minLength: 1, description: 'Relative file path (optional if top-level path is set).' },
               start_line: { type: 'number', description: '1-based start line (inclusive).' },
               end_line: { type: 'number', description: '1-based end line (inclusive).' },
-              symbol: { type: 'string', minLength: 1, description: 'Symbol name via file_outline (exclusive with start_line/end_line).' }
+              index: { type: 'integer', minimum: 1, description: '1-based page index (350 lines default / 200 Economy; exclusive with start_line/end_line/symbol).' },
+              symbol: { type: 'string', minLength: 1, description: 'Symbol name via file_outline (exclusive with start_line/end_line/index).' }
             }
           }
         },
@@ -319,6 +356,9 @@ const tools = [
       const optCfg = typeof deps.getOptimizerConfig === 'function' ? deps.getOptimizerConfig() : null;
       const isEconomy = optCfg?.budgetMode === 'economy';
       const isFullMode = optCfg?.budgetMode === 'full';
+      const singleFullCap = isEconomy ? 12000 : 25000;
+      const singleFullLines = isEconomy ? 200 : 350;
+      const pageSize = singleFullLines;
       const useRereadDedup = !forceFlag && !!(optCfg && optCfg.rereadDedup) && !!(ctx && ctx.sessionId && deps.readDedup);
       const fileCache = new Map();
       const state = { totalBytes: 0 };
@@ -341,18 +381,30 @@ const tools = [
           deps.pathGuard.assertNotSensitive(abs);
           const rel = deps.pathGuard.relOf(abs);
           const cached = await loadCachedTextFile(abs, rel, fileCache, state, { checkCumulative: !isSingle, rawPath: item.path }, deps);
-          const { start, end, ranged, pastEof, matchedSymbol } = resolveSliceBounds(cached, item);
+          const { start, end, ranged, pastEof, matchedSymbol, pageIndex, totalPages } = resolveSliceBounds(cached, item, pageSize);
 
           successCount++;
           readPaths.push(rel);
-          const metaObj = { path: rel, startLine: start, endLine: end, ranged, ...(readMode === 'skeleton' ? { mode: 'skeleton' } : {}), ...(matchedSymbol ? { symbol: matchedSymbol } : {}) };
+          const metaObj = {
+            path: rel,
+            startLine: start,
+            endLine: end,
+            totalLines: cached.total,
+            ranged,
+            ...(pageIndex != null ? { pageIndex, totalPages } : {}),
+            ...(readMode === 'skeleton' ? { mode: 'skeleton' } : {}),
+            ...(matchedSymbol ? { symbol: matchedSymbol } : {})
+          };
           fileMetas.push(metaObj);
 
           if (pastEof) {
+            const eofReason = pageIndex != null
+              ? `requested page index ${pageIndex} (start_line ${start}) is past end of file; ${totalPages} page${totalPages === 1 ? '' : 's'} total`
+              : `requested start_line ${start} is past end of file`;
             const block = isSingle
-              ? `File: ${rel} (${cached.total} lines — requested start_line ${start} is past end of file)`
-              : `===== ${rel} (${cached.total} lines — requested start_line ${start} is past end of file) =====`;
-            entries.push({ kind: 'fixed', block, fullLen: block.length, total: cached.total, ranged, matchedSym: matchedSymbol, metaObj });
+              ? `File: ${rel} (${cached.total} lines — ${eofReason})`
+              : `===== ${rel} (${cached.total} lines — ${eofReason}) =====`;
+            entries.push({ kind: 'fixed', block, fullLen: block.length, total: cached.total, ranged, matchedSym: matchedSymbol, pageIndex, totalPages, metaObj });
             continue;
           }
 
@@ -372,7 +424,10 @@ const tools = [
             });
             if (dedupHit.hit) {
               const lineCount = dedupHit.lineCount || Math.max(1, end - start + 1);
-              const stub = `[Unchanged since call #${dedupHit.prevCallId} (${rel}, lines ${start}-${end}, ${lineCount} lines). Pass force: true to re-read full content.]`;
+              if (readMode !== 'skeleton') {
+                metaObj.endLine = Math.min(end, start + lineCount - 1);
+              }
+              const stub = `[Unchanged since call #${dedupHit.prevCallId} (${rel}, lines ${start}-${metaObj.endLine}, ${lineCount} lines). Pass force: true to re-read full content.]`;
               const block = isSingle ? stub : `===== ${rel} (unchanged) =====\n${stub}`;
               if (dedupHit.savedChars > block.length) {
                 savedDedupRawChars += dedupHit.savedChars;
@@ -437,8 +492,10 @@ const tools = [
             end,
             ranged,
             matchedSym: matchedSymbol,
+            pageIndex,
+            totalPages,
             metaObj,
-            fullLen: 64 + rel.length + bodyLen,
+            fullLen: (pageIndex != null ? 160 : 64) + rel.length + bodyLen,
             block: ''
           });
         } catch (e) {
@@ -452,8 +509,6 @@ const tools = [
       }
 
       const singleEntry = isSingle ? entries[0] : null;
-      const singleFullCap = isEconomy ? 12000 : 25000;
-      const singleFullLines = isEconomy ? 200 : 350;
       const rangedCap = isEconomy ? 30000 : 60000;
       const rangedLines = isEconomy ? 500 : 1000;
       const totalChars = isSingle ? (singleEntry.ranged ? rangedCap : singleFullCap) : rangedCap;
@@ -469,9 +524,11 @@ const tools = [
           if (entry.block.length > share) entry.block = safePrefix(entry.block, share);
           return entry.block.length;
         }
-        const { rel, lines, total, start, end, ranged, matchedSym, metaObj } = entry;
+        const { rel, lines, total, start, end, ranged, matchedSym, pageIndex, totalPages, metaObj } = entry;
         const symPrefix = matchedSym ? `symbol ${matchedSym}, ` : '';
         const symPart = matchedSym ? `, symbol ${matchedSym}` : '';
+        const pagePrefix = pageIndex != null ? `page ${pageIndex}/${totalPages}, ` : '';
+        const pagePart = pageIndex != null ? `, page ${pageIndex}/${totalPages}` : '';
         const { block, actualEnd } = formatBudgetedLineSlice({
           lines,
           start,
@@ -481,22 +538,35 @@ const tools = [
           buildBlock: (outLines, endLn, fileChars, isCapped) => {
             if (isSingle) {
               const hdr = (ranged || isCapped)
-                ? `File: ${rel} (${symPrefix}lines ${start}-${endLn} of ${total})`
+                ? `File: ${rel} (${symPrefix}${pagePrefix}lines ${start}-${endLn} of ${total})`
                 : `File: ${rel} (${total} lines)`;
-              const ftr = !isCapped
-                ? ''
-                : (ranged
-                  ? `\n\n[Showing lines ${start}-${endLn} of ${total} (capped at ${maxLines} lines / ${(totalChars / 1000).toFixed(0)} KB). Pass start_line=${endLn + 1} to continue.]`
-                  : `\n\n[Showing lines ${start}-${endLn} of ${total}. Pass start_line/end_line to read more, or use file_outline / search_files to jump to a specific symbol.]`);
+              let ftr = '';
+              if (isCapped) {
+                if (ranged) {
+                  ftr = `\n\n[Showing lines ${start}-${endLn} of ${total} (capped at ${maxLines} lines / ${(totalChars / 1000).toFixed(0)} KB). Pass start_line=${endLn + 1} to continue.]`;
+                } else {
+                  const nextHint = (endLn === pageSize && endLn < total)
+                    ? `Pass index=2 (or start_line=${endLn + 1})`
+                    : `Pass start_line=${endLn + 1}`;
+                  ftr = `\n\n[Showing lines ${start}-${endLn} of ${total}. ${nextHint} to read more, or use file_outline / search_files to jump to a specific symbol.]`;
+                }
+              } else if (pageIndex != null && endLn < total) {
+                ftr = `\n\n[Showing page ${pageIndex}/${totalPages} (lines ${start}-${endLn} of ${total}). Pass index=${pageIndex + 1} to read the next page.]`;
+              }
               return `${hdr}\n\n${outLines.join('\n')}${ftr}`;
             }
-            const label = (ranged || isCapped) ? ` (lines ${start}-${endLn} of ${total}${symPart})` : ` (${total} lines)`;
-            const note = isCapped ? `\n[truncated at ${formatBytesShort(fileChars)} — use read_files with start_line=${endLn + 1}]` : '';
+            const label = (ranged || isCapped) ? ` (lines ${start}-${endLn} of ${total}${symPart}${pagePart})` : ` (${total} lines)`;
+            let note = '';
+            if (isCapped) {
+              note = `\n[truncated at ${formatBytesShort(fileChars)} — use read_files with start_line=${endLn + 1}]`;
+            } else if (pageIndex != null && endLn < total) {
+              note = `\n[page ${pageIndex}/${totalPages} — pass index=${pageIndex + 1} for next page]`;
+            }
             return `===== ${rel}${label} =====\n${outLines.join('\n')}${note}`;
           },
           buildEmptyTruncated: () => isSingle
-            ? `File: ${rel} (${symPrefix}lines ${start}-${start} of ${total})\n\n[truncated — pass start_line=${start} to continue]`
-            : `===== ${rel} (lines ${start}-${start} of ${total}${symPart}) =====\n[truncated — use read_files with start_line=${start}]`
+            ? `File: ${rel} (${symPrefix}${pagePrefix}lines ${start}-${start} of ${total})\n\n[truncated — pass start_line=${start} to continue]`
+            : `===== ${rel} (lines ${start}-${start} of ${total}${symPart}${pagePart}) =====\n[truncated — use read_files with start_line=${start}]`
         });
         metaObj.endLine = actualEnd;
         entry.block = block;
@@ -534,6 +604,7 @@ const tools = [
             endLine: fm.endLine,
             totalLines: singleEntry.total,
             ranged: fm.ranged,
+            ...(fm.pageIndex != null ? { pageIndex: fm.pageIndex, totalPages: fm.totalPages } : {}),
             ...(readMode === 'skeleton' ? { mode: 'skeleton' } : {}),
             ...(fm.deduplicated ? { deduplicated: true } : {}),
             ...(fm.symbol ? { symbol: fm.symbol } : {}),
