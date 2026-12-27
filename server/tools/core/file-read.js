@@ -472,7 +472,7 @@ const tools = [
           }
 
           let effLines = cached.lines;
-          if (!rawFlag && !isFullMode && !ranged) {
+          if (!rawFlag && !isFullMode && !hasExplicitEnd) {
             const folded = foldLongLines(cached.lines, { maxLineLen: 600 });
             if (folded.foldedChars > 0) {
               effLines = folded.lines;
@@ -517,7 +517,7 @@ const tools = [
       const rangedCap = isEconomy ? 30000 : 60000;
       const rangedLines = isEconomy ? 500 : 1000;
       const useExpandedRangeCap = !!(singleEntry && singleEntry.hasExplicitEnd);
-      const totalChars = isSingle ? (singleEntry && singleEntry.ranged ? rangedCap : singleFullCap) : rangedCap;
+      const totalChars = isSingle ? (useExpandedRangeCap ? rangedCap : singleFullCap) : rangedCap;
       const maxLines = isSingle ? (useExpandedRangeCap ? rangedLines : singleFullLines) : Infinity;
       const header = (!isSingle && failedCount > 0 && successCount > 0)
         ? `read_files: ${successCount} succeeded, ${failedCount} failed (see [error] entries below)\n\n`

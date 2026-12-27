@@ -549,7 +549,12 @@ function maybeNotifyDashboardAlerts(d){
       n.onclick = () => {
         try { if (typeof window !== 'undefined') window.focus(); } catch {}
         if (req.workspaceId && req.workspaceId !== selectedWorkspaceId && typeof openWorkspace === 'function') {
-          openWorkspace(req.workspaceId);
+          openWorkspace(req.workspaceId, 'security');
+        } else if (typeof setWorkspaceTab === 'function') {
+          setWorkspaceTab('security');
+        }
+        if (typeof openOAuthDrawer === 'function') {
+          try { openOAuthDrawer(); } catch {}
         }
         try { n.close(); } catch {}
       };
@@ -569,6 +574,7 @@ function maybeNotifyDashboardAlerts(d){
         });
         n.onclick = () => {
           try { if (typeof window !== 'undefined') window.focus(); } catch {}
+          if (typeof setWorkspaceTab === 'function') setWorkspaceTab('mcp');
           try { n.close(); } catch {}
         };
       } catch {}
@@ -587,6 +593,7 @@ function maybeNotifyDashboardAlerts(d){
         });
         n.onclick = () => {
           try { if (typeof window !== 'undefined') window.focus(); } catch {}
+          if (typeof setWorkspaceTab === 'function') setWorkspaceTab('mcp');
           try { n.close(); } catch {}
         };
       } catch {}
@@ -1525,9 +1532,9 @@ if (typeof document !== 'undefined') {
   window.addEventListener('pagehide', () => stopDashboardEvents());
   window.addEventListener('beforeunload', () => stopDashboardEvents());
 
-  const callDetailBodyEl = document.getElementById('callDetailBody');
-  if (callDetailBodyEl) {
-    callDetailBodyEl.addEventListener('scroll', (e) => {
+  const attachSplitDiffScrollSync = (rootEl) => {
+    if (!rootEl) return;
+    rootEl.addEventListener('scroll', (e) => {
       const col = e.target;
       if (!col || !col.classList || !col.classList.contains('diff-split-col')) return;
       const split = col.parentElement;
@@ -1535,15 +1542,25 @@ if (typeof document !== 'undefined') {
       const cols = split.querySelectorAll('.diff-split-col');
       if (cols.length !== 2) return;
       const other = cols[0] === col ? cols[1] : cols[0];
-      if (!other || other.scrollLeft === col.scrollLeft) return;
+      if (!other) return;
+      const syncX = other.scrollLeft !== col.scrollLeft;
+      const syncY = other.scrollTop !== col.scrollTop;
+      if (!syncX && !syncY) return;
       split._syncingScroll = true;
-      other.scrollLeft = col.scrollLeft;
+      if (syncX) other.scrollLeft = col.scrollLeft;
+      if (syncY) other.scrollTop = col.scrollTop;
       if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => { split._syncingScroll = false; });
       } else {
         split._syncingScroll = false;
       }
     }, true);
+  };
+  const callDetailBodyEl = document.getElementById('callDetailBody');
+  const changedFilesDetailBodyEl = document.getElementById('changedFilesDetailBody');
+  attachSplitDiffScrollSync(callDetailBodyEl);
+  attachSplitDiffScrollSync(changedFilesDetailBodyEl);
+  if (callDetailBodyEl) {
     callDetailBodyEl.addEventListener('toggle', (e) => {
       const card = e.target;
       if (!card || !card.classList || !card.classList.contains('batch-step-card')) return;

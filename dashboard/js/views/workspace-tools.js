@@ -1296,10 +1296,12 @@ function renderDispatchEditor(d){
     (toolMeta.summary ? '<div class="dispatch-head-desc">' + esc(toolMeta.summary) + '</div>' : '') +
     bannerHtml;
 
+  const actionBar = document.getElementById('dispatchActionBar');
   const stopBtn = document.getElementById('dispatchStopBtn');
   const outEl = document.getElementById('dispatchOutputPane');
   if (runBtn) runBtn.disabled = !!dispatchRunning || isForbiddenManual;
-  if (stopBtn) stopBtn.hidden = !dispatchRunning;
+  if (stopBtn) stopBtn.hidden = !dispatchRunning || dispatchMode === 'output';
+  if (actionBar) actionBar.hidden = dispatchMode === 'output';
   if (argsEl) argsEl.hidden = dispatchMode === 'output';
   if (outEl) outEl.hidden = dispatchMode !== 'output';
   if (dispatchMode === 'output') return;
@@ -1449,7 +1451,7 @@ function renderDispatchPanel(d, opts){
       presetsBar.hidden = false;
       presetsBar.innerHTML = '<span class="dispatch-presets-lbl">Presets</span>' +
         presetNames.slice(0, 12).map(name =>
-          '<button type="button" class="dispatch-preset-chip" data-dispatch-preset="' + esc(name) + '" title="Load run_preset(' + esc(name) + ')">' + esc(name) + '</button>'
+          '<button type="button" class="dispatch-preset-chip" data-dispatch-preset="' + esc(name) + '"' + (dispatchRunning ? ' disabled' : '') + ' title="Load run_preset(' + esc(name) + ')">' + esc(name) + '</button>'
         ).join('');
     } else {
       presetsBar.hidden = true;
@@ -1463,6 +1465,7 @@ function renderDispatchPanel(d, opts){
     d.disableShell,
     d.profilesSummary?.activeProfileId || '',
     dispatchSelectedTool,
+    !!dispatchRunning,
     presetNames,
     tools.map(t => [t.name, !!t.disabled, !!t.profileBlocked, !!t.policyHidden])
   ]);

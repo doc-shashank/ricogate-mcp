@@ -315,6 +315,7 @@ function createMcpRouter({
         const hasBatch = exposedTools.some(t => t.name === 'batch');
         const protocolRules = [
           'Read files (read_files) before editing; use symbol or ranges for targeted reads',
+          'Unique filenames (or minimal parent suffixes) can be passed directly to read/edit/LSP tools without full paths (write_files and move_file require explicit paths)',
           'Use edit_files with 2–3 context lines for existing files (write_files requires overwrite: true for existing files)',
           hasBatchRead
             ? 'Use batch_read for parallel read-only exploration; use batch when combining mutations'

@@ -425,6 +425,52 @@ function createGitChangedFilesTracker({
           return { ...res, gitIgnored: true };
         }
 
+        // Check whether this path is the destination of a staged/unstaged rename
+        let renameSrcRepoRel = '';
+        const stRes = await runGitCommandAsync(
+          gitCtx.gitBin,
+          ['status', '--porcelain=v1', '-z', '-uall', '--', gitCtx.scopeArg],
+          gitCtx.gitRoot
+        );
+        if (stRes.ok && stRes.stdout) {
+          const targetKey = normRelKey(repoRel);
+          for (const e of parsePorcelainZ(stRes.stdout)) {
+            if ((e.x === 'R' || e.y === 'R') && e.srcPath && normRelKey(e.dstPath) === targetKey) {
+              renameSrcRepoRel = e.srcPath;
+              break;
+            }
+          }
+        }
+
+        if (renameSrcRepoRel) {
+          const resetRes = await runGitCommandAsync(
+            gitCtx.gitBin,
+            ['reset', 'HEAD', '--', repoRel, renameSrcRepoRel],
+            gitCtx.gitRoot
+          );
+          if (!resetRes.ok) {
+            await runGitCommandAsync(gitCtx.gitBin, ['rm', '--cached', '--force', '--', repoRel], gitCtx.gitRoot);
+          }
+          const coSrc = await runGitCommandAsync(
+            gitCtx.gitBin,
+            ['checkout', 'HEAD', '--', renameSrcRepoRel],
+            gitCtx.gitRoot
+          );
+          if (!coSrc.ok) {
+            throw new HttpError(400, `Git revert failed: ${coSrc.stderr.trim() || 'unable to restore renamed source from HEAD'}`);
+          }
+          try {
+            await fs.promises.unlink(abs);
+          } catch (err) {
+            if (!err || err.code !== 'ENOENT') {
+              throw new HttpError(400, `Could not remove renamed destination file: ${err?.message || err}`);
+            }
+          }
+          invalidate();
+          await refreshAsync({ notify: false });
+          return { rel, reverted: true, source: 'git', revertedToHead: true, restoredFromRename: renameSrcRepoRel };
+        }
+
         const inHead = await runGitCommandAsync(
           gitCtx.gitBin,
           ['cat-file', '-e', `HEAD:${repoRel}`],
@@ -440,7 +486,10 @@ function createGitChangedFilesTracker({
             throw new HttpError(400, `Git revert failed: ${co.stderr.trim() || 'unable to checkout HEAD'}`);
           }
         } else {
-          await runGitCommandAsync(gitCtx.gitBin, ['reset', 'HEAD', '--', repoRel], gitCtx.gitRoot);
+          const resetRes = await runGitCommandAsync(gitCtx.gitBin, ['reset', 'HEAD', '--', repoRel], gitCtx.gitRoot);
+          if (!resetRes.ok) {
+            await runGitCommandAsync(gitCtx.gitBin, ['rm', '--cached', '--force', '--', repoRel], gitCtx.gitRoot);
+          }
           try {
             await fs.promises.unlink(abs);
           } catch (err) {

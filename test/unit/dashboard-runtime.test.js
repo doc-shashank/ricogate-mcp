@@ -2405,4 +2405,132 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     optHtml = app.document.getElementById('backendOptimizerBody').innerHTML;
     assert.match(optHtml, /optRtkCustomPathInput/);
   });
+
+  it('drives Dispatch Output pill + single-flight Stop abort, unified Workspace Switcher SVG icons, and disk-aware Backend Remove actions', async (t) => {
+    let resolveDispatch = null;
+    const dashPayload = sampleDashboardPayload({
+      workspaces: [
+        { id: 'default', name: 'Default Workspace', isDefault: true, project: '/proj/a', tunnelMode: 'cloudflare', tunnelExposed: true, inFlightCalls: 0, pendingOAuthCount: 0 },
+        { id: 'ws_2', name: 'API Service', isDefault: false, project: '/proj/b', rootMissing: true, tunnelMode: 'funnel', tunnelExposed: false, inFlightCalls: 0, pendingOAuthCount: 1 }
+      ],
+      effectivePresets: { test: { command: 'npm test' } },
+      allTools: [
+        { name: 'project_summary', friendlyName: 'Project Summary', summary: 'Summarize project', category: 'File Read', params: [] },
+        { name: 'read_files', friendlyName: 'Read Files', summary: 'Read files', category: 'File Read', params: [{ name: 'path', type: 'string', required: true }] }
+      ]
+    });
+    const backendStatus = {
+      success: true,
+      workspaceId: 'default',
+      services: {
+        binaries: {
+          rg: { id: 'rg', label: 'ripgrep (rg)', installed: true, source: 'system', path: '/usr/bin/rg', customPath: '' }
+        },
+        cloudflared: {
+          installed: true,
+          managedInstalled: true,
+          path: '/home/.ricogate-mcp/bin/cloudflared',
+          sizeBytes: 36 * 1024 * 1024,
+          active: false
+        },
+        webProvider: { provider: 'builtin', effectiveProvider: 'builtin', workspaceOverride: 'inherit', hasApiKey: false, customUrl: '', timeoutMs: 15000 }
+      },
+      lsp: {
+        limits: { maxServers: 4, idleTimeoutMinutes: 10, maxMemoryMb: 512 },
+        detectedLanguages: ['typescript'],
+        servers: [
+          {
+            id: 'typescript', name: 'TypeScript / JS', detected: true, enabled: false, running: false,
+            binaryPath: '/usr/bin/typescript-language-server', binarySource: 'system', managedInstalled: true,
+            canInstall: true, installState: { installing: false, progress: '' }
+          }
+        ]
+      },
+      optimizer: {
+        global: {
+          budgetMode: 'balanced',
+          builtinCompactor: { enabled: true, collapseCr: true, foldRepeats: true, compactTests: true, compactLintBuild: true, stripWebChrome: true },
+          rtk: { enabled: false, customPath: '', scope: 'shell_and_presets' },
+          rereadDedup: null
+        },
+        workspace: { budgetMode: 'inherit', builtinCompactorEnabled: null, rtkEnabled: null, rtkScope: 'inherit', rtkCustomPath: '', rereadDedup: null },
+        effective: {
+          budgetMode: 'balanced',
+          builtinCompactor: { enabled: true },
+          rtk: { enabled: false, customPath: '', scope: 'shell_and_presets' },
+          rereadDedup: false
+        },
+        rtkProbe: { installed: true, source: 'system', path: '/usr/bin/rtk', managedInstalled: true, managedPath: '/home/.ricogate-mcp/bin/rtk/rtk', version: '0.2.0', error: '' },
+        rtkInstall: { installing: false, progress: '', error: '' },
+        savings: { savedTokens: 0, savingsPct: 0, savingsBySource: {} }
+      }
+    };
+
+    const app = loadDashboardApp({
+      fetchHandler: (url, opts) => {
+        if (url.startsWith('/api/dashboard')) return { status: 200, json: dashPayload };
+        if (url.startsWith('/api/backends/status')) return { status: 200, json: backendStatus };
+        if (url.startsWith('/api/dispatch')) {
+          return new Promise((resolve, reject) => {
+            resolveDispatch = resolve;
+            if (opts && opts.signal) {
+              opts.signal.addEventListener('abort', () => {
+                const err = new Error('Aborted');
+                err.name = 'AbortError';
+                reject(err);
+              });
+            }
+          });
+        }
+        return { status: 200, json: { success: true } };
+      }
+    });
+    t.after(() => app.destroy());
+    await app.flush();
+
+    // 1) Workspace Switcher: unified trigger opens menu with SVG tunnel icons and warning SVG (no Unicode ⚠)
+    app.eval('openWorkspaceSwitcher()');
+    const menuHtml = app.document.getElementById('wsSwitcherMenu').innerHTML;
+    assert.match(menuHtml, /ws-switcher-missing-ico[\s\S]*<svg/);
+    assert.equal(menuHtml.includes('⚠'), false, 'Missing-folder warning must use vector SVG, not Unicode glyph');
+    assert.match(menuHtml, /Cloudflare/);
+    assert.match(menuHtml, /Tailscale/);
+    app.eval('closeWorkspaceSwitcher()');
+
+    // 2) Dispatch Output pill, single-flight lock, single Stop button (action bar hidden on Output), and Stop abort
+    app.eval("setWorkspaceTab('tool-calls'); setToolCallsSection('dispatch')");
+    await app.flush();
+    app.eval("selectDispatchTool('project_summary')");
+    const runPromise = app.eval('runManualDispatch()');
+    await app.flush();
+
+    assert.equal(app.eval('dispatchRunning'), true);
+    assert.equal(app.eval('dispatchMode'), 'output');
+    assert.equal(app.document.getElementById('dispatchActionBar').hidden, true, 'Action bar must hide on Output tab so Stop button is not duplicated');
+    const outHtml = app.document.getElementById('dispatchOutputPane').innerHTML;
+    assert.match(outHtml, /Running project_summary/);
+    assert.match(outHtml, /stopManualDispatch\(\)/);
+    assert.match(app.document.getElementById('dispatchToolList').innerHTML, /is-locked-running/);
+
+    app.eval('stopManualDispatch()');
+    await runPromise;
+    await app.flush();
+    assert.equal(app.eval('dispatchRunning'), false);
+    assert.match(app.document.getElementById('dispatchOutputPane').innerHTML, /STOPPED/);
+    assert.match(app.document.getElementById('dispatchOutputPane').innerHTML, /Stopped by user/);
+    void resolveDispatch;
+
+    // 3) Backend disk-aware Remove buttons visible even when system PATH overrides managed installs
+    app.eval("setWorkspaceTab('backend'); setBackendSection('services')");
+    await app.flush();
+    assert.match(app.document.getElementById('backendServicesBody').innerHTML, /uninstallManagedCloudflared/);
+
+    app.eval("setBackendSection('lsp')");
+    await app.flush();
+    assert.match(app.document.getElementById('backendLspBody').innerHTML, /uninstallManagedLsp\('typescript'/);
+
+    app.eval("setBackendSection('optimizer')");
+    await app.flush();
+    assert.match(app.document.getElementById('backendOptimizerBody').innerHTML, /uninstallRtkBackend/);
+  });
 });

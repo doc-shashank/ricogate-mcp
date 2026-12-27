@@ -21,7 +21,7 @@ function buildWindowsToastScript(title, body) {
     `$xml = New-Object Windows.Data.Xml.Dom.XmlDocument`,
     `$xml.LoadXml('<toast><visual><binding template="ToastText02"><text id="1">${xmlTitle}</text><text id="2">${xmlBody}</text></binding></visual></toast>')`,
     `$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)`,
-    `$appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'`,
+    `$appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'`,
     `[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)`
   ].join('; ');
 }
