@@ -100,7 +100,14 @@ const tools = [
           'Language Server (LSP) support is not initialized for this workspace.'
         );
       }
-      return await deps.lsp.queryToolActionAsync(args, ctx?.signal || null);
+      let effectiveArgs = args;
+      if (args && typeof args.path === 'string' && args.path.trim() && deps.filenameIndex) {
+        const resolvedPath = await deps.filenameIndex.resolveShortPathAsync(args.path, { signal: ctx?.signal });
+        if (resolvedPath !== args.path) {
+          effectiveArgs = { ...args, path: resolvedPath };
+        }
+      }
+      return await deps.lsp.queryToolActionAsync(effectiveArgs, ctx?.signal || null);
     }
   }
 ];

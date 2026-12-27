@@ -368,11 +368,16 @@
       </div>
 
       <div class="ws-topbar-right">
+        <button type="button" id="topbarNotifyBtn" class="topbar-notify-btn" style="display:none;" aria-label="Browser notifications" title="Enable browser alerts for approvals and tunnel drops" onclick="requestDashboardNotifications()">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </button>
         <div class="topbar-ws-switcher" id="topbarWsSwitcher">
           <div class="topbar-ws-pill" id="topbarWsBadge">
-            <span class="status-dot"></span>
-            <button type="button" id="statusLine" class="topbar-ws-name" aria-haspopup="menu" aria-expanded="false" onclick="handleTopbarWorkspaceClick(event)" ondblclick="startInlineWorkspaceRename()">INITIALIZING...</button>
-            <svg class="topbar-ws-chevron" id="wsSwitcherChevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            <button type="button" id="wsSwitcherTrigger" class="topbar-ws-trigger" aria-haspopup="menu" aria-expanded="false" onclick="handleTopbarWorkspaceClick(event)">
+              <span class="status-dot"></span>
+              <span id="statusLine" class="topbar-ws-name">INITIALIZING...</span>
+              <svg class="topbar-ws-chevron" id="wsSwitcherChevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
             <button type="button" id="wsInlineRenameBtn" class="topbar-ws-rename-btn" style="display:none;" aria-label="Rename workspace" title="Rename workspace" onclick="event.stopPropagation(); startInlineWorkspaceRename()">
               <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
             </button>
@@ -674,9 +679,6 @@
                 <div class="changes-split">
                   <aside class="changes-sidebar">
                     <div class="changes-sidebar-top">
-                      <div class="changes-sidebar-head">
-                        <span class="card-title">Changed Files <span class="muted mono" id="changedFilesCount">(0)</span></span>
-                      </div>
                       <div class="search-input-wrap dispatch-search-wrap">
                         <input type="search" id="changedFilesSearch" class="calls-search dispatch-search-input" placeholder="Filter changed files…" oninput="setChangedFilesSearch(this.value)">
                         <button type="button" id="changedFilesSearchClearBtn" class="search-clear-btn" aria-label="Clear changed files filter" title="Clear filter" style="display:none;" onclick="clearChangedFilesSearch()">
@@ -830,11 +832,14 @@
                     <div class="dispatch-tool-header" id="dispatchToolHeader"></div>
                     <div class="dispatch-main-scroll scroll-box scroll-no-x edge-scroll-flush" id="dispatchMainScroll">
                       <div class="dispatch-args-pane" id="dispatchArgsPane"></div>
-                      <div class="dispatch-action-bar">
+                      <div class="dispatch-action-bar" id="dispatchActionBar">
                         <div class="dispatch-action-left">
                           <span class="dispatch-shortcut-hint muted">Profile restrictions auto-overridden · Workspace policies still apply · <kbd>Ctrl+Enter</kbd></span>
                         </div>
-                        <button type="button" class="btn btn-primary dispatch-run-btn" id="dispatchRunBtn" onclick="runManualDispatch(this)">Run Tool</button>
+                        <div class="dispatch-action-right">
+                          <button type="button" class="btn btn-danger-ghost dispatch-stop-btn" id="dispatchStopBtn" hidden onclick="stopManualDispatch()">Stop</button>
+                          <button type="button" class="btn btn-primary dispatch-run-btn" id="dispatchRunBtn" onclick="runManualDispatch(this)">Run Tool</button>
+                        </div>
                       </div>
                       <div class="dispatch-output-pane" id="dispatchOutputPane"></div>
                     </div>

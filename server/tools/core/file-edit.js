@@ -87,7 +87,10 @@ const tools = [
       const fileGroups = new Map();
       for (let i = 0; i < edits.length; i++) {
         const it = edits[i];
-        const rawItemPath = it.path !== undefined ? it.path : defaultPath;
+        const rawInputPath = it.path !== undefined ? it.path : defaultPath;
+        const rawItemPath = (deps.filenameIndex && typeof rawInputPath === 'string')
+          ? await deps.filenameIndex.resolveShortPathAsync(rawInputPath, { signal: ctx?.signal })
+          : rawInputPath;
         const { abs, rel } = deps.fs.resolveWritePath(rawItemPath, ctx.allowShellScope, `Edit #${i + 1} path`);
         const key = canonPathKey(abs);
         let grp = fileGroups.get(key);

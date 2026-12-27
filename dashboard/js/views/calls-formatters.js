@@ -1344,7 +1344,7 @@ function isToolResultSuppressed(d){
   return false;
 }
 
-function renderTechnicalDetailsFooter(d, opts){
+function buildTechnicalDetailsInnerHtml(d, opts){
   if (!d || typeof d !== 'object') return '';
   const o = (opts && typeof opts === 'object') ? opts : {};
   const metaItems = [];
@@ -1367,7 +1367,14 @@ function renderTechnicalDetailsFooter(d, opts){
     inner += '<div class="tech-detail-block">' +
       '<div class="detail-head-row"><div class="k">Raw JSON arguments</div>' +
       '<button type="button" class="copy-mini" data-copy-textarea="1">Copy</button></div>' +
-      '<div class="v">' + textareaRowMarkup(prettyJson(d.args || ''), { wrap: false }) + '</div>' +
+      '<div class="v">' + textareaRowMarkup(prettyJson(d.args || '{}'), { wrap: false }) + '</div>' +
+      '</div>';
+  }
+  if (o.rawError) {
+    inner += '<div class="tech-detail-block">' +
+      '<div class="detail-head-row"><div class="k">Raw error</div>' +
+      '<button type="button" class="copy-mini" data-copy-textarea="1">Copy</button></div>' +
+      '<div class="v">' + textareaRowMarkup(o.rawError, { wrap: true, variant: 'err' }) + '</div>' +
       '</div>';
   }
   if (o.rawResponse) {
@@ -1377,6 +1384,21 @@ function renderTechnicalDetailsFooter(d, opts){
       '<div class="v">' + textareaRowMarkup(o.rawResponse, { wrap: true }) + '</div>' +
       '</div>';
   }
+  return inner;
+}
+
+function renderTechnicalDetailsPanel(d, opts){
+  const inner = buildTechnicalDetailsInnerHtml(d, opts);
+  if (!inner) return '<div class="muted" style="font-size:12.5px;">No technical details recorded for this call.</div>';
+  return '<div class="tech-details-panel" data-tech-details-panel="1">' +
+    '<div class="tech-details-panel-title">Technical Details</div>' +
+    inner +
+    '</div>';
+}
+
+function renderTechnicalDetailsFooter(d, opts){
+  const o = (opts && typeof opts === 'object') ? opts : {};
+  const inner = buildTechnicalDetailsInnerHtml(d, o);
   if (!inner) return '';
   return '<details class="raw-json tech-details"' + (o.open ? ' open' : '') + '>' +
     '<summary>Technical details</summary>' +

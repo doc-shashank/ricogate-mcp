@@ -208,7 +208,10 @@ function renderChangedFilesList(d, opts){
   if (!changedFilesHydrated) changedFilesHydrated = true;
 
   if (!files.length) {
-    listEl.innerHTML = '<div class="dispatch-list-empty muted">No modified files in this session yet.</div>';
+    const emptyMsg = d.changedFilesMode === 'git'
+      ? 'Working tree clean — no uncommitted changes.'
+      : 'No modified files in this session yet.';
+    listEl.innerHTML = '<div class="dispatch-list-empty muted">' + emptyMsg + '</div>';
     if (typeof syncScrollFades === 'function') syncScrollFades(listEl);
     return;
   }
@@ -231,17 +234,24 @@ function renderChangedFilesList(d, opts){
     const slashIdx = displayRel.lastIndexOf('/');
     const baseName = slashIdx >= 0 ? displayRel.slice(slashIdx + 1) : (rawRel.split('/').pop() || rawRel);
     const dirPart = slashIdx >= 0 ? displayRel.slice(0, slashIdx) : '';
+    const fallbackSub = f.callCount > 1
+      ? (f.callCount + ' edits')
+      : (f.latestCallId ? ('call #' + f.latestCallId) : (f.gitTracked ? 'git' : 'untracked'));
     const subLabel = f.kind === 'move' && f.srcRel && f.dstRel
       ? ('from ' + f.srcRel)
-      : (dirPart || (f.callCount > 1 ? (f.callCount + ' edits') : ('call #' + f.latestCallId)));
+      : (dirPart || fallbackSub);
     const fileIco = typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(rawRel, 18) : toolIconSvg('edit_files');
     const shimmerCls = newlyTouched.has(rawRel) ? ' cf-row-shimmer' : '';
+    const ignoredBadge = f.gitIgnored
+      ? '<span class="cf-gitignored-badge" title="Ignored by .gitignore (tracked via MCP session snapshot)">gitignored</span>'
+      : '';
     return '<button type="button" class="dispatch-tool-item cf-list-item' + (isSel ? ' is-selected' : '') + (f.reverted ? ' is-reverted' : '') + shimmerCls + '" data-cf-select="' + esc(rawRel) + '" title="' + esc(rawRel) + '">' +
       fileIco +
       '<span class="dispatch-tool-item-text">' +
         '<span class="dispatch-tool-item-name">' + esc(baseName) + '</span>' +
         '<span class="dispatch-tool-item-raw mono">' + esc(subLabel) + '</span>' +
       '</span>' +
+      ignoredBadge +
       '<span class="cf-status-badge ' + st.cls + '">' + esc(st.label) + '</span>' +
     '</button>';
   };
@@ -274,12 +284,17 @@ function renderChangedFilesEmptyDetail(){
   const hdr = document.getElementById('changedFilesDetailHeader');
   const body = document.getElementById('changedFilesDetailBody');
   const scroll = document.getElementById('changedFilesDetailScroll');
+  const isGitMode = lastDashboard?.changedFilesMode === 'git';
   if (hdr) {
-    hdr.innerHTML = '<div class="dispatch-head-row"><div class="dispatch-head-title"><strong>Session Rollback Ledger</strong></div></div>' +
-      '<div class="dispatch-head-desc">Files created, edited, moved, or deleted during this workspace session appear here with full diffs and 1-click rollback.</div>';
+    hdr.innerHTML = '<div class="dispatch-head-row"><div class="dispatch-head-title"><strong>' + (isGitMode ? 'Git Working Tree Changes' : 'Session Rollback Ledger') + '</strong></div></div>' +
+      '<div class="dispatch-head-desc">' + (isGitMode
+        ? 'Uncommitted workspace changes (plus gitignored MCP edits) appear here with diffs and rollback to HEAD.'
+        : 'Files created, edited, moved, or deleted during this workspace session appear here with full diffs and 1-click rollback.') + '</div>';
   }
   if (body) {
-    body.innerHTML = '<div class="cf-empty-state muted">No files have been modified in this workspace session yet.</div>';
+    body.innerHTML = '<div class="cf-empty-state muted">' + (isGitMode
+      ? 'Working tree clean — no uncommitted changes.'
+      : 'No files have been modified in this workspace session yet.') + '</div>';
   }
   if (scroll && typeof syncScrollFades === 'function') syncScrollFades(scroll);
 }
@@ -296,7 +311,7 @@ async function loadChangedFileDetail(relPath, opts){
   }
   const files = Array.isArray(lastDashboard?.changedFiles) ? lastDashboard.changedFiles : [];
   const metaRec = files.find(f => f && f.rel === relPath) || null;
-  const targetKey = JSON.stringify([relPath, metaRec?.status || '', metaRec?.canRevert ? 1 : 0, metaRec?.latestCallId || 0, metaRec?.callCount || 0]);
+  const targetKey = JSON.stringify([relPath, metaRec?.status || '', metaRec?.canRevert ? 1 : 0, metaRec?.latestCallId || 0, metaRec?.callCount || 0, metaRec?.gitIgnored ? 1 : 0]);
   if (!(opts && opts.force) && targetKey === changedFilesLastRenderedKey) return;
   changedFilesLastRenderedKey = targetKey;
 
@@ -321,12 +336,16 @@ async function loadChangedFileDetail(relPath, opts){
     const actionHtml = d.canRevert
       ? '<button type="button" class="btn btn-danger-ghost call-head-revert-btn" data-cf-revert="' + esc(fullRel) + '">Revert File</button>'
       : '<span class="pill info call-head-rev-badge">Reverted</span>';
+    const detailIgnoredBadge = (d.gitIgnored || metaRec?.gitIgnored)
+      ? '<span class="cf-gitignored-badge" title="Ignored by .gitignore (diff &amp; revert use MCP session snapshot)">gitignored</span>'
+      : '';
     if (hdr) {
       hdr.innerHTML =
         '<div class="dispatch-head-row">' +
           '<div class="dispatch-head-title">' +
             (typeof fileTypeIconSvg === 'function' ? fileTypeIconSvg(fullRel, 19) : toolIconSvg('edit_files')) +
             '<strong class="cf-detail-title mono" title="' + esc(fullRel) + '">' + esc(baseName) + '</strong>' +
+            detailIgnoredBadge +
           '</div>' +
           '<div class="cf-detail-head-actions">' + actionHtml + '</div>' +
         '</div>';
@@ -400,7 +419,7 @@ function renderChangedFilesCard(d, opts){
       : (activeCnt === files.length ? '(' + files.length + ')' : '(' + activeCnt + '/' + files.length + ')');
   }
 
-  const filesSig = JSON.stringify(files.map(f => [f.rel, f.status, f.canRevert ? 1 : 0, f.callCount, f.latestCallId]));
+  const filesSig = JSON.stringify(files.map(f => [f.rel, f.status, f.canRevert ? 1 : 0, f.callCount, f.latestCallId, f.gitIgnored ? 1 : 0, d.changedFilesMode || '']));
   if (changedFilesAwaitingReturnTick) {
     changedFilesAwaitingReturnTick = false;
     if (changedFilesHydrated && filesSig !== changedFilesLastRenderedSig && !changedFilesIsReloading) {
@@ -453,14 +472,24 @@ async function revertChangedFile(relPath, btn, force){
     const files = Array.isArray(lastDashboard?.changedFiles) ? lastDashboard.changedFiles : [];
     const rec = files.find(f => f && f.rel === relPath) || null;
     const isCreated = rec && rec.status === 'created';
+    const isGitReset = lastDashboard?.changedFilesMode === 'git' && !(rec && rec.gitIgnored);
+    const isGitTracked = isGitReset && rec && rec.gitTracked !== false && !isCreated;
     const baseName = String(relPath).split('/').pop() || String(relPath);
     const okConfirm = await openConfirmModal({
-      title: 'Revert File Changes?',
-      body: isCreated
-        ? ('Revert "' + baseName + '" (' + relPath + ')? This file was created during this session and will be removed from disk.')
-        : ('Revert all tracked session edits to "' + baseName + '" (' + relPath + ') and restore its pre-session contents?'),
-      warning: 'This overwrites the current file on disk and cannot be undone from the dashboard.',
-      confirmLabel: 'Revert File',
+      title: isGitReset ? (isGitTracked ? 'Revert File to HEAD?' : 'Delete Untracked File?') : 'Revert File Changes?',
+      body: isGitReset
+        ? (isGitTracked
+          ? ('Reset "' + baseName + '" (' + relPath + ') back to Git HEAD?')
+          : ('Remove untracked file "' + baseName + '" (' + relPath + ') from disk?'))
+        : (isCreated
+          ? ('Revert "' + baseName + '" (' + relPath + ')? This file was created during this session and will be removed from disk.')
+          : ('Revert all tracked session edits to "' + baseName + '" (' + relPath + ') and restore its pre-session contents?')),
+      warning: isGitReset
+        ? (isGitTracked
+          ? 'This discards ALL uncommitted changes to this file (including local and IDE edits) and restores HEAD.'
+          : 'This permanently deletes the untracked file from disk.')
+        : 'This overwrites the current file on disk and cannot be undone from the dashboard.',
+      confirmLabel: isGitReset ? (isGitTracked ? 'Revert to HEAD' : 'Delete File') : 'Revert File',
       variant: 'danger'
     });
     if (!okConfirm) return;
@@ -522,9 +551,32 @@ function formatCompactTokens(n){
 }
 
 function setContextFootprintSession(sessionId){
-  contextFootprintSelectedSession = String(sessionId || 'all') || 'all';
+  contextFootprintSelectedSession = String(sessionId || 'latest') || 'latest';
   prevContextFootprintKey = '';
   if (lastDashboard) renderContextFootprint(lastDashboard);
+}
+
+async function startNewContextFootprintChat(btn){
+  if (btn) btn.disabled = true;
+  try {
+    const targetSession = (contextFootprintSelectedSession !== 'all' && contextFootprintSelectedSession !== 'latest')
+      ? contextFootprintSelectedSession
+      : null;
+    const res = await apiFetch('/api/context-footprint/new-chat', {
+      method: 'POST',
+      json: { workspaceId: selectedWorkspaceId, sessionId: targetSession }
+    });
+    const out = await res.json();
+    if (!res.ok || !out.success) throw new Error(out.error || 'Could not start a new chat segment');
+    contextFootprintSelectedSession = 'latest';
+    prevContextFootprintKey = '';
+    showToast(out.reset ? 'Archived previous chat — tracking fresh token window' : 'Ready to track next chat', 'ok');
+    if (typeof tick === 'function') await tick();
+  } catch (e) {
+    showToast(e.message, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function renderContextFootprint(d){
@@ -541,9 +593,10 @@ function renderContextFootprint(d){
   const aggregate = (fp.aggregate && typeof fp.aggregate === 'object')
     ? fp.aggregate
     : { totalTokens: 0, initTokens: 0, toolsListTokens: 0, latestToolsListTokens: 0, toolsListCount: 0, toolRequestTokens: 0, toolResponseTokens: 0, toolCallCount: 0, promptsResourcesTokens: 0, topTools: [] };
+  const latestSession = sessions.find(s => s && !s.archivedSegment) || sessions[0] || null;
 
-  if (contextFootprintSelectedSession !== 'all' && !sessions.some(s => s && s.sessionId === contextFootprintSelectedSession)) {
-    contextFootprintSelectedSession = 'all';
+  if (contextFootprintSelectedSession !== 'all' && contextFootprintSelectedSession !== 'latest' && !sessions.some(s => s && s.sessionId === contextFootprintSelectedSession)) {
+    contextFootprintSelectedSession = 'latest';
   }
 
   const nextKey = contextFootprintSelectedSession + '|' + JSON.stringify([aggregate, sessions]);
@@ -552,14 +605,17 @@ function renderContextFootprint(d){
 
   const activeData = contextFootprintSelectedSession === 'all'
     ? aggregate
-    : (sessions.find(s => s && s.sessionId === contextFootprintSelectedSession) || aggregate);
+    : (contextFootprintSelectedSession === 'latest'
+      ? (latestSession || aggregate)
+      : (sessions.find(s => s && s.sessionId === contextFootprintSelectedSession) || latestSession || aggregate));
 
   if (pickerEl) {
     if (sessions.length) {
-      const options = [{
-        value: 'all',
-        label: 'Workspace Total (' + formatCompactTokens(aggregate.totalTokens) + ' tok)'
-      }].concat(sessions.map(s => {
+      const latestTokLabel = latestSession ? (' (' + formatCompactTokens(latestSession.totalTokens) + ' tok)') : '';
+      const options = [
+        { value: 'latest', label: 'Latest Session' + latestTokLabel },
+        { value: 'all', label: 'Workspace Total (' + formatCompactTokens(aggregate.totalTokens) + ' tok)' }
+      ].concat(sessions.map(s => {
         const who = s.clientName || (s.provider && s.provider !== 'mcp' ? s.provider : 'MCP');
         const dot = s.active ? '● ' : '';
         return {
@@ -567,14 +623,19 @@ function renderContextFootprint(d){
           label: dot + who + ' · ' + s.shortId + ' (' + formatCompactTokens(s.totalTokens) + ' tok)'
         };
       }));
-      pickerEl.innerHTML = renderAppDropdownHtml({
-        id: 'contextFootprintSessionSelect',
-        value: contextFootprintSelectedSession,
-        options,
-        ariaLabel: 'Select MCP Session',
-        compact: true,
-        onchange: 'setContextFootprintSession(this.value)'
-      });
+      const canStartNewChat = sessions.some(s => s && !s.archivedSegment && Number(s.totalTokens) > 0);
+      pickerEl.innerHTML =
+        renderAppDropdownHtml({
+          id: 'contextFootprintSessionSelect',
+          value: contextFootprintSelectedSession,
+          options,
+          ariaLabel: 'Select MCP Session',
+          compact: true,
+          onchange: 'setContextFootprintSession(this.value)'
+        }) +
+        (canStartNewChat
+          ? '<button type="button" class="btn cfp-new-chat-btn" title="Archive current chat tokens and start a fresh window" onclick="startNewContextFootprintChat(this)">New Chat</button>'
+          : '');
     } else {
       pickerEl.innerHTML = '';
     }
@@ -1033,10 +1094,17 @@ function clearDispatchToolSearch(){
 }
 
 function selectDispatchTool(toolName, presetArgs){
+  if (dispatchRunning && toolName !== dispatchSelectedTool) {
+    showToast('Wait for "' + (dispatchRunningTool || dispatchSelectedTool) + '" to finish or click Stop first.', 'warn');
+    return;
+  }
   const d = lastDashboard;
   const toolMeta = getDispatchToolMeta(toolName, d);
   if (!toolMeta) return;
   dispatchSelectedTool = toolMeta.name;
+  if (dispatchMode === 'output') {
+    dispatchMode = dispatchLastInputMode || 'form';
+  }
   if (presetArgs && typeof presetArgs === 'object' && !Array.isArray(presetArgs)) {
     dispatchFormValues = formValuesFromArgsObj(toolMeta, presetArgs);
     dispatchRawJson = JSON.stringify(presetArgs, null, 2);
@@ -1055,16 +1123,16 @@ function selectDispatchTool(toolName, presetArgs){
 }
 
 function setDispatchMode(mode){
-  const next = mode === 'json' ? 'json' : 'form';
+  const next = mode === 'json' ? 'json' : (mode === 'output' ? 'output' : 'form');
   if (next === dispatchMode) return;
   const d = lastDashboard;
   const toolMeta = getDispatchToolMeta(dispatchSelectedTool, d);
-  if (next === 'json' && toolMeta) {
+  if (next === 'json' && dispatchMode === 'form' && toolMeta) {
     try {
       const built = buildDispatchArgsFromForm(toolMeta, dispatchFormValues);
       dispatchRawJson = JSON.stringify(built, null, 2);
     } catch {}
-  } else if (next === 'form' && toolMeta) {
+  } else if (next === 'form' && dispatchMode === 'json' && toolMeta) {
     try {
       const parsed = JSON.parse(dispatchRawJson || '{}');
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -1072,6 +1140,7 @@ function setDispatchMode(mode){
       }
     } catch {}
   }
+  if (next === 'form' || next === 'json') dispatchLastInputMode = next;
   dispatchMode = next;
   if (typeof document !== 'undefined') {
     document.querySelectorAll('#dispatchModeSwitch .term-filter').forEach(b => {
@@ -1079,6 +1148,7 @@ function setDispatchMode(mode){
     });
   }
   renderDispatchEditor(d);
+  renderDispatchOutput();
 }
 
 function updateDispatchFormField(paramName, value){
@@ -1124,6 +1194,7 @@ function openCallInDispatch(toolName, rawArgsStr){
   // If args contain complex nested structures, default to JSON mode for lossless editing
   const hasComplex = Object.values(parsed).some(v => v && typeof v === 'object');
   dispatchMode = hasComplex ? 'json' : 'form';
+  dispatchLastInputMode = dispatchMode;
   renderDispatchPanel(d, { forceEditor: true });
 }
 
@@ -1168,7 +1239,8 @@ function renderDispatchToolList(d){
       const statusDot = lock.locked
         ? '<span class="dispatch-lock-dot" aria-label="Restricted"></span>'
         : (lock.profileOverride ? '<span class="dispatch-override-dot" aria-label="Profile override"></span>' : '');
-      html += '<button type="button" class="dispatch-tool-item' + (isSel ? ' is-selected' : '') + (lock.locked ? ' is-locked' : '') + '" data-dispatch-tool="' + esc(t.name) + '" title="' + esc(itemTitle) + '">' +
+      const lockedByRun = dispatchRunning && !isSel;
+      html += '<button type="button" class="dispatch-tool-item' + (isSel ? ' is-selected' : '') + (lock.locked ? ' is-locked' : '') + (lockedByRun ? ' is-locked-running' : '') + '" data-dispatch-tool="' + esc(t.name) + '"' + (lockedByRun ? ' disabled' : '') + ' title="' + esc(lockedByRun ? ('Running ' + (dispatchRunningTool || dispatchSelectedTool) + '…') : itemTitle) + '">' +
         toolIconSvg(t.name) +
         '<span class="dispatch-tool-item-text">' +
           '<span class="dispatch-tool-item-name">' + esc(label) + '</span>' +
@@ -1218,12 +1290,19 @@ function renderDispatchEditor(d){
       '<div class="dispatch-mode-switch" id="dispatchModeSwitch">' +
         '<button type="button" class="term-filter' + (dispatchMode === 'form' ? ' active' : '') + '" data-dispatch-mode="form" onclick="setDispatchMode(\'form\')">Form</button>' +
         '<button type="button" class="term-filter' + (dispatchMode === 'json' ? ' active' : '') + '" data-dispatch-mode="json" onclick="setDispatchMode(\'json\')">JSON</button>' +
+        '<button type="button" class="term-filter' + (dispatchMode === 'output' ? ' active' : '') + '" data-dispatch-mode="output" onclick="setDispatchMode(\'output\')">Output' + (dispatchRunning ? ' •' : '') + '</button>' +
       '</div>' +
     '</div>' +
     (toolMeta.summary ? '<div class="dispatch-head-desc">' + esc(toolMeta.summary) + '</div>' : '') +
     bannerHtml;
 
+  const stopBtn = document.getElementById('dispatchStopBtn');
+  const outEl = document.getElementById('dispatchOutputPane');
   if (runBtn) runBtn.disabled = !!dispatchRunning || isForbiddenManual;
+  if (stopBtn) stopBtn.hidden = !dispatchRunning;
+  if (argsEl) argsEl.hidden = dispatchMode === 'output';
+  if (outEl) outEl.hidden = dispatchMode !== 'output';
+  if (dispatchMode === 'output') return;
 
   if (dispatchMode === 'json') {
     argsEl.innerHTML =
@@ -1307,13 +1386,23 @@ function renderDispatchOutput(){
   if (typeof document === 'undefined') return;
   const outEl = document.getElementById('dispatchOutputPane');
   if (!outEl) return;
+  outEl.hidden = dispatchMode !== 'output';
   if (dispatchRunning) {
-    outEl.innerHTML = '<div class="dispatch-out-status"><span class="pill run">' + spinnerIconSvg() + '<span>Running ' + esc(dispatchSelectedTool) + '…</span></span></div>';
+    const elapsed = dispatchStartedAt > 0 ? formatDurationShort(Date.now() - dispatchStartedAt) : '0ms';
+    outEl.innerHTML =
+      '<div class="dispatch-out-head">' +
+        '<div class="dispatch-out-status">' +
+          '<span class="pill run">' + spinnerIconSvg() + '<span>Running ' + esc(dispatchRunningTool || dispatchSelectedTool) + '…</span></span>' +
+          '<span class="mono muted" id="dispatchRunElapsed">' + esc(elapsed) + '</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-danger-ghost dispatch-out-btn" onclick="stopManualDispatch()">Stop</button>' +
+      '</div>' +
+      '<div class="dispatch-out-empty muted">Tool execution is in progress. Switching tools is locked until this call finishes or is stopped.</div>';
     return;
   }
   const r = dispatchLastResult;
   if (!r) {
-    outEl.innerHTML = '<div class="dispatch-out-empty muted">Output will appear here. Dispatched calls obey active workspace policies, appear in Recent Calls, and record 1-click Undo snapshots.</div>';
+    outEl.innerHTML = '<div class="dispatch-out-empty muted">Output will appear here after you run a tool. Dispatched calls obey active workspace policies, appear in Recent Calls, and record 1-click Undo snapshots.</div>';
     return;
   }
   const statusPill = r.ok
@@ -1389,6 +1478,13 @@ function renderDispatchPanel(d, opts){
   }
 }
 
+function stopManualDispatch(){
+  if (!dispatchRunning) return;
+  if (dispatchAbortController) {
+    try { dispatchAbortController.abort(); } catch {}
+  }
+}
+
 async function runManualDispatch(btn){
   if (dispatchRunning) return;
   const d = lastDashboard;
@@ -1405,14 +1501,17 @@ async function runManualDispatch(btn){
       ms: 0,
       error: 'set_project cannot be run manually from Dispatch.'
     };
+    dispatchMode = 'output';
+    renderDispatchEditor(d);
     renderDispatchOutput();
     showToast('set_project cannot be run manually from Dispatch.', 'err');
     return;
   }
 
+  const inputMode = (dispatchMode === 'form' || dispatchMode === 'json') ? dispatchMode : (dispatchLastInputMode || 'form');
   let argsObj = {};
   try {
-    if (dispatchMode === 'json') {
+    if (inputMode === 'json') {
       const rawEl = typeof document !== 'undefined' ? document.getElementById('dispatchJsonInput') : null;
       const raw = rawEl ? rawEl.value : dispatchRawJson;
       dispatchRawJson = raw;
@@ -1429,17 +1528,33 @@ async function runManualDispatch(btn){
     }
   } catch (e) {
     dispatchLastResult = { ok: false, tool: toolMeta.name, code: 'INVALID_ARGS', ms: 0, error: e.message };
+    dispatchMode = 'output';
+    renderDispatchEditor(d);
     renderDispatchOutput();
     showToast(e.message, 'err');
     return;
   }
 
   dispatchRunning = true;
+  dispatchRunningTool = toolMeta.name;
+  dispatchStartedAt = Date.now();
+  dispatchMode = 'output';
+  dispatchAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  if (dispatchElapsedTimer) { clearInterval(dispatchElapsedTimer); dispatchElapsedTimer = null; }
+  if (typeof setInterval === 'function') {
+    dispatchElapsedTimer = setInterval(() => {
+      const el = typeof document !== 'undefined' ? document.getElementById('dispatchRunElapsed') : null;
+      if (el && dispatchStartedAt > 0) el.textContent = formatDurationShort(Date.now() - dispatchStartedAt);
+    }, 250);
+  }
   if (btn) btn.disabled = true;
+  renderDispatchToolList(d);
+  renderDispatchEditor(d);
   renderDispatchOutput();
   try {
     const res = await apiFetch('/api/dispatch', {
       method: 'POST',
+      signal: dispatchAbortController ? dispatchAbortController.signal : undefined,
       json: {
         tool: toolMeta.name,
         arguments: argsObj,
@@ -1464,11 +1579,28 @@ async function runManualDispatch(btn){
     }
     if (typeof tick === 'function') tick();
   } catch (e) {
-    dispatchLastResult = { ok: false, tool: toolMeta.name, code: 'NETWORK_ERROR', ms: 0, error: e.message };
-    showToast('Dispatch failed: ' + e.message, 'err');
+    if (e && e.name === 'AbortError') {
+      dispatchLastResult = {
+        ok: false,
+        tool: toolMeta.name,
+        code: 'STOPPED',
+        ms: Math.max(0, Date.now() - dispatchStartedAt),
+        error: 'Stopped by user.'
+      };
+      showToast('Stopped ' + toolMeta.name, 'info');
+    } else {
+      dispatchLastResult = { ok: false, tool: toolMeta.name, code: 'NETWORK_ERROR', ms: 0, error: e.message };
+      showToast('Dispatch failed: ' + e.message, 'err');
+    }
   } finally {
+    if (dispatchElapsedTimer) { clearInterval(dispatchElapsedTimer); dispatchElapsedTimer = null; }
+    dispatchAbortController = null;
     dispatchRunning = false;
+    dispatchRunningTool = '';
+    dispatchStartedAt = 0;
     if (btn) btn.disabled = false;
+    renderDispatchToolList(lastDashboard || d);
+    renderDispatchEditor(lastDashboard || d);
     renderDispatchOutput();
   }
 }

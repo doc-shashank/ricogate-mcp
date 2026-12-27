@@ -19,6 +19,17 @@ function getManagedDir(ricogateMcpHome, langId) {
   return path.join(ricogateMcpHome, 'lsp', String(langId || '').toLowerCase());
 }
 
+async function hasManagedFilesAsync(ricogateMcpHome, spec) {
+  if (!ricogateMcpHome || !spec || !spec.id) return false;
+  const dir = getManagedDir(ricogateMcpHome, spec.id);
+  try {
+    const entries = await fs.promises.readdir(dir);
+    return entries.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function findManagedBinaryAsync(ricogateMcpHome, spec) {
   if (!spec || !spec.installStrategy) return '';
   const dir = getManagedDir(ricogateMcpHome, spec.id);
@@ -329,6 +340,7 @@ function createLspInstaller({ ricogateMcpHome, backendStore, onLog = () => {}, s
     getInstallState,
     installAsync,
     uninstallAsync,
+    hasManagedFilesAsync: (spec) => hasManagedFilesAsync(ricogateMcpHome, spec),
     findManagedBinaryAsync: (spec) => findManagedBinaryAsync(ricogateMcpHome, spec),
     resolveLspBinaryAsync: (spec, projectRoot) => resolveLspBinaryAsync(ricogateMcpHome, backendStore, spec, projectRoot)
   };
@@ -336,6 +348,7 @@ function createLspInstaller({ ricogateMcpHome, backendStore, onLog = () => {}, s
 
 module.exports = {
   getManagedDir,
+  hasManagedFilesAsync,
   findManagedBinaryAsync,
   resolveLspBinaryAsync,
   createLspInstaller

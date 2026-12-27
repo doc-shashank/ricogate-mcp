@@ -22,6 +22,7 @@ async function handleBackendsAdminRoute(req, res, url, ctx) {
     getBackendStore,
     getLspManager,
     getRtkInstaller,
+    getTunnel,
     ricogateMcpHome = '',
     getWorkspaceManager,
     resolveAdminWorkspace,
@@ -80,6 +81,10 @@ async function handleBackendsAdminRoute(req, res, url, ctx) {
     ]);
     const pub = backendStore.getPublicState();
     const effWeb = getEffectiveWebProvider(backendStore, ws);
+    const tunnel = typeof getTunnel === 'function' ? getTunnel() : null;
+    const cloudflared = tunnel && typeof tunnel.getManagedCloudflaredStatus === 'function'
+      ? tunnel.getManagedCloudflaredStatus()
+      : { managedInstalled: false, path: '', sizeBytes: 0, active: false };
     sendJson(res, 200, {
       success: true,
       workspaceId: ws.id,
@@ -88,6 +93,7 @@ async function handleBackendsAdminRoute(req, res, url, ctx) {
       workspaceOverrides: ws.backendOverrides || { binaries: {}, webProvider: 'inherit' },
       services: {
         binaries,
+        cloudflared,
         webProvider: {
           ...pub.services.webProvider,
           effectiveProvider: effWeb.provider,
@@ -399,6 +405,24 @@ async function handleBackendsAdminRoute(req, res, url, ctx) {
     try {
       const result = await rtkInstaller.uninstallAsync();
       clearBinaryLookupCache();
+      sendJson(res, 200, { success: true, ...result });
+    } catch (err) {
+      const code = err instanceof HttpError ? err.statusCode : 400;
+      sendJson(res, code, { success: false, error: err.message });
+    }
+    return true;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/backends/cloudflared/uninstall') {
+    const tunnel = typeof getTunnel === 'function' ? getTunnel() : null;
+    if (!tunnel || typeof tunnel.uninstallManagedCloudflaredAsync !== 'function') {
+      sendJson(res, 501, { success: false, error: 'Cloudflared uninstall is not available' });
+      return true;
+    }
+    try {
+      const result = await tunnel.uninstallManagedCloudflaredAsync();
+      clearBinaryLookupCache();
+      scheduleDashboardPush('backends');
       sendJson(res, 200, { success: true, ...result });
     } catch (err) {
       const code = err instanceof HttpError ? err.statusCode : 400;

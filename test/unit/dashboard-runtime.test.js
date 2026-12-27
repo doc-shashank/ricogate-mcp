@@ -1345,11 +1345,12 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.match(headActions.innerHTML, /call-head-revert-btn[^>]*>Revert</);
     assert.equal(headMeta.innerHTML, '');
 
-    const bodyHtml601 = body.innerHTML;
-    const techIdx = bodyHtml601.indexOf('<details class="raw-json tech-details"');
-    assert.ok(techIdx > 0, 'Expected collapsed Technical details footer');
-    const mainBody = bodyHtml601.slice(0, techIdx);
-    const techBody = bodyHtml601.slice(techIdx);
+    // Technical button sits between Re-run and Revert; default Friendly view hides technical details cleanly
+    const actionsHtml601 = headActions.innerHTML;
+    assert.ok(actionsHtml601.indexOf('call-head-rerun-btn') < actionsHtml601.indexOf('call-head-tech-btn'));
+    assert.ok(actionsHtml601.indexOf('call-head-tech-btn') < actionsHtml601.indexOf('call-head-revert-btn'));
+    const mainBody = body.innerHTML;
+    assert.equal(mainBody.includes('tech-details-panel'), false);
     assert.equal(mainBody.includes('Undo / Snapshot'), false);
     assert.equal(mainBody.includes('>Summary<'), false);
     assert.equal(mainBody.includes('>Time<'), false);
@@ -1359,11 +1360,20 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.match(mainBody, /edit-diff-card-view/);
     assert.match(mainBody, /edit-diff-file-strip/);
     assert.match(mainBody, /diff-block/);
+
+    // Toggling Technical replaces the whole body with full-pane Technical Details
+    app.eval('toggleCallDetailTechnicalView()');
+    assert.equal(body.classList.contains('has-flush-diff'), false);
+    const techBody = body.innerHTML;
+    assert.match(techBody, /tech-details-panel/);
+    assert.equal(techBody.includes('edit-diff-card-view'), false);
     assert.match(techBody, /undici\/6\.19\.0/);
     assert.match(techBody, /sess-601/);
     assert.match(techBody, /Raw JSON arguments/);
     assert.match(techBody, /Raw response/);
     assert.match(techBody, /Edited src\/app\.js \(1 edit applied\)/);
+    app.eval('toggleCallDetailTechnicalView()');
+    assert.equal(body.classList.contains('has-flush-diff'), true);
 
     // Call #602: tool without structured args keeps Summary as fallback and auto-sizes 2-line textarea
     await app.eval('openCallDetail(602)');
@@ -1371,6 +1381,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     assert.equal(headActions.innerHTML.includes('call-head-revert-btn'), false);
     assert.equal(headActions.innerHTML.includes('call-head-rev-badge'), false);
     assert.match(headActions.innerHTML, /call-head-rerun-btn[^>]*>Re-run</);
+    assert.match(headActions.innerHTML, /call-head-tech-btn[^>]*>Technical</);
     assert.match(body.innerHTML, />Summary<[\s\S]*Summarized workspace/);
     assert.match(body.innerHTML, /rows="2"[\s\S]*Project: demo/);
 
@@ -1378,7 +1389,7 @@ describe('dashboard/app.js runtime flows (node:vm fake DOM)', () => {
     await app.eval('openCallDetail(603)');
     await app.flush();
     assert.match(headActions.innerHTML, /call-head-rev-badge[^>]*>Reverted</);
-    assert.equal(body.innerHTML.slice(0, body.innerHTML.indexOf('tech-details')).includes('Undo / Snapshot'), false);
+    assert.equal(body.innerHTML.includes('Undo / Snapshot'), false);
   });
 
   it('drives Batch Details Upgrade interactions (per-step outputs, filters, Expand/Collapse all, and live batch step polling)', async (t) => {

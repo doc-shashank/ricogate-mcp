@@ -114,6 +114,7 @@ function createOAuthManager({
   readBody,
   pushServerLog,
   onStateChanged = () => {},
+  onPendingCreated = null,
   onOAuthRevoked = () => {},
   hasWorkspace = (id) => id === 'default',
   getWorkspaceInfo = () => null,
@@ -876,6 +877,18 @@ ${error ? `<div class="err">${escapeHtml(error)}</div>` : ''}
         });
         pushServerLog('info', 'server', `OAuth approval requested by ${client.name || parsedRedirect.host} (scope: ${scopeParsed.scope}, code ${verifyCode})`);
         try { onStateChanged('oauth'); } catch {}
+        if (typeof onPendingCreated === 'function') {
+          try {
+            onPendingCreated({
+              reqId,
+              verifyCode,
+              workspaceId: wsId,
+              workspaceName: workspaceName || wsId,
+              clientName: client.name || parsedRedirect.host,
+              scope: scopeParsed.scope
+            });
+          } catch {}
+        }
         renderAuthorizePage(res, 200, {
           reqId,
           verifyCode,

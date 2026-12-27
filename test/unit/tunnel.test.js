@@ -542,4 +542,62 @@ describe('createTunnelManager lifecycle', () => {
     mgr.acknowledgeFunnelAlert('portConflict');
     assert.equal(mgr.getProviderState('funnel').portConflict, null);
   });
+
+  it('treats empty funnel status output as unknown and debounces transient disabled misses', async (t) => {
+    const emptyParsed = parseTailscaleFunnelStatus('', 2107);
+    assert.equal(emptyParsed.known, false);
+
+    let funnelStatusJson = {
+      Web: { 'mybox.tailnet.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:2107' } } } },
+      AllowFunnel: { 'mybox.tailnet.ts.net:443': true }
+    };
+    const execFileFn = (_file, args, _opts, cb) => {
+      if (args[0] === 'funnel' && args[1] === 'status') {
+        return cb(null, JSON.stringify(funnelStatusJson), '');
+      }
+      if (args[0] === 'funnel' && args[1] === '--bg') return cb(null, '', '');
+      if (args[0] === 'status' && args[1] === '--json') {
+        return cb(null, JSON.stringify({ Self: { DNSName: 'mybox.tailnet.ts.net.' } }), '');
+      }
+      if (args[0] === 'funnel' && args.includes('off')) return cb(null, '', '');
+      return cb(new Error('unexpected args: ' + args.join(' ')));
+    };
+
+    const { mgr } = makeTunnelHarness(t, { execFileFn, env: { RICOGATE_MCP_TUNNEL: 'none' } });
+    const started = await mgr.startProvider('funnel');
+    assert.equal(started.ok, true);
+
+    // Transient empty Funnel table (e.g. daemon reload) must not disconnect on 1st or 2nd miss
+    funnelStatusJson = { Web: {}, AllowFunnel: {} };
+    const miss1 = await mgr.checkFunnelOwnership();
+    assert.equal(miss1.snatched, false);
+    assert.equal(miss1.transient, true);
+    const miss2 = await mgr.checkFunnelOwnership();
+    assert.equal(miss2.snatched, false);
+    assert.equal(miss2.transient, true);
+    assert.equal(mgr.getProviderState('funnel').active, true);
+
+    // 3rd consecutive miss confirms disabled
+    const miss3 = await mgr.checkFunnelOwnership();
+    assert.equal(miss3.snatched, true);
+    assert.equal(miss3.alert.reason, 'disabled');
+    assert.equal(mgr.getProviderState('funnel').active, false);
+  });
+
+  it('reports and uninstalls managed cloudflared binary when present on disk', async (t) => {
+    const { mgr, homeDir } = makeTunnelHarness(t, { env: { RICOGATE_MCP_TUNNEL: 'none' } });
+    assert.equal(mgr.getManagedCloudflaredStatus().managedInstalled, false);
+    const binDir = path.join(homeDir, 'bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    const cfName = process.platform === 'win32' ? 'cloudflared.exe' : 'cloudflared';
+    const cfPath = path.join(binDir, cfName);
+    fs.writeFileSync(cfPath, 'stub-binary');
+    const st = mgr.getManagedCloudflaredStatus();
+    assert.equal(st.managedInstalled, true);
+    assert.equal(st.path, cfPath);
+    const rmRes = await mgr.uninstallManagedCloudflaredAsync();
+    assert.equal(rmRes.removed, true);
+    assert.equal(fs.existsSync(cfPath), false);
+    assert.equal(mgr.getManagedCloudflaredStatus().managedInstalled, false);
+  });
 });

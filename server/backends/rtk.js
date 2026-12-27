@@ -31,6 +31,16 @@ function getManagedRtkDir(ricogateMcpHome) {
   return path.join(ricogateMcpHome, 'bin', 'rtk');
 }
 
+async function hasManagedRtkFilesAsync(ricogateMcpHome) {
+  if (!ricogateMcpHome) return false;
+  try {
+    const entries = await fs.promises.readdir(getManagedRtkDir(ricogateMcpHome));
+    return entries.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function findManagedRtkBinaryAsync(ricogateMcpHome) {
   if (!ricogateMcpHome) return '';
   const dir = getManagedRtkDir(ricogateMcpHome);
@@ -91,11 +101,17 @@ function defaultExecFileAsync(bin, args, opts) {
 
 async function probeRtkAsync({ ricogateMcpHome = '', customPath = '', projectRoot = '', execFileFn = defaultExecFileAsync } = {}) {
   const resolved = await resolveRtkBinaryAsync({ ricogateMcpHome, customPath, projectRoot });
+  const managedPath = resolved.source === 'managed'
+    ? resolved.path
+    : await findManagedRtkBinaryAsync(ricogateMcpHome);
+  const managedInstalled = Boolean(managedPath) || await hasManagedRtkFilesAsync(ricogateMcpHome);
   if (!resolved.path) {
     return {
       installed: false,
       source: resolved.source,
       path: '',
+      managedInstalled,
+      managedPath,
       version: '',
       error: resolved.source === 'custom-missing' ? `Custom RTK binary not found: ${resolved.customPath}` : ''
     };
@@ -113,6 +129,8 @@ async function probeRtkAsync({ ricogateMcpHome = '', customPath = '', projectRoo
       installed: false,
       source: resolved.source,
       path: resolved.path,
+      managedInstalled,
+      managedPath,
       version: '',
       error: firstLine || (res.err && res.err.message) || `rtk --version exited with code ${res.exitCode}`
     };
@@ -121,6 +139,8 @@ async function probeRtkAsync({ ricogateMcpHome = '', customPath = '', projectRoo
     installed: true,
     source: resolved.source,
     path: resolved.path,
+    managedInstalled,
+    managedPath,
     version: firstLine.slice(0, 100),
     error: ''
   };

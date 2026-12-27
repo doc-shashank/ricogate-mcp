@@ -332,7 +332,7 @@ describe('dashboard pure UI helper functions', () => {
       'globalMasterToken', 'globalMasterTokenToggleBtn', 'globalRotateMasterBtn', 'globalCopyMasterBtn', 'globalOAuthSummary', 'globalSeeAllOAuthBtn', 'globalRevokeAllOAuthBtn',
       'globalServerAddr', 'globalServerMode', 'restartQuickBtn', 'restartFullBtn', 'shutdownServerBtn',
       'workspaceView', 'wsTopbar', 'topbarLogoBtn',
-      'topbarWsSwitcher', 'topbarWsBadge', 'statusLine', 'wsSwitcherChevron', 'wsInlineRenameBtn', 'wsNameInput', 'wsStatusFlags', 'wsSwitcherMenu',
+      'topbarNotifyBtn', 'topbarWsSwitcher', 'topbarWsBadge', 'wsSwitcherTrigger', 'statusLine', 'wsSwitcherChevron', 'wsInlineRenameBtn', 'wsNameInput', 'wsStatusFlags', 'wsSwitcherMenu',
       'navMcp', 'navMcpWarnIcon', 'navToolCalls', 'navSecurity', 'navProfiles',
       'pageMcp', 'pageToolCalls', 'pageSecurity', 'pageProfiles',
       'errorsCell', 'profileCell', 'stActiveProfile',
@@ -341,8 +341,8 @@ describe('dashboard pure UI helper functions', () => {
       'jobsCard', 'replCard', 'telemetryCard', 'toolEfficiencyCard', 'toolEfficiencyBody', 'toolEffSort', 'toolEffSummary',
       'tcStageArea', 'tcRail', 'tcRailCalls', 'tcRailChanges', 'tcRailChangesDot', 'tcRailStats', 'tcRailJobs', 'tcRailJobsDot', 'tcRailDispatch',
       'tcStageContent', 'tcPanelCalls', 'tcPanelChanges', 'tcPanelStats', 'tcPanelJobs', 'tcJobsEmpty', 'tcPanelDispatch',
-      'changedFilesCard', 'changedFilesCount', 'changedFilesSearch', 'changedFilesList', 'changedFilesDetailHeader', 'changedFilesDetailScroll', 'changedFilesDetailBody',
-      'dispatchCard', 'dispatchPresetsBar', 'dispatchToolSearch', 'dispatchToolList', 'dispatchToolHeader', 'dispatchMainScroll', 'dispatchArgsPane', 'dispatchRunBtn', 'dispatchOutputPane',
+      'changedFilesCard', 'changedFilesSearch', 'changedFilesList', 'changedFilesDetailHeader', 'changedFilesDetailScroll', 'changedFilesDetailBody',
+      'dispatchCard', 'dispatchPresetsBar', 'dispatchToolSearch', 'dispatchToolList', 'dispatchToolHeader', 'dispatchMainScroll', 'dispatchArgsPane', 'dispatchStopBtn', 'dispatchRunBtn', 'dispatchOutputPane',
       'shellWarnCollapse', 'shellWarn',
       'callsCard', 'callsFeedView', 'callsFeedScroll', 'callsFeedLoading', 'callDetailView', 'callDetailBackBtn', 'callDetailTitle', 'callDetailHeadActions',
       'callDetailBatchToggleBtn', 'callDetailNav', 'callDetailPrevBtn', 'callDetailNextBtn', 'callDetailNavPos', 'callDetailHeaderMeta', 'callDetailBody',
@@ -374,6 +374,7 @@ describe('dashboard pure UI helper functions', () => {
     assert.equal(dom.getElementById('tcRailTransport'), null);
     assert.equal(dom.getElementById('tcPanelTransport'), null);
     assert.equal(dom.getElementById('transportCard'), null);
+    assert.equal(dom.getElementById('changedFilesCount'), null);
 
     // Security page, OAuth modal, and Release Notes wording & ordering checks
     const html = fs.readFileSync(path.join(__dirname, '..', '..', 'dashboard', 'index.html'), 'utf8');

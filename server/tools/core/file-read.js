@@ -156,6 +156,7 @@ function resolveSliceBounds(cached, item, pageSize = 350) {
   }
 
   const ranged = effStart != null || effEnd != null;
+  const hasExplicitEnd = item.end_line != null || hasSym;
   const start = parsePositiveLineNum(effStart, 1);
   const rawEnd = effEnd != null ? parsePositiveLineNum(effEnd, cached.total) : cached.total;
   if (effEnd != null && rawEnd < start) {
@@ -163,7 +164,7 @@ function resolveSliceBounds(cached, item, pageSize = 350) {
   }
   const pastEof = start > cached.total;
   const end = pastEof ? start : Math.min(cached.total, rawEnd);
-  return { start, end, ranged, pastEof, matchedSymbol, pageIndex, totalPages };
+  return { start, end, ranged, hasExplicitEnd, pastEof, matchedSymbol, pageIndex, totalPages };
 }
 
 function normalizeReadItems({ path: topPath, start_line, end_line, symbol, index, paths, ranges }) {
@@ -377,11 +378,14 @@ const tools = [
 
       for (const item of items) {
         try {
-          const abs = deps.pathGuard.resolveInProject(item.path);
+          const resolvedItemPath = deps.filenameIndex
+            ? await deps.filenameIndex.resolveShortPathAsync(item.path, { signal: ctx?.signal })
+            : item.path;
+          const abs = deps.pathGuard.resolveInProject(resolvedItemPath);
           deps.pathGuard.assertNotSensitive(abs);
           const rel = deps.pathGuard.relOf(abs);
           const cached = await loadCachedTextFile(abs, rel, fileCache, state, { checkCumulative: !isSingle, rawPath: item.path }, deps);
-          const { start, end, ranged, pastEof, matchedSymbol, pageIndex, totalPages } = resolveSliceBounds(cached, item, pageSize);
+          const { start, end, ranged, hasExplicitEnd, pastEof, matchedSymbol, pageIndex, totalPages } = resolveSliceBounds(cached, item, pageSize);
 
           successCount++;
           readPaths.push(rel);
@@ -491,6 +495,7 @@ const tools = [
             start,
             end,
             ranged,
+            hasExplicitEnd,
             matchedSym: matchedSymbol,
             pageIndex,
             totalPages,
@@ -511,8 +516,9 @@ const tools = [
       const singleEntry = isSingle ? entries[0] : null;
       const rangedCap = isEconomy ? 30000 : 60000;
       const rangedLines = isEconomy ? 500 : 1000;
-      const totalChars = isSingle ? (singleEntry.ranged ? rangedCap : singleFullCap) : rangedCap;
-      const maxLines = isSingle ? (singleEntry.ranged ? rangedLines : singleFullLines) : Infinity;
+      const useExpandedRangeCap = !!(singleEntry && singleEntry.hasExplicitEnd);
+      const totalChars = isSingle ? (singleEntry && singleEntry.ranged ? rangedCap : singleFullCap) : rangedCap;
+      const maxLines = isSingle ? (useExpandedRangeCap ? rangedLines : singleFullLines) : Infinity;
       const header = (!isSingle && failedCount > 0 && successCount > 0)
         ? `read_files: ${successCount} succeeded, ${failedCount} failed (see [error] entries below)\n\n`
         : '';
@@ -656,7 +662,10 @@ const tools = [
       const qTrim = query !== undefined ? String(query).trim() : '';
       const qNorm = qTrim.toLowerCase();
 
-      const abs = deps.pathGuard.resolveInProject(p);
+      const resolvedPath = deps.filenameIndex
+        ? await deps.filenameIndex.resolveShortPathAsync(p, { signal: _ctx?.signal })
+        : p;
+      const abs = deps.pathGuard.resolveInProject(resolvedPath);
       deps.pathGuard.assertNotSensitive(abs);
       const rel = deps.pathGuard.relOf(abs);
       let rawText;

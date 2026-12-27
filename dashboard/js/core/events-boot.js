@@ -165,14 +165,17 @@ async function tick(){
     if (pill) {
       pill.classList.toggle('is-editable', isEditableWs);
       pill.title = hasMultiWs
-        ? (isEditableWs ? 'Switch workspace (double-click to rename)' : 'Click to switch workspace')
-        : (isEditableWs ? 'Click workspace name to rename' : wsTitleLabel);
+        ? 'Click to switch workspace'
+        : (isEditableWs ? 'Click to rename workspace' : wsTitleLabel);
     }
     const statusLine = document.getElementById('statusLine');
+    const switcherTrigger = document.getElementById('wsSwitcherTrigger');
     if (statusLine && !isRenamingWorkspace) {
       statusLine.textContent = wsTitleLabel;
-      statusLine.title = hasMultiWs
-        ? (isEditableWs ? 'Click to switch workspace · double-click to rename' : 'Click to switch workspace')
+    }
+    if (switcherTrigger) {
+      switcherTrigger.title = hasMultiWs
+        ? 'Click to switch workspace'
         : (isEditableWs ? 'Click to rename workspace' : wsTitleLabel);
     }
     if (typeof syncWorkspaceSwitcherUi === 'function') syncWorkspaceSwitcherUi(d);
@@ -313,6 +316,7 @@ async function tick(){
     renderConsole(d);
     renderSecurity(d);
     renderPendingOAuth(d);
+    if (typeof maybeNotifyDashboardAlerts === 'function') maybeNotifyDashboardAlerts(d);
 
     // Background jobs
     const jobsCard = document.getElementById('jobsCard');
@@ -480,8 +484,135 @@ function stopDashboardEvents(){
   }
 }
 
+function syncNotificationButtonUi(){
+  if (typeof document === 'undefined') return;
+  const btn = document.getElementById('topbarNotifyBtn');
+  if (!btn) return;
+  if (typeof Notification === 'undefined') {
+    btn.style.display = 'none';
+    return;
+  }
+  const perm = Notification.permission;
+  btn.style.display = 'inline-flex';
+  btn.classList.toggle('is-enabled', perm === 'granted');
+  btn.title = perm === 'granted'
+    ? 'Browser notifications enabled for approvals and tunnel drops'
+    : (perm === 'denied'
+      ? 'Browser notifications are blocked in browser site settings'
+      : 'Enable browser notifications for approvals and tunnel drops');
+}
+
+async function requestDashboardNotifications(){
+  if (typeof Notification === 'undefined') {
+    showToast('Browser notifications are not supported in this browser.', 'warn');
+    return;
+  }
+  if (Notification.permission === 'granted') {
+    showToast('Browser notifications are already enabled.', 'ok');
+    syncNotificationButtonUi();
+    return;
+  }
+  if (Notification.permission === 'denied') {
+    showToast('Notifications are blocked in browser settings — allow them for this site to enable alerts.', 'warn');
+    syncNotificationButtonUi();
+    return;
+  }
+  try {
+    const res = await Notification.requestPermission();
+    syncNotificationButtonUi();
+    if (res === 'granted') {
+      showToast('Browser notifications enabled for OAuth approvals and tunnel drops.', 'ok');
+    }
+  } catch {}
+}
+
+function maybeNotifyDashboardAlerts(d){
+  if (!d || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  const isBackground = typeof document !== 'undefined' && (document.hidden || (typeof document.hasFocus === 'function' && !document.hasFocus()));
+  const oauthList = (Array.isArray(d.allPendingOAuthRequests) && d.allPendingOAuthRequests.length)
+    ? d.allPendingOAuthRequests
+    : (Array.isArray(d.pendingOAuthRequests) ? d.pendingOAuthRequests : []);
+  const liveOAuthIds = new Set(oauthList.map(r => r && r.reqId).filter(Boolean));
+  for (const id of [...notifiedOAuthReqIds]) {
+    if (!liveOAuthIds.has(id)) notifiedOAuthReqIds.delete(id);
+  }
+  for (const req of oauthList) {
+    if (!req || !req.reqId || notifiedOAuthReqIds.has(req.reqId)) continue;
+    notifiedOAuthReqIds.add(req.reqId);
+    if (!isBackground) continue;
+    try {
+      const client = req.clientName || req.redirectHost || 'MCP Client';
+      const n = new Notification('Ricogate MCP — Approval Needed (' + (req.verifyCode || '') + ')', {
+        body: client + ' is requesting access' + (req.workspaceId ? ' (' + req.workspaceId + ')' : '') + '.',
+        tag: 'rgmcp-oauth-' + req.reqId
+      });
+      n.onclick = () => {
+        try { if (typeof window !== 'undefined') window.focus(); } catch {}
+        if (req.workspaceId && req.workspaceId !== selectedWorkspaceId && typeof openWorkspace === 'function') {
+          openWorkspace(req.workspaceId);
+        }
+        try { n.close(); } catch {}
+      };
+    } catch {}
+  }
+
+  const snatched = d.tunnels && d.tunnels.funnel && d.tunnels.funnel.snatched;
+  if (snatched && snatched.id && snatched.id !== lastNotifiedFunnelSnatchedId) {
+    lastNotifiedFunnelSnatchedId = snatched.id;
+    if (isBackground) {
+      try {
+        const n = new Notification('Ricogate MCP — Tailscale Disconnected', {
+          body: snatched.reason === 'replaced'
+            ? ('Port ' + snatched.port + ' was taken over' + (snatched.replacedBy ? ' by ' + snatched.replacedBy : '') + '.')
+            : ('Tailscale Funnel on port ' + snatched.port + ' was disconnected.'),
+          tag: 'rgmcp-funnel-snatched-' + snatched.id
+        });
+        n.onclick = () => {
+          try { if (typeof window !== 'undefined') window.focus(); } catch {}
+          try { n.close(); } catch {}
+        };
+      } catch {}
+    }
+  }
+
+  const cf = d.tunnels && d.tunnels.cloudflare;
+  const cfErrKey = (cf && cf.enabled && cf.error) ? String(cf.error) : '';
+  if (cfErrKey && cfErrKey !== lastNotifiedCfErrorKey) {
+    lastNotifiedCfErrorKey = cfErrKey;
+    if (isBackground) {
+      try {
+        const n = new Notification('Ricogate MCP — Cloudflare Tunnel Error', {
+          body: cfErrKey.slice(0, 180),
+          tag: 'rgmcp-cf-error'
+        });
+        n.onclick = () => {
+          try { if (typeof window !== 'undefined') window.focus(); } catch {}
+          try { n.close(); } catch {}
+        };
+      } catch {}
+    }
+  } else if (!cfErrKey) {
+    lastNotifiedCfErrorKey = '';
+  }
+}
+
+let bgAlertPollInFlight = false;
+async function pollBackgroundAlerts(){
+  if (bgAlertPollInFlight || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  bgAlertPollInFlight = true;
+  try {
+    const res = await apiFetch(withWsQuery('/api/dashboard'));
+    if (!res.ok) return;
+    const d = await res.json();
+    maybeNotifyDashboardAlerts(d);
+  } catch {} finally {
+    bgAlertPollInFlight = false;
+  }
+}
+
 function shouldKeepSseInBackground(){
-  return !!(lastDashboard && lastDashboard.headless);
+  const notifyGranted = typeof Notification !== 'undefined' && Notification.permission === 'granted';
+  return !!(lastDashboard && lastDashboard.headless) || notifyGranted;
 }
 
 function scheduleDashboardEventsReconnect(){
@@ -557,8 +688,12 @@ async function connectDashboardEvents(){
           if (line.startsWith('event:')) evName = line.slice(6).trim();
         }
         if (evName === 'dirty') {
-          scheduleDirtyTick();
-          if (activeDrawerPoll && typeof activeDrawerPoll.poll === 'function') activeDrawerPoll.poll();
+          if (typeof document !== 'undefined' && document.hidden) {
+            pollBackgroundAlerts();
+          } else {
+            scheduleDirtyTick();
+            if (activeDrawerPoll && typeof activeDrawerPoll.poll === 'function') activeDrawerPoll.poll();
+          }
         } else if (evName === 'ready') {
           lastDirtyTickAt = Date.now();
           tick();
@@ -1424,6 +1559,7 @@ if (typeof document !== 'undefined') {
     });
   }
   if (typeof initTheme === 'function') initTheme();
+  syncNotificationButtonUi();
 
   applyViewStateToDom();
   try {

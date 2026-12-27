@@ -5,6 +5,7 @@ const path = require('path');
 
 const { HttpError, createPathGuard } = require('../security');
 const { createSnapshotStore } = require('../snapshots');
+const { createGitChangedFilesTracker } = require('../git-changed-files');
 const { createToolRegistry } = require('../tools');
 const { createSessionStore } = require('../mcp/session-store');
 const { RESULT_PREVIEW_TOOLS, createCallHistory } = require('../telemetry/call-history');
@@ -375,6 +376,13 @@ function createWorkspaceManager({
         if (ws.toolRegistry && typeof ws.toolRegistry.clearReadDedupCache === 'function') {
           ws.toolRegistry.clearReadDedupCache();
         }
+        if (ws.toolRegistry && typeof ws.toolRegistry.invalidateFilenameIndex === 'function') {
+          ws.toolRegistry.invalidateFilenameIndex();
+          if (abs) ws.toolRegistry.prewarmFilenameIndex();
+        }
+        if (ws.gitChanges && typeof ws.gitChanges.invalidate === 'function') {
+          ws.gitChanges.invalidate();
+        }
         if (profileManager) {
           try {
             const pState = typeof profileManager.getState === 'function' ? profileManager.getState() : null;
@@ -562,6 +570,9 @@ function createWorkspaceManager({
       if (ws.snapshots && typeof ws.snapshots.clearSnapshots === 'function') {
         ws.snapshots.clearSnapshots();
       }
+      if (ws.gitChanges && typeof ws.gitChanges.invalidate === 'function') {
+        ws.gitChanges.invalidate();
+      }
       pushServerLog('info', 'server', `Workspace "${ws.name}" (${ws.id}) quick restart (sessions, history and jobs cleared)`, { workspaceId: ws.id });
       scheduleDashboardPush('restart');
     };
@@ -604,6 +615,15 @@ function createWorkspaceManager({
           onLog: (level, text) => pushServerLog(level || 'info', 'server', text, { workspaceId: ws.id })
         })
       : null;
+
+    ws.gitChanges = createGitChangedFilesTracker({
+      pathGuard: ws.pathGuard,
+      snapshots: ws.snapshots,
+      getProjectRoot: () => ws.projectRoot,
+      isProtectSecrets: () => ws.protectSecrets,
+      backends: backendBridge,
+      onChanged: () => scheduleDashboardPush('changed-files')
+    });
 
     const lspBridge = lspManager
       ? {

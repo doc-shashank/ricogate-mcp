@@ -577,6 +577,9 @@ function createLspManager({
 
     const servers = await Promise.all(specs.map(async (spec) => {
       const bin = await installer.resolveLspBinaryAsync(spec, ws?.projectRoot || '');
+      const managedInstalled = bin.source === 'managed'
+        ? true
+        : (typeof installer.hasManagedFilesAsync === 'function' ? await installer.hasManagedFilesAsync(spec) : false);
       const inst = instances.get(keyOf(ws?.id || 'default', spec.id)) || null;
       const isRunning = !!(inst && inst.client && !inst.client.closed && inst.status === 'running');
       let rssMb = inst?.rssMb ?? null;
@@ -599,6 +602,7 @@ function createLspManager({
         enabled: enabledSet.has(spec.id),
         binaryPath: bin.path || '',
         binarySource: bin.source || 'missing',
+        managedInstalled,
         customPath: overrides[spec.id]?.customPath || '',
         args: overrides[spec.id]?.args || spec.defaultArgs || [],
         installState,

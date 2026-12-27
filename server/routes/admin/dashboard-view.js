@@ -185,9 +185,16 @@ function buildDashboardData(wsId = 'default', ctx) {
           ...(ws.sessions.sseSessions ? ws.sessions.sseSessions.keys() : [])
         ]))
       : { aggregate: { totalTokens: 0, initTokens: 0, toolsListTokens: 0, latestToolsListTokens: 0, toolsListCount: 0, toolRequestTokens: 0, toolResponseTokens: 0, toolCallCount: 0, promptsResourcesTokens: 0, topTools: [] }, sessions: [] },
-    changedFiles: typeof ws.snapshots.listChangedFiles === 'function'
-      ? ws.snapshots.listChangedFiles()
-      : [],
+    ...(function buildChangedFilesSection() {
+      if (ws.gitChanges && typeof ws.gitChanges.getCachedView === 'function') {
+        const v = ws.gitChanges.getCachedView();
+        return { changedFiles: v.files || [], changedFilesMode: v.mode || 'snapshot' };
+      }
+      return {
+        changedFiles: typeof ws.snapshots.listChangedFiles === 'function' ? ws.snapshots.listChangedFiles() : [],
+        changedFilesMode: 'snapshot'
+      };
+    })(),
     inFlightCalls: ws.telemetry.listInFlight().map(c => ({
       id: c.id,
       ts: c.ts,

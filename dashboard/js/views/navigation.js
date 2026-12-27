@@ -610,23 +610,25 @@ function renderWorkspaceSwitcherMenu(d){
   const list = getAvailableWorkspacesList(d);
   const checkSvg = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
   const plusSvg = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+  const warnSvg = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>';
   const itemsHtml = list.map(ws => {
     const isCur = ws.id === selectedWorkspaceId;
     const displayName = ws.name || ws.id;
     const liveCnt = Number(ws.inFlightCalls) || 0;
     const oauthCnt = Number(ws.pendingOAuthCount) || 0;
     const tunMode = ws.tunnelMode || 'none';
-    let tunTag = '<span class="ws-switcher-tag">Local</span>';
+    const tunIcon = typeof tunnelProviderIconSvg === 'function' ? tunnelProviderIconSvg(tunMode, 12) : '';
+    let tunTag = '<span class="ws-switcher-tag">' + tunIcon + '<span>Local</span></span>';
     if (tunMode === 'cloudflare' || tunMode === 'funnel') {
       const lbl = tunMode === 'funnel' ? 'Tailscale' : 'Cloudflare';
       const cls = ws.tunnelExposed ? 'ws-switcher-tag is-exposed' : 'ws-switcher-tag is-paused';
-      tunTag = '<span class="' + cls + '">' + lbl + '</span>';
+      tunTag = '<span class="' + cls + '">' + tunIcon + '<span>' + lbl + '</span></span>';
     }
     return '<button type="button" role="menuitemradio" aria-checked="' + (isCur ? 'true' : 'false') + '" class="ws-switcher-item' + (isCur ? ' is-current' : '') + '" data-ws-switch="' + esc(ws.id) + '">' +
       '<span class="ws-switcher-left">' +
         '<span class="ws-switcher-check">' + (isCur ? checkSvg : '') + '</span>' +
         (liveCnt > 0 ? '<span class="ws-tab-live-dot" title="' + liveCnt + ' call(s) running"></span>' : '') +
-        (ws.rootMissing ? '<span class="ws-tab-missing" title="Folder missing">⚠</span>' : '') +
+        (ws.rootMissing ? '<span class="ws-switcher-missing-ico" title="Folder missing">' + warnSvg + '</span>' : '') +
         '<span class="ws-switcher-name">' + esc(displayName) + '</span>' +
       '</span>' +
       '<span class="ws-switcher-meta">' +
@@ -668,7 +670,7 @@ function openWorkspaceSwitcher(){
   if (list.length <= 1) return;
   renderWorkspaceSwitcherMenu(lastDashboard);
   const menu = document.getElementById('wsSwitcherMenu');
-  const trigger = document.getElementById('statusLine');
+  const trigger = document.getElementById('wsSwitcherTrigger') || document.getElementById('statusLine');
   const pill = document.getElementById('topbarWsBadge');
   wsSwitcherOpen = true;
   if (menu) {
@@ -683,7 +685,7 @@ function closeWorkspaceSwitcher(){
   wsSwitcherOpen = false;
   if (typeof document === 'undefined') return;
   const menu = document.getElementById('wsSwitcherMenu');
-  const trigger = document.getElementById('statusLine');
+  const trigger = document.getElementById('wsSwitcherTrigger') || document.getElementById('statusLine');
   const pill = document.getElementById('topbarWsBadge');
   if (menu) {
     menu.style.display = 'none';
@@ -712,6 +714,7 @@ function startInlineWorkspaceRename(){
   if (isRenamingWorkspace || wsRenameInFlight) return;
   closeWorkspaceSwitcher();
   const pill = document.getElementById('topbarWsBadge');
+  const triggerEl = document.getElementById('wsSwitcherTrigger');
   const labelEl = document.getElementById('statusLine');
   const inp = document.getElementById('wsNameInput');
   const chev = document.getElementById('wsSwitcherChevron');
@@ -719,7 +722,8 @@ function startInlineWorkspaceRename(){
   if (!labelEl || !inp) return;
   isRenamingWorkspace = true;
   if (pill) pill.classList.add('is-editing');
-  labelEl.style.display = 'none';
+  if (triggerEl) triggerEl.style.display = 'none';
+  else labelEl.style.display = 'none';
   if (chev) chev.style.display = 'none';
   if (renBtn) renBtn.style.display = 'none';
   inp.value = String(lastDashboard.workspaceName || '').slice(0, WORKSPACE_NAME_MAX_LEN);
@@ -731,10 +735,12 @@ function startInlineWorkspaceRename(){
 function cancelInlineWorkspaceRename(){
   isRenamingWorkspace = false;
   const pill = document.getElementById('topbarWsBadge');
+  const triggerEl = document.getElementById('wsSwitcherTrigger');
   const labelEl = document.getElementById('statusLine');
   const inp = document.getElementById('wsNameInput');
   if (pill) pill.classList.remove('is-editing');
   if (inp) inp.style.display = 'none';
+  if (triggerEl) triggerEl.style.display = '';
   if (labelEl) labelEl.style.display = '';
   syncWorkspaceSwitcherUi(lastDashboard);
 }

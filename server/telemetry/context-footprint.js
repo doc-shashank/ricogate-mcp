@@ -2,7 +2,24 @@
 
 const MAX_FOOTPRINT_SESSIONS = 40;
 const MAX_TOP_TOOLS = 25;
+const DEFAULT_CHAT_IDLE_GAP_MS = 15 * 60 * 1000;
 const SAVINGS_SOURCE_KEYS = ['rtk', 'builtin', 'webClean', 'gitCompact', 'findGroup', 'readFold', 'rereadDedup'];
+
+function isOrientationToolCall(toolName, argsObj) {
+  if (toolName === 'project_summary') return true;
+  if (toolName === 'read_files' && argsObj && typeof argsObj === 'object') {
+    const candidates = [];
+    if (typeof argsObj.path === 'string') candidates.push(argsObj.path);
+    if (Array.isArray(argsObj.paths)) {
+      for (const p of argsObj.paths) if (typeof p === 'string') candidates.push(p);
+    }
+    if (Array.isArray(argsObj.ranges)) {
+      for (const r of argsObj.ranges) if (r && typeof r.path === 'string') candidates.push(r.path);
+    }
+    return candidates.some(p => /(?:^|[\\/])AGENTS\.md$/i.test(p.trim()));
+  }
+  return false;
+}
 
 function emptySavingsBySource() {
   return {
@@ -88,8 +105,9 @@ function buildTopTools(byToolMap, totalToolTokens) {
   return rows.slice(0, MAX_TOP_TOOLS);
 }
 
-function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.now } = {}) {
+function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.now, chatIdleGapMs = DEFAULT_CHAT_IDLE_GAP_MS } = {}) {
   const sessions = new Map();
+  const segmentCounters = new Map();
 
   function normalizeSessionKey(sessionId) {
     const s = typeof sessionId === 'string' ? sessionId.trim() : '';
@@ -115,6 +133,39 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
     }
   }
 
+  function archiveSessionSegment(key) {
+    const existing = sessions.get(key);
+    if (!existing || existing.archivedSegment) return null;
+    const hasUsage = existing.toolCallCount > 0
+      || existing.initTokens > 0
+      || existing.toolsListTokens > 0
+      || existing.promptsResourcesTokens > 0;
+    if (!hasUsage) return null;
+    const nextIdx = (segmentCounters.get(key) || 0) + 1;
+    segmentCounters.set(key, nextIdx);
+    const archivedKey = `${key}#chat${nextIdx}`;
+    sessions.delete(key);
+    sessions.set(archivedKey, {
+      ...existing,
+      key: archivedKey,
+      shortId: `${existing.shortId}#${nextIdx}`,
+      archivedSegment: true
+    });
+    pruneSessions();
+    return { archivedKey, prevMeta: { clientName: existing.clientName, userAgent: existing.userAgent, provider: existing.provider } };
+  }
+
+  function maybeRotateChatSegment(sessionId, { forceOnActivity = false, orientation = false } = {}) {
+    const key = normalizeSessionKey(sessionId);
+    const existing = sessions.get(key);
+    if (!existing || existing.archivedSegment || existing.toolCallCount <= 0) return null;
+    const idleMs = Math.max(0, now() - (existing.lastActivityAt || 0));
+    if (forceOnActivity || (idleMs >= chatIdleGapMs && orientation)) {
+      return archiveSessionSegment(key);
+    }
+    return null;
+  }
+
   function getOrCreateSession(sessionId, meta = {}) {
     const key = normalizeSessionKey(sessionId);
     const ts = now();
@@ -126,6 +177,7 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
         clientName: '',
         userAgent: '',
         provider: 'mcp',
+        archivedSegment: false,
         startedAt: ts,
         lastActivityAt: ts,
         initTokens: 0,
@@ -159,7 +211,9 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
   }
 
   function recordInitialize(sessionId, meta = {}, resultObj = null) {
-    const s = getOrCreateSession(sessionId, meta);
+    const rotated = maybeRotateChatSegment(sessionId, { forceOnActivity: true });
+    const effectiveMeta = rotated ? { ...rotated.prevMeta, ...meta } : meta;
+    const s = getOrCreateSession(sessionId, effectiveMeta);
     const tok = estimateTokens(resultObj);
     s.initTokens += tok;
     scheduleDashboardPush('footprint');
@@ -167,7 +221,9 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
   }
 
   function recordToolsList(sessionId, toolsArray, meta = {}) {
-    const s = getOrCreateSession(sessionId, meta);
+    const rotated = maybeRotateChatSegment(sessionId, { orientation: true });
+    const effectiveMeta = rotated ? { ...rotated.prevMeta, ...meta } : meta;
+    const s = getOrCreateSession(sessionId, effectiveMeta);
     const tok = estimateTokens({ tools: Array.isArray(toolsArray) ? toolsArray : [] });
     s.latestToolsListTokens = tok;
     s.toolsListTokens += tok;
@@ -178,7 +234,9 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
 
   function recordToolCall(sessionId, toolName, argsObj, resultText, isError = false, meta = {}, savingsInfo = null) {
     const name = String(toolName || '(unknown)');
-    const s = getOrCreateSession(sessionId, meta);
+    const rotated = maybeRotateChatSegment(sessionId, { orientation: isOrientationToolCall(name, argsObj) });
+    const effectiveMeta = rotated ? { ...rotated.prevMeta, ...meta } : meta;
+    const s = getOrCreateSession(sessionId, effectiveMeta);
     const reqTokens = estimateTokens({ name, arguments: argsObj ?? {} });
     const resTokens = estimateTokens(resultText ?? '');
     let deltaSaved = 0;
@@ -288,7 +346,8 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
         shortId: s.shortId,
         clientName: s.clientName || '',
         provider: s.provider || 'mcp',
-        active: activeSet.has(s.key),
+        active: !s.archivedSegment && activeSet.has(s.key),
+        archivedSegment: !!s.archivedSegment,
         startedAt: new Date(s.startedAt).toISOString(),
         lastActivityAt: new Date(s.lastActivityAt).toISOString(),
         totalTokens: total,
@@ -325,6 +384,7 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
       : 0;
 
     return {
+      latestSessionId: sessionList.length > 0 ? sessionList[0].sessionId : '',
       aggregate: {
         totalTokens: aggTotal,
         initTokens: aggInit,
@@ -350,8 +410,30 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
     };
   }
 
+  function startNewChatSegment(sessionId = null) {
+    let targetKey = '';
+    if (typeof sessionId === 'string' && sessionId.trim() && sessionId !== 'latest' && sessionId !== 'all') {
+      targetKey = sessionId.trim();
+    } else {
+      let bestTs = -1;
+      for (const [k, s] of sessions.entries()) {
+        if (s.archivedSegment) continue;
+        if ((s.lastActivityAt || 0) >= bestTs) {
+          bestTs = s.lastActivityAt || 0;
+          targetKey = k;
+        }
+      }
+    }
+    if (!targetKey) return { reset: false, archivedKey: '' };
+    const res = archiveSessionSegment(targetKey);
+    if (!res) return { reset: false, archivedKey: '' };
+    scheduleDashboardPush('footprint');
+    return { reset: true, archivedKey: res.archivedKey, sessionId: targetKey };
+  }
+
   function reset() {
     sessions.clear();
+    segmentCounters.clear();
   }
 
   return {
@@ -359,6 +441,7 @@ function createContextFootprint({ scheduleDashboardPush = () => {}, now = Date.n
     recordToolsList,
     recordToolCall,
     recordOtherPayload,
+    startNewChatSegment,
     getSnapshot,
     reset
   };

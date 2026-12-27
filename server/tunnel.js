@@ -196,7 +196,7 @@ function parseTailscaleFunnelStatus(rawOrObj, localPort) {
     const trimmed = rawOrObj.trim();
     if (!trimmed) {
       return {
-        known: true,
+        known: false,
         dnsName: '',
         ports: TAILSCALE_FUNNEL_PORTS.map(p => ({ port: p, state: 'free', target: '', funnel: false }))
       };
@@ -300,6 +300,7 @@ function createTunnelManager({
   tailscaleBinFn = null,
   enableFunnelWatcher = null,
   funnelWatchIntervalMs = 5000,
+  funnelDisableMissThreshold = 3,
   env = process.env
 }) {
   const runExecFileAsync = (file, fargs, opts = {}) => new Promise((resolve, reject) => {
@@ -330,6 +331,7 @@ function createTunnelManager({
   let funnelPortConflict = null;
   let funnelWatcherTimer = null;
   let funnelOwnershipCheckInFlight = false;
+  let funnelDisableMissCount = 0;
   const shouldWatchFunnel = enableFunnelWatcher !== null ? !!enableFunnelWatcher : (execFileFn === execFile);
 
   const getLocalPort = () => Number((typeof getBoundPort === 'function' && getBoundPort()) || port || 2107);
@@ -395,11 +397,22 @@ function createTunnelManager({
       }
       const entry = info.ports.find(p => p.port === watchedPort);
       if (entry && entry.state === 'self') {
+        funnelDisableMissCount = 0;
         return { ok: true, snatched: false, ports: info.ports };
       }
       const replacedBy = (entry && entry.target) ? entry.target : '';
       const reason = (entry && entry.state === 'other') ? 'replaced' : 'disabled';
+      if (reason === 'disabled') {
+        funnelDisableMissCount++;
+        const threshold = Math.max(1, Number(funnelDisableMissThreshold) || 3);
+        if (funnelDisableMissCount < threshold) {
+          pushServerLog('info', 'tunnel', `Tailscale Funnel status blip on port ${watchedPort} (${funnelDisableMissCount}/${threshold} checks missing self target) — re-verifying before disconnecting.`);
+          return { ok: true, snatched: false, transient: true, pendingMisses: funnelDisableMissCount, ports: info.ports };
+        }
+      }
+      funnelDisableMissCount = 0;
       const freePorts = info.ports.filter(p => p.state === 'free').map(p => p.port);
+      const portSummary = info.ports.map(p => `${p.port}:${p.state}${p.target ? '(' + p.target + ')' : ''}`).join(', ');
       stopFunnelWatcher();
       providers.funnel.active = false;
       providers.funnel.url = '';
@@ -410,13 +423,14 @@ function createTunnelManager({
         configuredPort: tailscaleFunnelPort,
         replacedBy,
         reason,
+        diagnostics: portSummary,
         freePorts,
         ports: info.ports,
         detectedAt: new Date().toISOString()
       };
       const msg = reason === 'replaced'
         ? `Tailscale Funnel on port ${watchedPort} was taken over by another service${replacedBy ? ` (${replacedBy})` : ''}.`
-        : `Tailscale Funnel on port ${watchedPort} was disconnected externally.`;
+        : `Tailscale Funnel on port ${watchedPort} was disconnected externally (observed ports: ${portSummary}).`;
       setProviderStatus('funnel', msg, 'error', 'FUNNEL_SNATCHED');
       pushServerLog('warn', 'tunnel', msg);
       return { ok: false, snatched: true, alert: funnelSnatched };
@@ -828,6 +842,7 @@ function createTunnelManager({
 
     if (provider === 'funnel') {
       stopFunnelWatcher();
+      funnelDisableMissCount = 0;
       funnelSnatched = null;
       funnelAllOccupied = null;
       funnelPortConflict = null;
@@ -1363,6 +1378,43 @@ function createTunnelManager({
     return '';
   }
 
+  function getManagedCloudflaredStatus() {
+    const bin = cloudflaredPath();
+    let installed = false;
+    let sizeBytes = 0;
+    try {
+      const st = fs.statSync(bin);
+      if (st.isFile()) {
+        installed = true;
+        sizeBytes = st.size || 0;
+      }
+    } catch {}
+    return {
+      installed,
+      managedInstalled: installed,
+      path: bin,
+      sizeBytes,
+      active: !!providers.cloudflare.active
+    };
+  }
+
+  async function uninstallManagedCloudflaredAsync() {
+    const bin = cloudflaredPath();
+    if (providers.cloudflare.active) {
+      await stopProvider('cloudflare');
+    }
+    try {
+      await fs.promises.unlink(bin);
+      pushServerLog('info', 'tunnel', `Removed managed cloudflared binary (${bin})`);
+      return { removed: true, path: bin };
+    } catch (err) {
+      if (err && err.code === 'ENOENT') {
+        return { removed: false, path: bin };
+      }
+      throw err;
+    }
+  }
+
   return {
     getPublicUrl,
     getActivePublicUrls,
@@ -1396,7 +1448,9 @@ function createTunnelManager({
     setTunnel,
     findSystemCloudflared,
     findSystemTailscale,
-    isTailscaleAvailable
+    isTailscaleAvailable,
+    getManagedCloudflaredStatus,
+    uninstallManagedCloudflaredAsync
   };
 }
 

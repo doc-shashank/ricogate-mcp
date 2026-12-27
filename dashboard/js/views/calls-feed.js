@@ -595,6 +595,49 @@ function syncAllSplitDiffHeights(){
   }
 }
 
+function renderCallDetailTechToggleBtn(isActive){
+  const active = !!isActive;
+  return '<button type="button" id="callDetailTechBtn" class="btn call-head-tech-btn' + (active ? ' is-active' : '') + '" aria-pressed="' + (active ? 'true' : 'false') + '" title="' + (active ? 'Switch back to formatted call view' : 'View raw technical details (metadata, JSON arguments, raw response)') + '" onclick="toggleCallDetailTechnicalView()">' + (active ? 'Friendly' : 'Technical') + '</button>';
+}
+
+function applyCallDetailViewMode(){
+  if (typeof document === 'undefined' || !currentCallDetailViewState) return;
+  const body = document.getElementById('callDetailBody');
+  if (!body) return;
+  const isTech = callDetailViewMode === 'technical';
+  body.innerHTML = isTech
+    ? (currentCallDetailViewState.technicalHtml || '')
+    : (currentCallDetailViewState.friendlyHtml || currentCallDetailViewState.technicalHtml || '');
+  if (isTech) {
+    if (body.classList) body.classList.remove('has-flush-diff');
+  } else {
+    syncCallDetailFlushDiff(body);
+  }
+  const btn = document.getElementById('callDetailTechBtn');
+  if (btn) {
+    btn.classList.toggle('is-active', isTech);
+    btn.setAttribute('aria-pressed', isTech ? 'true' : 'false');
+    btn.textContent = isTech ? 'Friendly' : 'Technical';
+    btn.title = isTech
+      ? 'Switch back to formatted call view'
+      : 'View raw technical details (metadata, JSON arguments, raw response)';
+  }
+  syncBatchToggleButton();
+  if (!isTech) {
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => syncAllSplitDiffHeights());
+    } else {
+      syncAllSplitDiffHeights();
+    }
+  }
+}
+
+function toggleCallDetailTechnicalView(){
+  if (!currentCallDetailViewState) return;
+  callDetailViewMode = callDetailViewMode === 'technical' ? 'friendly' : 'technical';
+  applyCallDetailViewMode();
+}
+
 async function openLiveCall(id, opts){
   stopDrawerPoll();
   const seq = ++callDrawerOpenSeq;
@@ -648,23 +691,26 @@ async function openLiveCall(id, opts){
           '<strong class="call-head-name" title="' + esc(stCanonical) + '">' + esc(stCanonical) + '</strong>' +
           formatDetailInlineMeta(stRunning ? (d.elapsedMs ?? 0) : st.ms, d.ts, { live: stRunning });
       }
-      if (headActions) headActions.innerHTML = '';
+      const stArgs = (st && (st.argsObj || st.args)) || {};
+      const stArgsStr = JSON.stringify(stArgs);
+      const structured = !isBatchToolName(stTool) ? renderStructuredArgs(stTool, stArgs, st?.meta || null) : '';
+      const fallbackSummaryHtml = (!structured && st && st.summary) ? detailRow('Summary', st.summary) : '';
+      const errHtml = (st && !stRunning && st.ok === false && st.error) ? detailTextareaRow('Error', st.error, { variant: 'err', wrap: true, copyable: true }) : '';
+      const friendlyHtml = errHtml + fallbackSummaryHtml + structured;
+      const technicalHtml = renderTechnicalDetailsPanel({ ...d, args: stArgsStr }, {
+        showRawJson: true,
+        rawError: (st && !stRunning && st.ok === false && st.error) ? String(st.error) : '',
+        extraMetaItems: [{ k: 'Batch Call', v: 'batch_read #' + d.id + ' (step ' + reqStepIndex + ')' }]
+      });
+      callDetailViewMode = friendlyHtml.trim() ? 'friendly' : 'technical';
+      currentCallDetailViewState = { friendlyHtml, technicalHtml, isLive: true };
+      if (headActions) headActions.innerHTML = renderCallDetailTechToggleBtn(callDetailViewMode === 'technical');
       if (headMeta) {
         headMeta.innerHTML = stRunning
           ? '<div class="call-head-meta"><span class="pill run" id="liveDrawerStatus">' + spinnerIconSvg() + '<span>running</span></span></div>'
           : (st && st.ok === false ? '<div class="call-head-meta"><span class="pill err">ERROR</span></div>' : '');
       }
-      const stArgs = (st && (st.argsObj || st.args)) || {};
-      const structured = !isBatchToolName(stTool) ? renderStructuredArgs(stTool, stArgs, st?.meta || null) : '';
-      const fallbackSummaryHtml = (!structured && st && st.summary) ? detailRow('Summary', st.summary) : '';
-      const errHtml = (st && !stRunning && st.ok === false && st.error) ? detailTextareaRow('Error', st.error, { variant: 'err', wrap: true, copyable: true }) : '';
-      body.innerHTML = errHtml + fallbackSummaryHtml + structured +
-        renderTechnicalDetailsFooter({ ...d, args: JSON.stringify(stArgs) }, {
-          showRawJson: shouldShowRawJsonArgs(stTool, stArgs, JSON.stringify(stArgs)),
-          extraMetaItems: [{ k: 'Batch Call', v: 'batch_read #' + d.id + ' (step ' + reqStepIndex + ')' }]
-        });
-      syncCallDetailFlushDiff(body);
-      syncBatchToggleButton();
+      applyCallDetailViewMode();
       syncCallDetailNav();
       let inFlight = false;
       const poll = async () => {
@@ -695,7 +741,7 @@ async function openLiveCall(id, opts){
         '<strong class="call-head-name" title="' + esc(canonicalName) + '">' + esc(canonicalName) + '</strong>' +
         formatDetailInlineMeta(d.elapsedMs ?? 0, d.ts, { live: true });
     }
-    if (headActions) headActions.innerHTML = '';
+    if (headActions) headActions.innerHTML = renderCallDetailTechToggleBtn(false);
     if (headMeta) {
       headMeta.innerHTML =
         '<div class="call-head-meta">' +
@@ -736,21 +782,22 @@ async function openLiveCall(id, opts){
       ? ('<div id="liveBatchStepsContainer">' + renderLiveBatchHtml(d, null) + '</div>')
       : renderStructuredArgs(d.tool, parsedArgs, null);
     const fallbackSummaryHtml = (!structured && d.summary) ? detailRow('Summary', d.summary) : '';
-    const techFooterHtml = renderTechnicalDetailsFooter(d, {
-      showRawJson: shouldShowRawJsonArgs(d.tool, parsedArgs, d.args)
-    });
     let lastOutput = d.output || '';
     const liveLogRows = isLiveBatch ? 6 : 14;
-    body.innerHTML =
+    const friendlyHtml =
       fallbackSummaryHtml +
       structured +
       '<div class="detail-row">' +
       '<div class="detail-head-row"><div class="k">Live Output</div><button type="button" class="copy-mini" data-copy-textarea="1">Copy</button></div>' +
       '<div class="v"><textarea id="liveLogOutput" class="detail-textarea mono wrap" readonly rows="' + liveLogRows + '" spellcheck="false">' +
-      esc(lastOutput || '(waiting for output…)') + '</textarea></div></div>' +
-      techFooterHtml;
-    syncCallDetailFlushDiff(body);
-    syncBatchToggleButton();
+      esc(lastOutput || '(waiting for output…)') + '</textarea></div></div>';
+    const technicalHtml = renderTechnicalDetailsPanel(d, {
+      showRawJson: true,
+      rawResponse: lastOutput || ''
+    });
+    callDetailViewMode = 'friendly';
+    currentCallDetailViewState = { friendlyHtml, technicalHtml, isLive: true };
+    applyCallDetailViewMode();
 
     const initTa = document.getElementById('liveLogOutput');
     if (initTa) initTa.scrollTop = initTa.scrollHeight;
@@ -868,42 +915,38 @@ async function openCallDetail(id, opts){
             '<strong class="call-head-name" title="' + esc(stepCanonical) + '">' + esc(stepCanonical) + '</strong>' +
             formatDetailInlineMeta(step.ms, d.ts);
         }
-        if (headActions) {
-          headActions.innerHTML = '<button type="button" class="btn call-head-rerun-btn" data-rerun-tool="' + esc(stepTool) + '" data-rerun-args="' + esc(stepArgsStr) + '" title="Load this call into Manual Dispatch">Re-run</button>';
-        }
-        if (headMeta) {
-          headMeta.innerHTML = stepOk ? '' : '<div class="call-head-meta"><span class="pill err">ERROR</span></div>';
-        }
         const structured = !isBatchToolName(stepTool)
           ? renderStructuredArgs(stepTool, stepArgs, step.meta, { ok: stepOk, result: stepOutput })
           : '';
         const resultHtml = stepOk && stepOutput
           ? renderToolResult({ ok: true, tool: stepTool, meta: step.meta, result: stepOutput })
           : '';
-        const showRawJson = shouldShowRawJsonArgs(stepTool, stepArgs, stepArgsStr);
         const errorHtml = stepOk ? '' : detailTextareaRow('Error', step.error || '(no error message)', { variant: 'err', wrap: true, copyable: true });
         const fallbackSummaryHtml = (!structured && step.summary) ? detailRow('Summary', step.summary) : '';
-        const rawResponse = (stepOk && !resultHtml && stepOutput) ? stepOutput : '';
         const totalSteps = d.meta.totalCount || d.meta.steps.length;
-        const techFooterHtml = renderTechnicalDetailsFooter({
+        const friendlyHtml = errorHtml + fallbackSummaryHtml + structured + resultHtml;
+        const technicalHtml = renderTechnicalDetailsPanel({
           ...d,
           ms: step.ms,
           args: stepArgsStr
         }, {
-          showRawJson,
-          rawResponse,
-          open: !structured && !resultHtml && !errorHtml,
+          showRawJson: true,
+          rawError: stepOk ? '' : String(step.error || ''),
+          rawResponse: stepOutput || '',
           extraMetaItems: [{ k: 'Batch Call', v: (d.tool || 'batch_read') + ' #' + d.id + ' (step ' + step.index + '/' + totalSteps + ')' }]
         });
-        body.innerHTML = errorHtml + fallbackSummaryHtml + structured + resultHtml + techFooterHtml;
-        syncCallDetailFlushDiff(body);
-        syncBatchToggleButton();
-        syncCallDetailNav();
-        if (typeof requestAnimationFrame === 'function') {
-          requestAnimationFrame(() => syncAllSplitDiffHeights());
-        } else {
-          syncAllSplitDiffHeights();
+        callDetailViewMode = friendlyHtml.trim() ? 'friendly' : 'technical';
+        currentCallDetailViewState = { friendlyHtml, technicalHtml, isLive: false };
+        if (headActions) {
+          headActions.innerHTML =
+            '<button type="button" class="btn call-head-rerun-btn" data-rerun-tool="' + esc(stepTool) + '" data-rerun-args="' + esc(stepArgsStr) + '" title="Load this call into Manual Dispatch">Re-run</button>' +
+            renderCallDetailTechToggleBtn(callDetailViewMode === 'technical');
         }
+        if (headMeta) {
+          headMeta.innerHTML = stepOk ? '' : '<div class="call-head-meta"><span class="pill err">ERROR</span></div>';
+        }
+        applyCallDetailViewMode();
+        syncCallDetailNav();
         return;
       }
     }
@@ -915,9 +958,32 @@ async function openCallDetail(id, opts){
         '<strong class="call-head-name" title="' + esc(canonicalName) + '">' + esc(canonicalName) + '</strong>' +
         formatDetailInlineMeta(d.ms, d.ts);
     }
+    let parsedArgs = null;
+    try { parsedArgs = JSON.parse(d.args || '{}'); } catch (e) {}
+    const structured = renderStructuredArgs(d.tool, parsedArgs, d.meta, {
+      ok: d.ok,
+      reverted: !!d.reverted,
+      entries: d.entries,
+      result: d.result || '',
+      totalMs: d.ms,
+      focusStepIndex: (opts && opts.focusStepIndex != null) ? opts.focusStepIndex : null
+    });
+    const resultHtml = renderToolResult(d);
+    const errorHtml = d.ok ? '' : detailTextareaRow('Error', d.error || '(no error message)', { variant: 'err', wrap: true, copyable: true });
+    const fallbackSummaryHtml = (!structured && d.summary) ? detailRow('Summary', d.summary) : '';
+    const friendlyHtml = errorHtml + fallbackSummaryHtml + structured + resultHtml;
+    const technicalHtml = renderTechnicalDetailsPanel(d, {
+      showRawJson: true,
+      rawError: d.ok ? '' : String(d.error || ''),
+      rawResponse: d.result ? String(d.result) : ''
+    });
+    callDetailViewMode = friendlyHtml.trim() ? 'friendly' : 'technical';
+    currentCallDetailViewState = { friendlyHtml, technicalHtml, isLive: false };
+
     if (headActions) {
       const actionParts = [
-        '<button type="button" class="btn call-head-rerun-btn" data-rerun-tool="' + esc(d.tool || '') + '" data-rerun-args="' + esc(d.args || '{}') + '" title="Load this call into Manual Dispatch">Re-run</button>'
+        '<button type="button" class="btn call-head-rerun-btn" data-rerun-tool="' + esc(d.tool || '') + '" data-rerun-args="' + esc(d.args || '{}') + '" title="Load this call into Manual Dispatch">Re-run</button>',
+        renderCallDetailTechToggleBtn(callDetailViewMode === 'technical')
       ];
       if (d.reverted) {
         const revTitle = d.revertedAt ? ('Reverted ' + formatCallTime(d.revertedAt)) : 'Reverted';
@@ -945,41 +1011,8 @@ async function openCallDetail(id, opts){
         : '';
     }
 
-    let parsedArgs = null;
-    try { parsedArgs = JSON.parse(d.args || '{}'); } catch (e) {}
-    const structured = renderStructuredArgs(d.tool, parsedArgs, d.meta, {
-      ok: d.ok,
-      reverted: !!d.reverted,
-      entries: d.entries,
-      result: d.result || '',
-      totalMs: d.ms,
-      focusStepIndex: (opts && opts.focusStepIndex != null) ? opts.focusStepIndex : null
-    });
-    const resultHtml = renderToolResult(d);
-    const showRawJson = shouldShowRawJsonArgs(d.tool, parsedArgs, d.args);
-    const errorHtml = d.ok ? '' : detailTextareaRow('Error', d.error || '(no error message)', { variant: 'err', wrap: true, copyable: true });
-    const fallbackSummaryHtml = (!structured && d.summary) ? detailRow('Summary', d.summary) : '';
-    const rawResponse = (d.ok && !resultHtml && d.result) ? String(d.result) : '';
-    const techFooterHtml = renderTechnicalDetailsFooter(d, {
-      showRawJson,
-      rawResponse,
-      open: !structured && !resultHtml && !errorHtml
-    });
-
-    body.innerHTML =
-      errorHtml +
-      fallbackSummaryHtml +
-      structured +
-      resultHtml +
-      techFooterHtml;
-    syncCallDetailFlushDiff(body);
-    syncBatchToggleButton();
+    applyCallDetailViewMode();
     syncCallDetailNav();
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(() => syncAllSplitDiffHeights());
-    } else {
-      syncAllSplitDiffHeights();
-    }
 
     if (opts && opts.focusStepIndex != null) {
       const targetStep = body.querySelector('.batch-step-card[data-step-index="' + String(opts.focusStepIndex) + '"]');
@@ -1015,6 +1048,8 @@ function closeCallDetail(opts){
   callDetailTargetId = null;
   callDetailStepIndex = null;
   currentCallDetailData = null;
+  callDetailViewMode = 'friendly';
+  currentCallDetailViewState = null;
   if (typeof document === 'undefined') return;
   const callsCard = document.getElementById('callsCard');
   const feedView = document.getElementById('callsFeedView');

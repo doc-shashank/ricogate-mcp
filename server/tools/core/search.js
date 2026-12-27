@@ -846,13 +846,26 @@ async function collectJsSearchRootAsync(deps, {
   return { fileMap, skippedSecrets: skippedSecretCount, timedOut, cappedBuf: false, truncated: !!walkRes.truncated, aborted, backend: 'js' };
 }
 
+function toFastLexicalRel(searchRoot, owning, absHit, rawPath) {
+  let relPosix;
+  if (absHit) {
+    relPosix = path.relative(searchRoot, absHit).split(path.sep).join('/');
+  } else {
+    relPosix = String(rawPath || '').replace(/\\/g, '/').replace(/^\.\//, '');
+  }
+  if (owning && owning.alias && !relPosix.startsWith('..')) {
+    return relPosix && relPosix !== '.' ? `@${owning.alias}/${relPosix}` : `@${owning.alias}`;
+  }
+  return relPosix;
+}
+
 async function collectFdFindFilesRootAsync(deps, { targetAbs, targetRel, re, needle, excludeMatchers = [], protectSecrets, signal = null }) {
   if (!deps.backends || typeof deps.backends.resolveServiceBinaryAsync !== 'function') return null;
   if (signal?.aborted) {
     return { hits: [], skippedSecrets: 0, truncated: false, timedOut: false, cappedBuf: false, aborted: true, backend: 'fd' };
   }
   const { pathGuard } = deps;
-  const { searchRoot, env, targetSegments, hasSkippedDirSegment, rgTarget } = prepareRgContext(deps, targetAbs, targetRel);
+  const { owning, searchRoot, env, targetSegments, hasSkippedDirSegment, rgTarget } = prepareRgContext(deps, targetAbs, targetRel);
   const fdBin = await deps.backends.resolveServiceBinaryAsync('fd', searchRoot);
   if (!fdBin) return null;
 
@@ -882,16 +895,23 @@ async function collectFdFindFilesRootAsync(deps, { targetAbs, targetRel, re, nee
     const key = canonPathKey(absHit);
     if (seen.has(key)) continue;
     seen.add(key);
-    const rel = pathGuard.relOf(absHit);
-    if (hasSkippedDirSegment(rel)) continue;
-    if (protectSecrets && (isSensitiveRelPath(rel) || isSensitiveRelPath(rawPath) || pathGuard.isSensitivePath(absHit))) {
+    const lexRel = toFastLexicalRel(searchRoot, owning, absHit, rawPath);
+    if (hasSkippedDirSegment(lexRel)) continue;
+    if (protectSecrets && (isSensitiveRelPath(lexRel) || isSensitiveRelPath(rawPath))) {
       skippedSecrets++;
       continue;
     }
-    if (matchesExcludePatterns(rel, excludeMatchers)) continue;
-    const name = path.posix.basename(rel.replace(/\\/g, '/'));
-    const matched = re ? (re.test(rel) || re.test(name)) : rel.toLowerCase().includes(needle);
-    if (matched) hits.push(rel);
+    if (matchesExcludePatterns(lexRel, excludeMatchers)) continue;
+    const name = path.posix.basename(lexRel);
+    const matched = re ? (re.test(lexRel) || re.test(name)) : lexRel.toLowerCase().includes(needle);
+    if (!matched) continue;
+    const rel = pathGuard.relOf(absHit);
+    if (hasSkippedDirSegment(rel) || matchesExcludePatterns(rel, excludeMatchers)) continue;
+    if (protectSecrets && (isSensitiveRelPath(rel) || pathGuard.isSensitivePath(absHit))) {
+      skippedSecrets++;
+      continue;
+    }
+    hits.push(rel);
   }
   return { hits, skippedSecrets, truncated: false, timedOut: res.timedOut, cappedBuf: res.cappedBuf, aborted: !!res.aborted, backend: 'fd' };
 }
@@ -901,7 +921,7 @@ async function collectRgFindFilesRootAsync(deps, { targetAbs, targetRel, re, nee
     return { hits: [], skippedSecrets: 0, truncated: false, timedOut: false, cappedBuf: false, aborted: true, backend: 'rg' };
   }
   const { pathGuard } = deps;
-  const { searchRoot, env, targetSegments, hasSkippedDirSegment, rgTarget } = prepareRgContext(deps, targetAbs, targetRel);
+  const { owning, searchRoot, env, targetSegments, hasSkippedDirSegment, rgTarget } = prepareRgContext(deps, targetAbs, targetRel);
   const rgBin = await resolveSearchBinaryAsync(deps, 'rg', searchRoot);
   if (!rgBin) return null;
 
@@ -923,16 +943,23 @@ async function collectRgFindFilesRootAsync(deps, { targetAbs, targetRel, re, nee
     const key = canonPathKey(absHit);
     if (seen.has(key)) continue;
     seen.add(key);
-    const rel = pathGuard.relOf(absHit);
-    if (hasSkippedDirSegment(rel)) continue;
-    if (protectSecrets && (isSensitiveRelPath(rel) || isSensitiveRelPath(rawPath) || pathGuard.isSensitivePath(absHit))) {
+    const lexRel = toFastLexicalRel(searchRoot, owning, absHit, rawPath);
+    if (hasSkippedDirSegment(lexRel)) continue;
+    if (protectSecrets && (isSensitiveRelPath(lexRel) || isSensitiveRelPath(rawPath))) {
       skippedSecrets++;
       continue;
     }
-    if (matchesExcludePatterns(rel, excludeMatchers)) continue;
-    const name = path.posix.basename(rel.replace(/\\/g, '/'));
-    const matched = re ? (re.test(rel) || re.test(name)) : rel.toLowerCase().includes(needle);
-    if (matched) hits.push(rel);
+    if (matchesExcludePatterns(lexRel, excludeMatchers)) continue;
+    const name = path.posix.basename(lexRel);
+    const matched = re ? (re.test(lexRel) || re.test(name)) : lexRel.toLowerCase().includes(needle);
+    if (!matched) continue;
+    const rel = pathGuard.relOf(absHit);
+    if (hasSkippedDirSegment(rel) || matchesExcludePatterns(rel, excludeMatchers)) continue;
+    if (protectSecrets && (isSensitiveRelPath(rel) || pathGuard.isSensitivePath(absHit))) {
+      skippedSecrets++;
+      continue;
+    }
+    hits.push(rel);
   }
   return { hits, skippedSecrets, truncated: false, timedOut: res.timedOut, cappedBuf: res.cappedBuf, aborted: !!res.aborted, backend: 'rg' };
 }
@@ -942,7 +969,7 @@ async function collectGitFindFilesRootAsync(deps, { targetAbs, targetRel, re, ne
     return { hits: [], skippedSecrets: 0, truncated: false, timedOut: false, cappedBuf: false, aborted: true, backend: 'git' };
   }
   const { pathGuard } = deps;
-  const { searchRoot, env, hasSkippedDirSegment } = prepareRgContext(deps, targetAbs, targetRel);
+  const { owning, searchRoot, env, hasSkippedDirSegment } = prepareRgContext(deps, targetAbs, targetRel);
   const primaryGitRoot = await findGitRepoRootForTargetAsync(targetAbs, searchRoot, deps.isSkipJail());
   if (!primaryGitRoot) return null;
   const gitBin = await resolveSearchBinaryAsync(deps, 'git', searchRoot);
@@ -986,16 +1013,23 @@ async function collectGitFindFilesRootAsync(deps, { targetAbs, targetRel, re, ne
       if (submoduleDirs.has(key)) continue;
       if (seen.has(key)) continue;
       seen.add(key);
-      const rel = pathGuard.relOf(absHit);
-      if (hasSkippedDirSegment(rel)) continue;
-      if (protectSecrets && (isSensitiveRelPath(rel) || isSensitiveRelPath(rawPath) || pathGuard.isSensitivePath(absHit))) {
+      const lexRel = toFastLexicalRel(searchRoot, owning, absHit, rawPath);
+      if (hasSkippedDirSegment(lexRel)) continue;
+      if (protectSecrets && (isSensitiveRelPath(lexRel) || isSensitiveRelPath(rawPath))) {
         skippedSecrets++;
         continue;
       }
-      if (matchesExcludePatterns(rel, excludeMatchers)) continue;
-      const name = path.posix.basename(rel.replace(/\\/g, '/'));
-      const matched = re ? (re.test(rel) || re.test(name)) : rel.toLowerCase().includes(needle);
-      if (matched) hits.push(rel);
+      if (matchesExcludePatterns(lexRel, excludeMatchers)) continue;
+      const name = path.posix.basename(lexRel);
+      const matched = re ? (re.test(lexRel) || re.test(name)) : lexRel.toLowerCase().includes(needle);
+      if (!matched) continue;
+      const rel = pathGuard.relOf(absHit);
+      if (hasSkippedDirSegment(rel) || matchesExcludePatterns(rel, excludeMatchers)) continue;
+      if (protectSecrets && (isSensitiveRelPath(rel) || pathGuard.isSensitivePath(absHit))) {
+        skippedSecrets++;
+        continue;
+      }
+      hits.push(rel);
     }
     if (timedOut || aborted) break;
   }
@@ -1471,9 +1505,33 @@ const tools = [
 
       sections.push(`Git:\n${git.output.split('\n').slice(0, 20).join('\n') || '(not a git repo / clean)'}`);
       sections.push(`Tree (depth 2, max 80 entries):\n${treeLines.join('\n') || '(empty)'}`);
+      let duplicateFilenameGroups = 0;
+      if (isRootPathArg(p) && deps.filenameIndex && typeof deps.filenameIndex.getSummaryReportAsync === 'function') {
+        try {
+          const idxRep = await deps.filenameIndex.getSummaryReportAsync({ maxGroups: 20, maxPathsPerGroup: 5, signal: _ctx?.signal });
+          if (idxRep && idxRep.totalFiles > 0) {
+            duplicateFilenameGroups = idxRep.duplicateGroupCount;
+            const lines = [
+              `Short-name addressing: ${idxRep.uniqueCount} unique filename(s) can be passed directly to read/edit tools without full paths.`
+            ];
+            if (idxRep.shownGroups.length > 0) {
+              lines.push(`Duplicate filenames requiring parent paths (${idxRep.duplicateGroupCount} group${idxRep.duplicateGroupCount === 1 ? '' : 's'}):`);
+              for (const g of idxRep.shownGroups) {
+                const parts = g.files.map((f) => f.shortPath);
+                const moreInGrp = g.totalInGroup > g.files.length ? ` (+${g.totalInGroup - g.files.length} more)` : '';
+                lines.push(`- ${g.basename}: ${parts.join(', ')}${moreInGrp}`);
+              }
+              if (idxRep.omittedGroups > 0) {
+                lines.push(`- (+${idxRep.omittedGroups} more duplicate filename group${idxRep.omittedGroups === 1 ? '' : 's'})`);
+              }
+            }
+            sections.push(lines.join('\n'));
+          }
+        } catch {}
+      }
       return {
         text: sections.join('\n\n'),
-        meta: { path: rel, extraRoots: extraRoots.length }
+        meta: { path: rel, extraRoots: extraRoots.length, ...(duplicateFilenameGroups ? { duplicateFilenameGroups } : {}) }
       };
     }
   }

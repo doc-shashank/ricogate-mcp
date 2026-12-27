@@ -68,4 +68,34 @@ describe('MCP Context Footprint tracker', () => {
     assert.ok(snap.aggregate.savingsPct > 80);
     assert.ok(snap.aggregate.advisories.some(a => a.id === 'init_bloat'));
   });
+
+  it('rotates chat segments on idle-gap orientation or manual startNewChatSegment and exposes latestSessionId', () => {
+    let fakeNow = 1_700_000_000_000;
+    const fp = createContextFootprint({ now: () => fakeNow, chatIdleGapMs: 10 * 60_000 });
+    fp.recordInitialize('sess_chat', { clientName: 'Claude' }, { instructions: 'Hi' });
+    fp.recordToolCall('sess_chat', 'read_files', { path: 'a.js' }, 'x'.repeat(400), false);
+    let snap = fp.getSnapshot(new Set(['sess_chat']));
+    assert.equal(snap.sessions.length, 1);
+    assert.equal(snap.latestSessionId, 'sess_chat');
+
+    // Advance clock past idle gap and send orientation call -> archives chat #1 and starts fresh active segment
+    fakeNow += 15 * 60_000;
+    fp.recordToolCall('sess_chat', 'project_summary', {}, 'summary', false);
+    snap = fp.getSnapshot(new Set(['sess_chat']));
+    assert.equal(snap.sessions.length, 2);
+    assert.equal(snap.latestSessionId, 'sess_chat');
+    assert.equal(snap.sessions[0].sessionId, 'sess_chat');
+    assert.equal(snap.sessions[0].toolCallCount, 1);
+    assert.equal(snap.sessions[1].sessionId, 'sess_chat#chat1');
+    assert.equal(snap.sessions[1].archivedSegment, true);
+    assert.equal(snap.sessions[1].active, false);
+
+    // Manual new chat segment reset archives current active segment
+    const res = fp.startNewChatSegment();
+    assert.equal(res.reset, true);
+    assert.equal(res.archivedKey, 'sess_chat#chat2');
+    snap = fp.getSnapshot(new Set(['sess_chat']));
+    assert.equal(snap.sessions.length, 2);
+    assert.ok(snap.sessions.every(s => s.archivedSegment === true));
+  });
 });

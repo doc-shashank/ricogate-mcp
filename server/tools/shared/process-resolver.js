@@ -3,12 +3,16 @@
 const fs = require('fs');
 const path = require('path');
 
-const BINARY_LOOKUP_CACHE_TTL_MS = 60_000;
+const BINARY_LOOKUP_CACHE_TTL_MS = 10 * 60_000;
 const BINARY_LOOKUP_CACHE_MAX = 256;
 const binaryLookupCache = new Map();
+const binaryLookupInFlight = new Map();
+let binaryLookupCacheGen = 0;
 
 function clearBinaryLookupCache() {
+  binaryLookupCacheGen++;
   binaryLookupCache.clear();
+  binaryLookupInFlight.clear();
 }
 
 async function isRegularFileAsync(p) {
@@ -78,14 +82,33 @@ async function findSystemBinaryAsync(binName, projectRoot) {
   if (cached && (now - cached.ts) < BINARY_LOOKUP_CACHE_TTL_MS) {
     return cached.value;
   }
-  const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
-  const value = await searchSystemPathForBinary(binName, projectRoot, exts);
-  if (binaryLookupCache.size >= BINARY_LOOKUP_CACHE_MAX) {
-    const oldestKey = binaryLookupCache.keys().next().value;
-    if (oldestKey !== undefined) binaryLookupCache.delete(oldestKey);
+  const pending = binaryLookupInFlight.get(cacheKey);
+  if (pending) {
+    return pending;
   }
-  binaryLookupCache.set(cacheKey, { value, ts: now });
-  return value;
+  const gen = binaryLookupCacheGen;
+  const exts = process.platform === 'win32' ? ['.exe', '.cmd', '.bat', ''] : [''];
+  const lookupPromise = searchSystemPathForBinary(binName, projectRoot, exts).then((value) => {
+    if (gen === binaryLookupCacheGen) {
+      if (binaryLookupCache.size >= BINARY_LOOKUP_CACHE_MAX) {
+        const oldestKey = binaryLookupCache.keys().next().value;
+        if (oldestKey !== undefined) binaryLookupCache.delete(oldestKey);
+      }
+      binaryLookupCache.set(cacheKey, { value, ts: Date.now() });
+    }
+    return value;
+  }).finally(() => {
+    if (binaryLookupInFlight.get(cacheKey) === lookupPromise) {
+      binaryLookupInFlight.delete(cacheKey);
+    }
+  });
+  binaryLookupInFlight.set(cacheKey, lookupPromise);
+  return lookupPromise;
+}
+
+function prewarmSystemBinariesAsync(binNames = ['rg', 'fd', 'fdfind', 'git'], projectRoot = '') {
+  const list = Array.isArray(binNames) ? binNames : [];
+  return Promise.allSettled(list.map((b) => findSystemBinaryAsync(b, projectRoot)));
 }
 
 async function resolveShellCommandAsync(command, shellOpt = 'auto', projectRoot = '') {
@@ -219,6 +242,7 @@ module.exports = {
   isRegularFileAsync,
   searchSystemPathForBinary,
   findSystemBinaryAsync,
+  prewarmSystemBinariesAsync,
   resolveShellCommandAsync,
   resolveWin32PresetSpawn,
   resolveProfileBinary

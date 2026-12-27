@@ -19,6 +19,7 @@ const {
 const { deriveToolMetadata } = require('./shared/metadata');
 const { createPromptsAndResources } = require('./prompts-resources');
 const { createReadDedup } = require('../telemetry/read-dedup');
+const { createFilenameIndex } = require('./shared/filename-index');
 
 // Core tool modules
 const fileReadMod = require('./core/file-read');
@@ -357,6 +358,7 @@ function createToolRegistry({
     if (tool.write || tool.clearDedupOnRun) {
       runner.clearCommandDedupCache();
       readDedup.clear();
+      filenameIndex.invalidate();
     }
     const isRich = raw && typeof raw === 'object' && typeof raw.text === 'string';
     const rawText = isRich ? raw.text : String(raw);
@@ -380,6 +382,14 @@ function createToolRegistry({
 
   const recentEditLedger = new Map();
   const readDedup = createReadDedup({ now });
+  const filenameIndex = createFilenameIndex({
+    pathGuard,
+    fsHelpers,
+    getProjectRoot,
+    isProtectSecrets,
+    backends,
+    now
+  });
 
   const deps = {
     pathGuard,
@@ -419,7 +429,8 @@ function createToolRegistry({
     backends,
     lsp,
     getOptimizerConfig,
-    readDedup
+    readDedup,
+    filenameIndex
   };
 
   TOOLS = ALL_TOOL_SPECS.map(spec => ({
@@ -746,6 +757,9 @@ function createToolRegistry({
     resetJobs: runner.resetJobs,
     clearCommandDedupCache: runner.clearCommandDedupCache,
     clearReadDedupCache: readDedup.clear,
+    invalidateFilenameIndex: filenameIndex.invalidate,
+    prewarmFilenameIndex: filenameIndex.prewarm,
+    filenameIndex,
     runPresetDirect: runner.runPresetArgv,
     buildDotnetArgv: dotnetMod.buildDotnetArgv,
     resolveDotnetTarget: (rawTarget, profile, opts) => dotnetMod.resolveDotnetTarget(pathGuard, rawTarget, profile, opts),

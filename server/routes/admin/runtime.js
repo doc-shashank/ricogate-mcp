@@ -88,11 +88,30 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
       if (ws.toolRegistry && typeof ws.toolRegistry.clearCommandDedupCache === 'function') {
         ws.toolRegistry.clearCommandDedupCache();
       }
+      if (ws.toolRegistry && typeof ws.toolRegistry.invalidateFilenameIndex === 'function') {
+        ws.toolRegistry.invalidateFilenameIndex();
+      }
+      if (ws.gitChanges && typeof ws.gitChanges.invalidate === 'function') {
+        ws.gitChanges.invalidate();
+      }
       scheduleDashboardPush('revert');
       sendJson(res, 200, { success: true, ...result });
     } catch (err) {
       const code = err instanceof HttpError ? err.statusCode : 400;
       sendJson(res, code, { success: false, conflict: !!err.conflict, conflicts: err.conflicts || undefined, error: err.message });
+    }
+    return true;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/changed-files') {
+    const ws = resolveAdminWorkspace(url);
+    try {
+      const view = (ws.gitChanges && typeof ws.gitChanges.refreshAsync === 'function')
+        ? await ws.gitChanges.refreshAsync({ notify: false })
+        : { mode: 'snapshot', files: ws.snapshots.listChangedFiles() };
+      sendJson(res, 200, { success: true, workspaceId: ws.id, mode: view.mode, files: view.files || [] });
+    } catch (err) {
+      sendJson(res, 500, { success: false, error: err.message });
     }
     return true;
   }
@@ -105,7 +124,9 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
       return true;
     }
     try {
-      const diff = await ws.snapshots.getFileDiffAsync(relPath, { redactSecrets: redactLogSecrets });
+      const diff = (ws.gitChanges && typeof ws.gitChanges.getFileDiffAsync === 'function')
+        ? await ws.gitChanges.getFileDiffAsync(relPath, { redactSecrets: redactLogSecrets })
+        : await ws.snapshots.getFileDiffAsync(relPath, { redactSecrets: redactLogSecrets });
       sendJson(res, 200, { success: true, workspaceId: ws.id, ...diff });
     } catch (err) {
       const code = err instanceof HttpError ? err.statusCode : 400;
@@ -123,9 +144,14 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
       return true;
     }
     try {
-      const result = await ws.snapshots.revertFileAsync(relPath, !!body.force);
+      const result = (ws.gitChanges && typeof ws.gitChanges.revertFileAsync === 'function')
+        ? await ws.gitChanges.revertFileAsync(relPath, !!body.force)
+        : await ws.snapshots.revertFileAsync(relPath, !!body.force);
       if (ws.toolRegistry && typeof ws.toolRegistry.clearCommandDedupCache === 'function') {
         ws.toolRegistry.clearCommandDedupCache();
+      }
+      if (ws.toolRegistry && typeof ws.toolRegistry.invalidateFilenameIndex === 'function') {
+        ws.toolRegistry.invalidateFilenameIndex();
       }
       scheduleDashboardPush('revert');
       sendJson(res, 200, { success: true, ...result });
@@ -133,6 +159,17 @@ async function handleRuntimeAdminRoute(req, res, url, ctx) {
       const code = err instanceof HttpError ? err.statusCode : 400;
       sendJson(res, code, { success: false, conflict: !!err.conflict, conflicts: err.conflicts || undefined, error: err.message });
     }
+    return true;
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/context-footprint/new-chat') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const ws = resolveAdminWorkspace(url, body);
+    const result = ws.contextFootprint && typeof ws.contextFootprint.startNewChatSegment === 'function'
+      ? ws.contextFootprint.startNewChatSegment(body.sessionId || null)
+      : { reset: false, archivedKey: '' };
+    scheduleDashboardPush('footprint');
+    sendJson(res, 200, { success: true, workspaceId: ws.id, ...result });
     return true;
   }
 

@@ -277,6 +277,7 @@ function createAdminRouter({
     isAdminRoutePath,
     scheduleDashboardPush,
     closeAllDashboardSse,
+    getDashboardClientCount: () => dashboardSseClients.size,
     suppressAutoShutdown,
     dashboardData,
     handleAdminRoute

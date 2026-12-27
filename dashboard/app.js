@@ -60,6 +60,7 @@ if (typeof module !== 'undefined' && module.exports && typeof require === 'funct
     'renderToolResult',
     'isToolResultSuppressed',
     'renderTechnicalDetailsFooter',
+    'renderTechnicalDetailsPanel',
     'detailMetaGrid',
     'textareaRowMarkup',
     'filterRecentCalls',

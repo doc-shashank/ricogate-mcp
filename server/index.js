@@ -28,6 +28,8 @@ const {
 const { createConfigStore } = require('./storage/config-store');
 const { canonicalProjectKey } = require('./storage/atomic-file');
 const { createServerLogger } = require('./observability/logger');
+const { createOsNotifier } = require('./observability/os-notifier');
+const { prewarmSystemBinariesAsync } = require('./tools/shared/process-resolver');
 const { createKeyStore } = require('./auth/key-store');
 const { createOAuthManager, isOAuthPublicPath } = require('./auth/oauth');
 const { createLifecycleController } = require('./lifecycle/restart');
@@ -378,6 +380,11 @@ function createServer(options = {}) {
     });
   }
 
+  const osNotifier = createOsNotifier({
+    enabled: !!(registerSignalHandlers && options.enableOsNotifications !== false),
+    hasActiveDashboardClient: () => !!(adminRouter && typeof adminRouter.getDashboardClientCount === 'function' && adminRouter.getDashboardClientCount() > 0)
+  });
+
   const tunnel = createTunnelManager({
     ricogateMcpHome,
     pidFile,
@@ -394,7 +401,27 @@ function createServer(options = {}) {
     pushServerLog,
     origConsoleWarn,
     origConsoleError,
-    onStateChanged: () => scheduleDashboardPush('tunnel'),
+    onStateChanged: () => {
+      scheduleDashboardPush('tunnel');
+      if (osNotifier) {
+        const fSt = tunnel.getProviderState('funnel');
+        if (fSt && fSt.snatched && fSt.snatched.id) {
+          osNotifier.notifyIfDashboardClosed({
+            key: `funnel-snatch:${fSt.snatched.id}`,
+            title: 'Ricogate MCP — Tailscale Funnel Interrupted',
+            body: fSt.error || `Tailscale Funnel on port ${fSt.snatched.port} was disconnected.`
+          });
+        }
+        const cSt = tunnel.getProviderState('cloudflare');
+        if (cSt && !cSt.active && cSt.error && /dropped/i.test(cSt.error)) {
+          osNotifier.notifyIfDashboardClosed({
+            key: `cf-drop:${cSt.error}`,
+            title: 'Ricogate MCP — Cloudflare Tunnel Dropped',
+            body: cSt.error
+          });
+        }
+      }
+    },
     tailscaleBinFn: typeof options.tailscaleBinFn === 'function' ? options.tailscaleBinFn : null,
     env
   });
@@ -716,6 +743,15 @@ function createServer(options = {}) {
     readBody,
     pushServerLog,
     onStateChanged: () => scheduleDashboardPush('oauth'),
+    onPendingCreated: (info) => {
+      if (osNotifier && info) {
+        osNotifier.notifyIfDashboardClosed({
+          key: `oauth:${info.reqId}`,
+          title: 'Ricogate MCP — Approval Required',
+          body: `${info.clientName || 'MCP Client'} requested access to ${info.workspaceName || 'workspace'} (code ${info.verifyCode}).`
+        });
+      }
+    },
     onOAuthRevoked: ({ scope, workspaceId, clientId } = {}) => {
       if (scope === 'all') {
         for (const w of workspaceManager.listWorkspaces()) {
@@ -1017,6 +1053,14 @@ function createServer(options = {}) {
         const baseUrl = `http://127.0.0.1:${actualPort}`;
         if (interceptConsole || registerSignalHandlers) {
           console.log(`Ricogate MCP server on ${baseUrl} — project: ${workspaceManager.getDefaultWorkspace().projectRoot || '(no active folder)'}`);
+        }
+        // Prewarm PATH binary resolution & workspace filename indexes in the background
+        const defRoot = workspaceManager.getDefaultWorkspace().projectRoot || '';
+        prewarmSystemBinariesAsync(['rg', 'fd', 'fdfind', 'git'], defRoot).catch(() => {});
+        for (const w of workspaceManager.listWorkspaces()) {
+          if (w.projectRoot && w.toolRegistry && typeof w.toolRegistry.prewarmFilenameIndex === 'function') {
+            w.toolRegistry.prewarmFilenameIndex();
+          }
         }
         if (noTunnelBoot) {
           pushServerLog('info', 'tunnel', 'Tunnel disabled at startup (--no-tunnel / local only)');

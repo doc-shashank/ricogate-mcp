@@ -19,7 +19,8 @@ const BACKEND_ICONS = {
   play: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
   stop: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
   sliders: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
-  info: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+  info: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>'
 };
 
 function isBackendBodyEditing(el){
@@ -191,7 +192,7 @@ function renderBackendServicesPanel(data, opts){
   const wsBinOverrides = data.workspaceOverrides?.binaries || {};
   const wp = data.services?.webProvider || {};
 
-  const renderKey = JSON.stringify([backendServicesScope, openBackendPopover, bins, globalBins, wsBinOverrides, wp]);
+  const renderKey = JSON.stringify([backendServicesScope, openBackendPopover, bins, globalBins, wsBinOverrides, wp, data.services?.cloudflared || null]);
   if (!force && renderKey === prevBackendServicesKey) return;
   prevBackendServicesKey = renderKey;
 
@@ -348,6 +349,28 @@ function renderBackendServicesPanel(data, opts){
       webDetailsHtml +
     '</div>';
 
+  const cfManaged = data.services && data.services.cloudflared ? data.services.cloudflared : null;
+  const cfSizeMb = cfManaged && cfManaged.sizeBytes > 0 ? ((cfManaged.sizeBytes / (1024 * 1024)).toFixed(1) + ' MB') : '';
+  const managedTunnelCardHtml = (cfManaged && cfManaged.managedInstalled)
+    ? ('<div class="card backend-section-card">' +
+        '<div class="card-header">' +
+          '<div class="card-title">Managed Tunnel Binary</div>' +
+          '<span class="pill ' + (cfManaged.active ? 'ok' : 'info') + '">' + (cfManaged.active ? 'Active' : 'Installed') + '</span>' +
+        '</div>' +
+        '<div class="backend-row-list">' +
+          '<div class="backend-row" data-managed-cloudflared="1">' +
+            '<div class="backend-row-main">' +
+              '<div class="backend-row-title"><strong>cloudflared</strong>' + (cfSizeMb ? '<span class="pill info">' + esc(cfSizeMb) + '</span>' : '') + '</div>' +
+              '<div class="backend-row-sub mono" title="' + esc(cfManaged.path || '') + '">' + esc(cfManaged.path || 'Managed install') + '</div>' +
+            '</div>' +
+            '<div class="backend-row-actions">' +
+              '<button type="button" class="btn btn-danger-ghost" style="padding:5px 10px;font-size:11px;" onclick="uninstallManagedCloudflared(this)">Remove Managed</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>')
+    : '';
+
   body.innerHTML =
     headHtml +
     '<div class="card backend-section-card">' +
@@ -357,6 +380,7 @@ function renderBackendServicesPanel(data, opts){
       '</div>' +
       '<div class="backend-row-list">' + (binRowsHtml || '<div class="muted" style="font-size:12px;">No native binaries configured.</div>') + '</div>' +
     '</div>' +
+    managedTunnelCardHtml +
     webCardHtml;
 }
 
@@ -498,6 +522,7 @@ function renderBackendLspPanel(data, opts){
     }
 
     const canStart = !!s.binaryPath;
+    const hasManagedLsp = !!(s.managedInstalled || s.binarySource === 'managed');
     let primaryActionHtml = '';
     if (isRunning) {
       primaryActionHtml =
@@ -507,6 +532,9 @@ function renderBackendLspPanel(data, opts){
       primaryActionHtml = '<button type="button" class="btn btn-icon-sm" title="Start ' + esc(s.name) + '" aria-label="Start ' + esc(s.name) + '" onclick="lspLifecycleAction(\'' + esc(s.id) + '\', \'start\', this)">' + BACKEND_ICONS.play + '</button>';
     } else if (s.canInstall && !s.binaryPath) {
       primaryActionHtml = '<button type="button" class="btn" style="padding:4px 9px;font-size:11px;"' + (inst.installing ? ' disabled' : '') + ' onclick="installManagedLsp(\'' + esc(s.id) + '\', this)">' + (inst.installing ? 'Installing…' : 'Download') + '</button>';
+    }
+    if (hasManagedLsp && !isRunning) {
+      primaryActionHtml += '<button type="button" class="btn btn-icon-sm btn-danger-ghost" title="Remove managed ' + esc(s.name) + ' files" aria-label="Remove managed ' + esc(s.name) + '" onclick="uninstallManagedLsp(\'' + esc(s.id) + '\', this)">' + BACKEND_ICONS.trash + '</button>';
     }
 
     const sourceLabel = s.binarySource === 'managed'
@@ -529,7 +557,7 @@ function renderBackendLspPanel(data, opts){
           '<div class="backend-pop-foot">' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
               (s.canInstall
-                ? (s.binarySource === 'managed'
+                ? (hasManagedLsp
                   ? '<button type="button" class="btn btn-danger-ghost" style="padding:5px 9px;font-size:11px;" onclick="uninstallManagedLsp(\'' + esc(s.id) + '\', this)">Remove Managed</button>'
                   : '<button type="button" class="btn" style="padding:5px 9px;font-size:11px;"' + (inst.installing ? ' disabled' : '') + ' onclick="installManagedLsp(\'' + esc(s.id) + '\', this)">' + (inst.installing ? 'Installing…' : 'Download') + '</button>')
                 : '') +
@@ -1188,8 +1216,8 @@ function renderBackendOptimizerPanel(data, opts){
         '<div class="backend-pop-foot">' +
           '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
             '<button type="button" class="btn" id="optRtkProbeBtn" style="padding:5px 9px;font-size:11px;" onclick="probeRtkBackend(this)">Test</button>' +
-            '<button type="button" class="btn" id="optRtkInstallPopBtn" style="padding:5px 9px;font-size:11px;"' + (install.installing ? ' disabled' : '') + ' onclick="installRtkBackend(this)">' + (probe.source === 'managed' ? 'Re-Download' : 'Download RTK') + '</button>' +
-            (probe.source === 'managed' ? '<button type="button" class="btn btn-danger-ghost" id="optRtkUninstallBtn" style="padding:5px 9px;font-size:11px;" onclick="uninstallRtkBackend(this)">Remove</button>' : '') +
+            '<button type="button" class="btn" id="optRtkInstallPopBtn" style="padding:5px 9px;font-size:11px;"' + (install.installing ? ' disabled' : '') + ' onclick="installRtkBackend(this)">' + ((probe.managedInstalled || probe.source === 'managed') ? 'Re-Download' : 'Download RTK') + '</button>' +
+            ((probe.managedInstalled || probe.source === 'managed') ? '<button type="button" class="btn btn-danger-ghost" id="optRtkUninstallBtn" style="padding:5px 9px;font-size:11px;" onclick="uninstallRtkBackend(this)">Remove</button>' : '') +
           '</div>' +
           '<button type="button" class="btn btn-primary" style="padding:5px 11px;font-size:11px;" onclick="saveOptimizerRtkCustomPath(this)">Save</button>' +
         '</div>' +
@@ -1234,6 +1262,9 @@ function renderBackendOptimizerPanel(data, opts){
         '<div class="backend-row-actions">' +
           (!probe.installed
             ? '<button type="button" class="btn btn-primary" id="optRtkInstallBtn" style="padding:5px 10px;font-size:11px;"' + (install.installing ? ' disabled' : '') + ' onclick="installRtkBackend(this)">' + (install.installing ? 'Downloading…' : 'Download RTK') + '</button>'
+            : '') +
+          ((probe.managedInstalled || probe.source === 'managed')
+            ? '<button type="button" class="btn btn-icon-sm btn-danger-ghost" title="Remove managed RTK binary" aria-label="Remove managed RTK binary" onclick="uninstallRtkBackend(this)">' + BACKEND_ICONS.trash + '</button>'
             : '') +
           '<div class="backend-popover-anchor">' +
             '<button type="button" class="btn btn-icon-sm' + (rtkPopOpen ? ' is-open' : '') + (rtkPathVal ? ' has-config' : '') + '" title="RTK binary path &amp; actions" aria-label="Configure RTK binary" aria-haspopup="dialog" aria-expanded="' + (rtkPopOpen ? 'true' : 'false') + '" onclick="toggleBackendPopover(\'opt:rtk\', event)">' + BACKEND_ICONS.gear + '</button>' +
@@ -1415,6 +1446,36 @@ async function uninstallRtkBackend(btn){
     openBackendPopover = '';
     showToast('Removed managed RTK binary', 'ok');
     await refreshBackendStatus({ force: true });
+  } catch (e) {
+    showToast(e.message, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function uninstallManagedCloudflared(btn){
+  if (typeof openConfirmModal === 'function') {
+    const ok = await openConfirmModal({
+      title: 'Remove Managed cloudflared?',
+      body: 'Stop any active Cloudflare tunnel and delete the managed cloudflared binary from disk?',
+      warning: 'You can re-download it automatically whenever you re-enable Cloudflare Tunnel.',
+      confirmLabel: 'Remove Binary',
+      variant: 'danger'
+    });
+    if (!ok) return;
+  }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiFetch('/api/backends/cloudflared/uninstall', {
+      method: 'POST',
+      json: { workspaceId: selectedWorkspaceId }
+    });
+    const d = await res.json();
+    if (!res.ok || !d.success) throw new Error(d.error || 'Remove failed');
+    openBackendPopover = '';
+    showToast('Removed managed cloudflared binary', 'ok');
+    await refreshBackendStatus({ force: true });
+    if (typeof tick === 'function') tick();
   } catch (e) {
     showToast(e.message, 'err');
   } finally {
