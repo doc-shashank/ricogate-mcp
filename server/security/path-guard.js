@@ -320,7 +320,7 @@ function createPathGuard({ getProjectRoot, getExtraRoots = () => [], isPrimaryRe
           throw codedError('ROOT_UNAVAILABLE', `Mounted root "@${matched.alias}" is unavailable (folder does not exist on disk).`, { alias: matched.alias });
         }
         const sub = aliasMatch[2] || '.';
-        if (path.isAbsolute(sub) || (process.platform === 'win32' && /^[a-zA-Z]:/.test(sub))) {
+        if (path.isAbsolute(sub) || /^[a-zA-Z]:/.test(sub)) {
           throw codedError('INVALID_PATH', `Invalid path inside mounted root "@${matched.alias}": ${p}`, { alias: matched.alias });
         }
         if (skipJail) {
