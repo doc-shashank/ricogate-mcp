@@ -1,5 +1,19 @@
 # Ricogate MCP Release Notes
 
+## Ricogate MCP v0.0.31
+
+### What's New in Ricogate MCP v0.0.31
+
+- **GitHub Actions CI & Security Automation:**
+  - Added cross-platform CI (`.github/workflows/ci.yml`) running unit, integration, and E2E suites across Ubuntu (Node 18, 20, 22), Windows (Node 22), and macOS (Node 22), plus coverage reporting and `npm pack --dry-run` validation.
+  - Added automatic SemVer Git tag creation (`.github/workflows/auto-tag.yml`) on `main` whenever `package.json`'s version strictly increases (creates annotated `v<version>` tags without publishing a GitHub Release during pre-release).
+  - Added CodeQL JavaScript analysis (`.github/workflows/codeql.yml`) and Dependabot for GitHub Actions (`.github/dependabot.yml`).
+- **Packaging & Version Consistency:**
+  - Added an explicit `files` allowlist in `package.json` for clean npm packaging.
+  - Synced backend HTTP/LSP client version strings and made CLI `--version`/`-v` E2E assertions read `package.json` dynamically.
+
+---
+
 ## Ricogate MCP v0.0.30
 
 ### What's New in Ricogate MCP v0.0.30

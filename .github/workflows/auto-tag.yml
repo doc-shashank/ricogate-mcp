@@ -1,0 +1,175 @@
+name: Auto Tag Version
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+  workflow_dispatch:
+    inputs:
+      tag_if_missing:
+        description: "Create tag for current package.json version if missing (skip previous-commit increase check)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-tag-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  auto-tag:
+    name: Tag bumped version (pre-release, no release notes)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full history & tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check version bump and push tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          TAG_IF_MISSING: ${{ inputs.tag_if_missing }}
+        run: |
+          node <<'EOF'
+          'use strict';
+
+          const fs = require('node:fs');
+          const { execFileSync } = require('node:child_process');
+
+          function git(...args) {
+            return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+          }
+
+          function writeSummary(lines) {
+            const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+            if (summaryPath) {
+              fs.appendFileSync(summaryPath, lines.join('\n') + '\n', 'utf8');
+            }
+            for (const line of lines) console.log(line);
+          }
+
+          function parseSemver(raw) {
+            const v = String(raw || '').trim().replace(/^v/i, '');
+            const m = v.match(/^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
+            if (!m) return null;
+            return {
+              raw: v,
+              major: Number(m[1]),
+              minor: Number(m[2]),
+              patch: Number(m[3]),
+              prerelease: m[4] ? m[4].split('.') : []
+            };
+          }
+
+          function compareSemver(aStr, bStr) {
+            const a = parseSemver(aStr);
+            const b = parseSemver(bStr);
+            if (!a || !b) throw new Error(`Invalid semver comparison: "${aStr}" vs "${bStr}"`);
+            for (const k of ['major', 'minor', 'patch']) {
+              if (a[k] !== b[k]) return a[k] > b[k] ? 1 : -1;
+            }
+            const aPre = a.prerelease;
+            const bPre = b.prerelease;
+            if (aPre.length === 0 && bPre.length === 0) return 0;
+            if (aPre.length === 0) return 1;
+            if (bPre.length === 0) return -1;
+            const len = Math.max(aPre.length, bPre.length);
+            for (let i = 0; i < len; i++) {
+              if (i >= aPre.length) return -1;
+              if (i >= bPre.length) return 1;
+              const ai = aPre[i];
+              const bi = bPre[i];
+              if (ai === bi) continue;
+              const aNum = /^\d+$/.test(ai);
+              const bNum = /^\d+$/.test(bi);
+              if (aNum && bNum) return Number(ai) > Number(bi) ? 1 : -1;
+              if (aNum) return -1;
+              if (bNum) return 1;
+              return ai > bi ? 1 : -1;
+            }
+            return 0;
+          }
+
+          const headPkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const curr = parseSemver(headPkg.version);
+          if (!curr) {
+            throw new Error(`Invalid package.json version: "${headPkg.version}"`);
+          }
+
+          const tagName = `v${curr.raw}`;
+          let tagExists = false;
+          try {
+            git('rev-parse', '-q', '--verify', `refs/tags/${tagName}`);
+            tagExists = true;
+          } catch {}
+
+          if (tagExists) {
+            writeSummary([
+              `### Auto Tag Skipped`,
+              `- Tag \`${tagName}\` already exists.`
+            ]);
+            process.exit(0);
+          }
+
+          const forceManual = process.env.EVENT_NAME === 'workflow_dispatch' && process.env.TAG_IF_MISSING === 'true';
+          let prevVersion = null;
+
+          if (!forceManual) {
+            const zeroSha = '0000000000000000000000000000000000000000';
+            const candidates = [];
+            if (process.env.BEFORE_SHA && process.env.BEFORE_SHA !== zeroSha) {
+              candidates.push(process.env.BEFORE_SHA);
+            }
+            candidates.push('HEAD~1');
+
+            for (const ref of candidates) {
+              try {
+                const rawPrev = git('show', `${ref}:package.json`);
+                const parsedPrev = parseSemver(JSON.parse(rawPrev).version);
+                if (parsedPrev) {
+                  prevVersion = parsedPrev.raw;
+                  break;
+                }
+              } catch {}
+            }
+
+            if (!prevVersion) {
+              writeSummary([
+                `### Auto Tag Skipped`,
+                `- Could not resolve previous \`package.json\` version to compare against \`${curr.raw}\`.`
+              ]);
+              process.exit(0);
+            }
+
+            const cmp = compareSemver(curr.raw, prevVersion);
+            if (cmp <= 0) {
+              writeSummary([
+                `### Auto Tag Skipped`,
+                `- Version \`${curr.raw}\` is not higher than previous version \`${prevVersion}\`.`
+              ]);
+              process.exit(0);
+            }
+          }
+
+          const headSha = process.env.HEAD_SHA || git('rev-parse', 'HEAD');
+          git('config', 'user.name', 'github-actions[bot]');
+          git('config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com');
+          git('tag', '-a', tagName, '-m', `Version ${tagName}`, headSha);
+          git('push', 'origin', `refs/tags/${tagName}`);
+
+          writeSummary([
+            `### Created Version Tag \`${tagName}\``,
+            `- Previous version: \`${prevVersion || 'manual dispatch'}\``,
+            `- New version: \`${curr.raw}\``,
+            `- Commit: \`${headSha}\``,
+            `- GitHub Release: skipped (pre-release tag only)`
+          ]);
+          EOF

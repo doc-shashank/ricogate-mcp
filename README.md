@@ -3,7 +3,7 @@
 **Your web AI, working on your files. Nothing else.**
 
 > [!IMPORTANT]
-> **v0.0.30 is an active pre-release.** Ricogate MCP is currently under active development, and features, behavior, or documentation may change.
+> **v0.0.31 is an active pre-release.** Ricogate MCP is currently under active development, and features, behavior, or documentation may change.
 
 > [!NOTE]
 > **Ricogate MCP** supersedes **[Easy MCP](https://github.com/doc-shashank/easy-mcp)** (`v3.0.0`) as the home for all new feature development. It uses its own isolated configuration directory (`~/.ricogate-mcp`), `RICOGATE_MCP_*` environment variables, and default port `2107` so both servers can run side-by-side without conflicts.
@@ -71,7 +71,7 @@
 
 ## Documentation
 
-- [Release Notes](RELEASE_NOTES.md): what's included in Ricogate MCP v0.0.30.
+- [Release Notes](RELEASE_NOTES.md): what's included in Ricogate MCP v0.0.31.
 - [Tools Reference](docs/TOOLS.md): every tool and what it does.
 - [Profiles & CLI Sandbox](docs/PROFILES.md): built-in profiles and how to create your own.
 - [Security Model](docs/SECURITY.md): how folders, secrets, and access are protected.

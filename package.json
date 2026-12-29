@@ -1,6 +1,6 @@
 {
   "name": "@doc-shashank/ricogate-mcp",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "description": "Connect a local project folder to web AI clients over MCP, with a plain web dashboard. Zero dependencies.",
   "keywords": [
     "mcp",
@@ -18,6 +18,20 @@
   "bin": {
     "ricogate-mcp": "ricogate-mcp.js"
   },
+  "files": [
+    "ricogate-mcp.js",
+    "server.js",
+    "ricogate-mcp.bat",
+    "ricogate-mcp-headless.bat",
+    "server/",
+    "shared/",
+    "dashboard/",
+    "docs/",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "RELEASE_NOTES.md"
+  ],
   "engines": {
     "node": ">=18"
   },

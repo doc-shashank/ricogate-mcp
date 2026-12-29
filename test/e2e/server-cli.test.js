@@ -381,13 +381,15 @@ describe('CLI server process E2E smoke tests', () => {
   it('supports --help/-h and --version/-v CLI flags without booting the server', () => {
     const { spawnSync } = require('node:child_process');
     const cli = path.resolve(__dirname, '..', '..', 'ricogate-mcp.js');
+    const pkgVersion = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', '..', 'package.json'), 'utf8')).version;
+    const verRe = new RegExp(`^ricogate-mcp v${pkgVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`);
     const verRun = spawnSync(process.execPath, [cli, '--version'], { encoding: 'utf8', windowsHide: true });
     assert.equal(verRun.status, 0);
-    assert.match(verRun.stdout, /^ricogate-mcp v0\.0\.30\b/);
+    assert.match(verRun.stdout, verRe);
 
     const shortVer = spawnSync(process.execPath, [cli, '-v'], { encoding: 'utf8', windowsHide: true });
     assert.equal(shortVer.status, 0);
-    assert.match(shortVer.stdout, /^ricogate-mcp v0\.0\.30\b/);
+    assert.match(shortVer.stdout, verRe);
 
     const helpRun = spawnSync(process.execPath, [cli, '--help'], { encoding: 'utf8', windowsHide: true });
     assert.equal(helpRun.status, 0);

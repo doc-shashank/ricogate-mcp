@@ -1,0 +1,12 @@
+version: 2
+updates:
+  # Core package is strictly zero-dependency (enforced by test/unit/code-hygiene.test.js),
+  # so only GitHub Actions workflow dependencies are tracked here.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      actions:
+        patterns:
+          - "*"
