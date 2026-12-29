@@ -242,7 +242,10 @@ describe('OS notifier and process-resolver helpers', () => {
         findSystemBinaryAsync(binName, projDir),
         findSystemBinaryAsync(binName, projDir)
       ]);
-      assert.equal(r1.toLowerCase(), fs.realpathSync(binPath).toLowerCase());
+      const realPathFn = (process.platform === 'win32' && typeof fs.realpathSync.native === 'function')
+        ? fs.realpathSync.native
+        : fs.realpathSync;
+      assert.equal(r1.toLowerCase(), realPathFn(binPath).toLowerCase());
       assert.equal(r1, r2);
       assert.equal(r1, r3);
       assert.equal(statCalls, 1, `Expected 1 coalesced stat call for concurrent lookups, got ${statCalls}`);
@@ -256,7 +259,9 @@ describe('OS notifier and process-resolver helpers', () => {
     assert.equal(pre[0].status, 'fulfilled');
 
     // Removing the file still returns cached value until clearBinaryLookupCache() is called
-    const expectedCached = fs.realpathSync(binPath);
+    const expectedCached = ((process.platform === 'win32' && typeof fs.realpathSync.native === 'function')
+      ? fs.realpathSync.native
+      : fs.realpathSync)(binPath);
     fs.unlinkSync(binPath);
     const cachedHit = await findSystemBinaryAsync(binName, projDir);
     assert.equal(cachedHit.toLowerCase(), expectedCached.toLowerCase());
