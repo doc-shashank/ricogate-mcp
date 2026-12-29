@@ -170,7 +170,7 @@ function doHttpRequestAsync(endpointUrl, { method = 'GET', headers = {}, body = 
     }
     const bodyBuf = body != null ? Buffer.from(typeof body === 'string' ? body : JSON.stringify(body), 'utf8') : null;
     const reqHeaders = {
-      'User-Agent': 'Ricogate-MCP/0.0.31',
+      'User-Agent': 'Ricogate-MCP/0.0.32',
       ...headers,
       ...(bodyBuf ? { 'Content-Length': String(bodyBuf.length) } : {})
     };

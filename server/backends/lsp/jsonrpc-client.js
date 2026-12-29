@@ -248,7 +248,7 @@ function createLspJsonRpcClient({
 
     const initPromise = request('initialize', {
       processId: process.pid,
-      clientInfo: { name: 'Ricogate MCP', version: '0.0.31' },
+      clientInfo: { name: 'Ricogate MCP', version: '0.0.32' },
       rootUri: rootUri || absPathToUri(cwd),
       workspaceFolders: [{ uri: rootUri || absPathToUri(cwd), name: workspaceName }],
       capabilities: {

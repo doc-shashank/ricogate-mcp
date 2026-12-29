@@ -146,7 +146,7 @@ function downloadHttpsBufferAsync(url, { maxBytes = MAX_DOWNLOAD_BYTES, redirect
     try { parsed = new URL(url); } catch { return reject(new Error('Invalid download URL')); }
     if (parsed.protocol !== 'https:') return reject(new Error('Only https:// downloads are allowed'));
     const req = https.get(url, {
-      headers: { 'User-Agent': 'Ricogate-MCP/0.0.31', ...headers },
+      headers: { 'User-Agent': 'Ricogate-MCP/0.0.32', ...headers },
       timeout: 60_000
     }, (res) => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
