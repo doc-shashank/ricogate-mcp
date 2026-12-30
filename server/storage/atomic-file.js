@@ -9,13 +9,28 @@ function makeTempPath(filePath) {
   return `${filePath}.tmp.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}`;
 }
 
+function renameSyncWithRetry(src, dest) {
+  const maxAttempts = process.platform === 'win32' ? 4 : 1;
+  const sleepBuf = maxAttempts > 1 ? new Int32Array(new SharedArrayBuffer(4)) : null;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      fs.renameSync(src, dest);
+      return;
+    } catch (err) {
+      const retryable = err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES');
+      if (!retryable || attempt >= maxAttempts) throw err;
+      Atomics.wait(sleepBuf, 0, 0, 15 * attempt);
+    }
+  }
+}
+
 function writePrivateFileAtomic(filePath, content, { dirMode = 0o700, fileMode = 0o600 } = {}) {
   const dir = path.dirname(filePath);
   const tmp = makeTempPath(filePath);
   try {
     fs.mkdirSync(dir, { recursive: true, mode: dirMode });
     fs.writeFileSync(tmp, content, { mode: fileMode });
-    fs.renameSync(tmp, filePath);
+    renameSyncWithRetry(tmp, filePath);
     if (process.platform !== 'win32') {
       try { fs.chmodSync(filePath, fileMode); } catch {}
     }
